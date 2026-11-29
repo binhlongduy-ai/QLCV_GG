@@ -58,7 +58,26 @@ function buildDemo() {
   console.log('demo: frontend/demo/backend.bundle.js (' + Math.round(out.length / 1024) + ' KB)');
 }
 
+function loadDotEnv() {
+  const envPath = path.join(ROOT, '.env');
+  if (!fs.existsSync(envPath)) return;
+  const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let val = trimmed.slice(eq + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (process.env[key] === undefined) process.env[key] = val;
+  }
+}
+
 function buildConfig() {
+  loadDotEnv();
   const apiUrl = process.env.API_URL || '';
   const demo = process.env.DEMO_MODE ? process.env.DEMO_MODE === 'true' : !apiUrl;
   const cfg = {
