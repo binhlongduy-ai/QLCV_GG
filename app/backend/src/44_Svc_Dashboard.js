@@ -23,7 +23,7 @@
       isDirector: ctx.isDirector,
       startView: start,
       unreadNotifications: unreadCount(ctx),
-      today: U.today(), serverTime: U.isoNow(), version: Q.Config.VERSION
+      today: U.today(), serverTime: U.isoNow(), version: Q.Config.VERSION, buildId: Q.Config.BUILD_ID
     };
   };
 

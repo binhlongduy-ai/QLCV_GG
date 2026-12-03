@@ -42,8 +42,10 @@ export function updateItem(app, u, done) {
 }
 
 export function progressBar(pct) {
+  const fill = h('div');
+  fill.style.width = `${pct}%`;
   return h('div', { class: 'pbar', role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': 'Tiến độ đã duyệt' },
-    h('div', { style: `width:${pct}%` }), h('span', null, pct + '%'));
+    fill, h('span', null, pct + '%'));
 }
 
 export { badge };

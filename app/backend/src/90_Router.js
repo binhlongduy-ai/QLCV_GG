@@ -12,7 +12,7 @@
 
   // write=true: chạy trong khóa script + bắt buộc requestId để thử lại an toàn. auth=false: công khai.
   var ACTIONS = {
-    'system.health': { auth: false, fn: function () { return { status: 'ok', app: Q.Config.APP, version: Q.Config.VERSION, runtime: Q.Env.runtime, time: U.isoNow() }; } },
+    'system.health': { auth: false, fn: function () { return { status: 'ok', app: Q.Config.APP, version: Q.Config.VERSION, buildId: Q.Config.BUILD_ID, runtime: Q.Env.runtime, time: U.isoNow() }; } },
     'auth.me': { fn: Q.DashboardService.me },
     'app.bootstrap': { fn: Q.DashboardService.bootstrap },
 
@@ -22,38 +22,38 @@
 
     'task.list': { fn: Q.TaskService.list },
     'task.get': { fn: Q.TaskService.get },
-    'task.create': { write: true, fn: Q.TaskService.create },
-    'task.update': { write: true, fn: Q.TaskService.update },
-    'task.start': { write: true, fn: Q.TaskService.start },
-    'task.transfer': { write: true, fn: Q.TaskService.transfer },
-    'task.setCollaborator': { write: true, fn: Q.TaskService.setCollaborator },
-    'task.archive': { write: true, fn: Q.TaskService.archive },
+    'task.create': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'AuditLogs'], fn: Q.TaskService.create },
+    'task.update': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'AuditLogs'], fn: Q.TaskService.update },
+    'task.start': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'AuditLogs'], fn: Q.TaskService.start },
+    'task.transfer': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'AuditLogs'], fn: Q.TaskService.transfer },
+    'task.setCollaborator': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'AuditLogs'], fn: Q.TaskService.setCollaborator },
+    'task.archive': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'AuditLogs'], fn: Q.TaskService.archive },
 
-    'progress.submit': { write: true, fn: Q.ProgressService.submit },
-    'progress.review': { write: true, fn: Q.ProgressService.review },
+    'progress.submit': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'AuditLogs'], fn: Q.ProgressService.submit },
+    'progress.review': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'AuditLogs'], fn: Q.ProgressService.review },
     'progress.pending': { fn: Q.ProgressService.pending },
 
     'customer.list': { fn: Q.CustomerService.list },
     'customer.get': { fn: Q.CustomerService.get },
-    'customer.create': { write: true, fn: Q.CustomerService.create },
-    'customer.update': { write: true, fn: Q.CustomerService.update },
-    'customer.archive': { write: true, fn: Q.CustomerService.archive },
+    'customer.create': { write: true, tables: ['Users', 'Customers', 'AuditLogs'], fn: Q.CustomerService.create },
+    'customer.update': { write: true, tables: ['Users', 'Customers', 'AuditLogs'], fn: Q.CustomerService.update },
+    'customer.archive': { write: true, tables: ['Users', 'Customers', 'Tasks', 'AuditLogs'], fn: Q.CustomerService.archive },
 
     'notification.list': { fn: Q.NotificationService.list },
     'notification.count': { fn: Q.NotificationService.count },
-    'notification.markRead': { write: true, fn: Q.NotificationService.markRead },
-    'notification.markAllRead': { write: true, fn: Q.NotificationService.markAllRead },
+    'notification.markRead': { write: true, tables: ['Users', 'Notifications'], fn: Q.NotificationService.markRead },
+    'notification.markAllRead': { write: true, tables: ['Users', 'Notifications'], fn: Q.NotificationService.markAllRead },
 
     'user.options': { fn: Q.UserService.options },
     'user.list': { fn: Q.UserService.list },
-    'user.create': { write: true, fn: Q.UserService.create },
-    'user.update': { write: true, fn: Q.UserService.update },
+    'user.create': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.UserService.create },
+    'user.update': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.UserService.update },
 
     'audit.list': { fn: Q.AuditService.list },
     'admin.integrity': { fn: Q.IntegrityService.check },
-    'admin.reconcile': { write: true, fn: Q.IntegrityService.reconcile },
-    'admin.backup': { write: true, fn: Q.MaintenanceService.backup },
-    'admin.restore': { write: true, fn: Q.MaintenanceService.restore }
+    'admin.reconcile': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'AuditLogs'], fn: Q.IntegrityService.reconcile },
+    'admin.backup': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.MaintenanceService.backup },
+    'admin.restore': { write: true, tables: ['Users'], fn: Q.MaintenanceService.restore }
   };
 
   /** Xử lý một request đã parse (dùng cho cả Apps Script, demo trình duyệt và kiểm thử). */

@@ -89,7 +89,9 @@
     if (dueAt < U.today()) U.invalid('dueAt', 'Hạn xử lý không được nằm trong quá khứ.');
 
     var customer = Q.Repo.customers.find(p.customerId);
-    if (!customer || customer.archived_at) U.invalid('customerId', 'Khách hàng không tồn tại hoặc đã lưu trữ.');
+    if (!customer || customer.archived_at || !P.canSeeCustomer(ctx, customer.customer_id)) {
+      U.invalid('customerId', 'Khách hàng không tồn tại hoặc đã lưu trữ.');
+    }
     if (P.isScoped(ctx) && !p.primaryUserId) p.primaryUserId = ctx.user.user_id;
     if (!p.primaryUserId) U.invalid('primaryUserId', 'Cần chọn cán bộ phụ trách chính.');
     D.Task.assertCbtdCreatesForSelf(P.isScoped(ctx), p.primaryUserId, ctx.user.user_id);
@@ -113,11 +115,14 @@
     return { task: dtoOf(ctx, task.task_id), replayed: false };
   };
 
-  /** Sửa thông tin công việc; "hoàn thành" không đặt được bằng tay (R8). */
+  /** Sửa thông tin công việc; "hoàn thành" không đặt được bằng tay (R8). Hỗ trợ khóa lạc quan (K-16). */
   T.update = function (ctx, p, meta) {
     P.require(ctx, 'task.update');
     var task = P.taskOrFail(ctx, p.taskId);
     D.Task.assertEditable(task);
+    if (p.expectedUpdatedAt && String(p.expectedUpdatedAt) !== String(task.updated_at)) {
+      U.fail('CONFLICT', 'Công việc vừa được người khác cập nhật. Vui lòng tải lại.', { current: dtoOf(ctx, task.task_id) });
+    }
     var patch = {}, changed = [];
     if (p.title !== undefined) { patch.title = U.str(p.title, { field: 'title', label: 'Tiêu đề', required: true, max: L.title }); changed.push('title'); }
     if (p.description !== undefined) { patch.description = U.str(p.description, { field: 'description', label: 'Mô tả', max: L.description }); changed.push('description'); }

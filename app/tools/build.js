@@ -92,7 +92,24 @@ function buildConfig() {
   console.log('config: frontend/config.js ' + JSON.stringify({ ...cfg, GOOGLE_CLIENT_ID: cfg.GOOGLE_CLIENT_ID ? '(đã đặt)' : '' }));
 }
 
+function buildVersion() {
+  let hash = 'dev';
+  try {
+    hash = require('child_process').execSync('git rev-parse --short HEAD', { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() || 'dev';
+  } catch (e) { /* ngoài git */ }
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const buildId = `${hash}-${stamp}`;
+  const nsPath = path.join(SRC, '00_Namespace.js');
+  const src = fs.readFileSync(nsPath, 'utf8');
+  const next = src.replace(/BUILD_ID:\s*'[^']*'/, `BUILD_ID: '${buildId}'`);
+  if (next !== src) {
+    fs.writeFileSync(nsPath, next);
+    console.log('version: BUILD_ID=' + buildId);
+  }
+}
+
 const task = process.argv[2];
+if (!task || task === 'version') buildVersion();
 if (!task || task === 'seed') buildSeed();
 if (!task || task === 'demo') buildDemo();
 if (!task || task === 'config') buildConfig();

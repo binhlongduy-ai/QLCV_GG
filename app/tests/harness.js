@@ -31,7 +31,7 @@ const NOW = '2026-10-13T12:00:00Z';
 
 function fresh() {
   const Q = loadBackend();
-  const reset = () => { Q.Dev.reset(); Q.Env.setNow(NOW); Q.Env.setProp('DIRECTOR_EMAILS', null); };
+  const reset = () => { Q.Dev.reset(); Q.Env.setNow(NOW); Q.Env.setProp('DIRECTOR_EMAILS', null); Q.Env.setProp('GOOGLE_CLIENT_ID', 'test-client.apps.googleusercontent.com'); };
   reset();
   return { Q, call: makeClient(Q), reset };
 }

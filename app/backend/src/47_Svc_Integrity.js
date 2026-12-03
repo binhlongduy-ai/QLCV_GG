@@ -72,7 +72,16 @@
       var want = exp.users[u.user_id] || 0;
       if (u.unread_notifications !== want) bad('Users', u.user_id, 'unread_notifications lệch: ' + u.unread_notifications + ' (đúng: ' + want + ')');
     });
-    return { ok: issues.length === 0, issueCount: issues.length, issues: issues.slice(0, 200), checkedAt: U.isoNow() };
+    var tableCounts = {}, warnings = [];
+    var limit = (Q.Config && Q.Config.ROW_WARN_THRESHOLD) || 15000;
+    Q.Schema.names.forEach(function (t) {
+      var cnt = all(t).length;
+      tableCounts[t] = cnt;
+      if ((t === 'AuditLogs' || t === 'Notifications') && cnt >= limit) {
+        warnings.push('Tab ' + t + ' có ' + cnt + ' dòng (ngưỡng ' + limit + '). Nên chạy archiveOldLogs() để lưu trữ dữ liệu cũ.');
+      }
+    });
+    return { ok: issues.length === 0, issueCount: issues.length, issues: issues.slice(0, 200), tableCounts: tableCounts, warnings: warnings, checkedAt: U.isoNow() };
   };
 
   /** Vá các hệ quả duyệt bị đứt giữa chừng (an toàn, idempotent). */

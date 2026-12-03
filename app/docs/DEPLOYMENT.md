@@ -2,8 +2,8 @@
 
 ## 0. Kiểm thử cục bộ (không cần Google)
 ```bash
-npm test                 # 49 kiểm thử (gồm kiểm thử đặc trưng hành vi characterization)
-npm run serve            # demo tại http://localhost:8080 (DEMO_MODE=true mặc định)
+npm test                 # 66+ kiểm thử (gồm kiểm thử đặc trưng hành vi characterization, kiến trúc, Store)
+npm run serve            # demo tại http://localhost:8080 (hoặc ?demo=1 trên localhost)
 ```
 
 ## 1. Google Sheets + Apps Script
@@ -34,7 +34,10 @@ Google Cloud Console → APIs & Services → Credentials → OAuth client ID lo�
 2. Đặt biến môi trường: `API_URL`, `GOOGLE_CLIENT_ID`, `DEMO_MODE=false`.
 3. Thêm URL Render vào Authorized JavaScript origins (bước 2).
 
-## 4. Nghiệm thu sau triển khai
-- Mở `API_URL?` bằng GET → `status: ok`, `runtime: gas`.
+## 4. Nghiệm thu & An toàn thông tin (K-17)
+- Mở `API_URL` bằng GET → `status: ok`, `runtime: gas`, có `buildId` khớp commit.
+- Kiểm tra `https://qlcv-cbtd.onrender.com/.well-known/assetlinks.json` trả `200 OK`, khớp `package_name` và `sha256_cert_fingerprints` của APK Android.
+- Xác nhận đã đặt `BACKUP_FOLDER_ID` và `GOOGLE_CLIENT_ID` trong Script Properties (chạy `showConfig()` không còn cảnh báo).
+- Cài trigger tùy chọn trên Apps Script: `keepWarm` (5–10 phút/lần) và `onEdit` (xóa cache bảng khi sửa tay trên Sheet); định kỳ chạy `archiveOldLogs()` khi `AuditLogs`/`Notifications` vượt 15.000 dòng.
 - Đăng nhập bằng 4 tài khoản vai trò khác nhau; chạy luồng: CBTD gửi 100% → KSV duyệt → việc hoàn thành → Admin chạy "Kiểm tra toàn vẹn".
-- **Không nạp dữ liệu thật** cho đến khi hoàn tất đánh giá an toàn thông tin (R13).
+- **Không nạp dữ liệu khách hàng thật** cho đến khi hoàn tất đánh giá an toàn thông tin (R13, QLCV-22) và khóa `ALLOWED_DOMAIN` nếu dùng Google Workspace.

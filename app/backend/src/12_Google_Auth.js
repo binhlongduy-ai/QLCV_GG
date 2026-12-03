@@ -63,7 +63,7 @@
     if (hit) { try { return JSON.parse(hit); } catch (e) { /* bỏ qua, xác minh lại */ } }
     if (Env.cacheGet(nk)) U.fail('UNAUTHENTICATED', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.');
 
-    var clientId = Env.prop('GOOGLE_CLIENT_ID') || '980548527328-g4aiprfddm1fblgc376iuunrsh9o54j9.apps.googleusercontent.com';
+    var clientId = Env.prop('GOOGLE_CLIENT_ID');
     if (!clientId) U.fail('INTERNAL', 'Máy chủ chưa cấu hình GOOGLE_CLIENT_ID.');
     var nowSec = Math.floor(Env.now().getTime() / 1000);
     if (!precheckJwt(idToken, clientId, nowSec)) {

@@ -12,7 +12,7 @@ function statusBar(byStatus) {
   if (!total) return null;
   return h('div', { class: 'card' }, h('h3', null, 'Phân bổ theo trạng thái'),
     h('div', { class: 'stack', role: 'img', 'aria-label': byStatus.map((x) => `${lbl(L.status, x.status)}: ${x.count}`).join(', ') },
-      byStatus.filter((x) => x.count).map((x) => h('div', { class: 'seg st-' + x.status, style: `flex:${x.count}` }, x.count))),
+      byStatus.filter((x) => x.count).map((x) => { const seg = h('div', { class: 'seg st-' + x.status }, x.count); seg.style.flex = String(x.count); return seg; })),
     h('div', { class: 'legend' }, byStatus.map((x) => h('span', null, h('i', { class: 'dot st-' + x.status }), lbl(L.status, x.status) + ' (' + x.count + ')'))));
 }
 

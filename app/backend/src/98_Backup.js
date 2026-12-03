@@ -10,11 +10,12 @@
 
   Q.Backup = {
     run: function (kind) {
+      var folderId = Q.Env.prop('BACKUP_FOLDER_ID');
+      if (!folderId) U.fail('INTERNAL', 'Chưa cấu hình BACKUP_FOLDER_ID trong Script Properties. Không tạo bản sao lưu ở thư mục gốc Drive.');
       var stamp = Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyyMMdd_HHmm');
       var file = DriveApp.getFileById(book().getId());
-      var folderId = Q.Env.prop('BACKUP_FOLDER_ID');
       var name = 'QLCV_backup_' + kind + '_' + stamp;
-      var copy = folderId ? file.makeCopy(name, DriveApp.getFolderById(folderId)) : file.makeCopy(name);
+      var copy = file.makeCopy(name, DriveApp.getFolderById(folderId));
       var removed = Q.Backup.prune(folderId);
       return { enabled: true, fileId: copy.getId(), name: name, pruned: removed };
     },

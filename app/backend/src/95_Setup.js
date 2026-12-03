@@ -126,11 +126,46 @@
   };
 
   Setup.showConfig = function () {
-    var out = { spreadsheet: Q.Env.prop('SPREADSHEET_ID') || '(gắn sổ)', clientId: !!Q.Env.prop('GOOGLE_CLIENT_ID'),
+    var hasClient = !!Q.Env.prop('GOOGLE_CLIENT_ID'), hasBackup = !!Q.Env.prop('BACKUP_FOLDER_ID');
+    var warnings = [];
+    if (!hasClient) warnings.push('Thiếu GOOGLE_CLIENT_ID: đăng nhập Google sẽ báo lỗi INTERNAL.');
+    if (!hasBackup) warnings.push('Thiếu BACKUP_FOLDER_ID: sao lưu thủ công/tự động sẽ báo lỗi để tránh lưu vào gốc Drive.');
+    var out = { spreadsheet: Q.Env.prop('SPREADSHEET_ID') || '(gắn sổ)', clientId: hasClient,
       allowedDomain: Q.Env.prop('ALLOWED_DOMAIN') || '(không giới hạn)', directors: Q.Env.prop('DIRECTOR_EMAILS') || '(chưa đặt)',
-      backupFolder: Q.Env.prop('BACKUP_FOLDER_ID') || '(thư mục gốc Drive)', allowSeed: Q.Env.prop('ALLOW_SEED') === 'true', version: Q.Config.VERSION };
+      backupFolder: Q.Env.prop('BACKUP_FOLDER_ID') || '(CHƯA ĐẶT - bắt buộc)', allowSeed: Q.Env.prop('ALLOW_SEED') === 'true',
+      version: Q.Config.VERSION, buildId: Q.Config.BUILD_ID, warnings: warnings };
     console.log(JSON.stringify(out, null, 2));
     return out;
+  };
+
+  /** Lưu trữ AuditLogs và Notifications đã đọc cũ hơn ARCHIVE_DAYS (90 ngày) sang tab Archive_* (K-12). */
+  Setup.archiveOldLogs = function () {
+    var ss = book(), days = (Q.Config && Q.Config.ARCHIVE_DAYS) || 90;
+    var cutoff = new Date(Date.now() - days * 86400000).toISOString();
+    var moved = { AuditLogs: 0, Notifications: 0 };
+    ['AuditLogs', 'Notifications'].forEach(function (t) {
+      var sh = ss.getSheetByName(t);
+      if (!sh || sh.getLastRow() < 2) return;
+      var cols = Q.Schema.cols(t), n = cols.length;
+      var vals = sh.getRange(2, 1, sh.getLastRow() - 1, n).getValues();
+      var tsIdx = cols.indexOf('created_at'), readIdx = cols.indexOf('read_at');
+      var archiveRows = [], keepRows = [];
+      vals.forEach(function (r) {
+        var ts = String(r[tsIdx] || '');
+        var isOld = ts && ts < cutoff && (readIdx < 0 || String(r[readIdx] || '') !== '');
+        if (isOld) archiveRows.push(r); else keepRows.push(r);
+      });
+      if (!archiveRows.length) return;
+      var arcName = 'Archive_' + t, arc = ss.getSheetByName(arcName) || ss.insertSheet(arcName);
+      if (arc.getLastRow() === 0) arc.getRange(1, 1, 1, n).setValues([cols]).setFontWeight('bold');
+      arc.getRange(arc.getLastRow() + 1, 1, archiveRows.length, n).setValues(archiveRows);
+      sh.getRange(2, 1, vals.length, n).clearContent();
+      if (keepRows.length) sh.getRange(2, 1, keepRows.length, n).setValues(keepRows);
+      if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate(t);
+      moved[t] = archiveRows.length;
+    });
+    console.log('Đã lưu trữ: ' + JSON.stringify(moved));
+    return moved;
   };
 })(QLCV);
 
@@ -142,6 +177,7 @@ function protectSheets() { return QLCV.Setup.protectSheets(); }
 function installTriggers() { return QLCV.Setup.installTriggers(); }
 function showConfig() { return QLCV.Setup.showConfig(); }
 function dailyBackup() { QLCV.Env.flush(); return QLCV.Backup.run('daily'); }
+function archiveOldLogs() { return QLCV.Setup.archiveOldLogs(); }
 function keepWarm() { return QLCV.Config.VERSION; }
 function onEdit(e) {
   try {

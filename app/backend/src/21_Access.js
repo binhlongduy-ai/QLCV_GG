@@ -121,13 +121,14 @@
     return all.filter(function (c) { return ids[c.customer_id]; });
   };
 
+  Policy.canSeeCustomer = function (ctx, id) {
+    if (!Policy.isScoped(ctx)) return true;
+    return Policy.visibleTasks(ctx).some(function (t) { return t.customer_id === id; });
+  };
+
   Policy.customerOrFail = function (ctx, id) {
     var c = Q.Repo.customers.find(id);
-    if (!c) U.fail('NOT_FOUND', 'Không tìm thấy khách hàng.');
-    if (Policy.isScoped(ctx)) {
-      var ok = Policy.visibleTasks(ctx).some(function (t) { return t.customer_id === id; });
-      if (!ok) U.fail('NOT_FOUND', 'Không tìm thấy khách hàng.');
-    }
+    if (!c || !Policy.canSeeCustomer(ctx, id)) U.fail('NOT_FOUND', 'Không tìm thấy khách hàng.');
     return c;
   };
 })(QLCV);

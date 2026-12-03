@@ -10,15 +10,37 @@
 
   var N = Q.NotificationService = {};
 
+  /** Xác định đường dẫn điều hướng từ loại sự kiện và bản ghi gốc (K-06). */
+  function targetHashOf(r, canReview) {
+    var id = r.source_record_id, ev = r.event_type;
+    if (ev === 'task_completed') return '#/tasks/' + id;
+    if (ev === 'task_assigned') {
+      var a = Q.Repo.assignments.find(id);
+      return a ? '#/tasks/' + a.task_id : '#/tasks';
+    }
+    if (ev === 'progress_submitted') {
+      if (canReview) return '#/reviews';
+      var u0 = Q.Repo.updates.find(id);
+      return u0 ? '#/tasks/' + u0.task_id : '#/tasks';
+    }
+    if (ev === 'progress_approved' || ev === 'progress_rejected') {
+      var u = Q.Repo.updates.find(id);
+      return u ? '#/tasks/' + u.task_id : '#/tasks';
+    }
+    return '#/tasks';
+  }
+
   N.list = function (ctx, p) {
     P.require(ctx, 'notification.view');
     p = p || {};
+    var canReview = P.has(ctx, 'progress.review');
     var rows = Q.Repo.notifications.forRecipient(ctx.user.user_id);
     if (U.bool(p.unreadOnly)) rows = rows.filter(function (r) { return !r.read_at; });
     rows = U.sortBy(rows, function (r) { return r.created_at + r.notification_id; }, 'desc');
     var page = U.paginate(rows, p);
     page.items = page.items.map(function (r) {
       return { notificationId: r.notification_id, eventType: r.event_type, sourceRecordId: r.source_record_id,
+        targetHash: targetHashOf(r, canReview),
         message: r.message, createdAt: r.created_at, readAt: r.read_at || null };
     });
     page.unread = unreadCount(ctx);

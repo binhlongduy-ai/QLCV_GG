@@ -34,9 +34,17 @@ test('chưa đăng nhập / tài khoản lạ / tài khoản inactive / token de
 });
 
 test('auth.me trả quyền theo dữ liệu RolePermissions và màn hình đầu theo vai trò (R14)', () => {
-  const rp = fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'appsheet-synthetic', 'RolePermissions.csv'), 'utf8').split(/\r?\n/).slice(1).filter(Boolean).map((l) => l.split(','));
-  const perm = fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'appsheet-synthetic', 'Permissions.csv'), 'utf8').split(/\r?\n/).slice(1).filter(Boolean).map((l) => l.split(','));
-  const code = Object.fromEntries(perm.map((p) => [p[0], p[1]]));
+  const rpPath = path.join(__dirname, '..', '..', 'data', 'appsheet-synthetic', 'RolePermissions.csv');
+  const permPath = path.join(__dirname, '..', '..', 'data', 'appsheet-synthetic', 'Permissions.csv');
+  let rp, code;
+  if (fs.existsSync(rpPath) && fs.existsSync(permPath)) {
+    rp = fs.readFileSync(rpPath, 'utf8').split(/\r?\n/).slice(1).filter(Boolean).map((l) => l.split(','));
+    const perm = fs.readFileSync(permPath, 'utf8').split(/\r?\n/).slice(1).filter(Boolean).map((l) => l.split(','));
+    code = Object.fromEntries(perm.map((p) => [p[0], p[1]]));
+  } else {
+    rp = Q.SeedData.reference.RolePermissions.map((r) => [r.role_id, r.permission_id]);
+    code = Object.fromEntries(Q.SeedData.reference.Permissions.map((p) => [p.permission_id, p.code]));
+  }
   const map = { Admin: 'ROL-ADMIN', BGD: 'ROL-BGD', KSV: 'ROL-KSV', CBTD: 'ROL-CBTD' };
   const who = { Admin: ADMIN, BGD, KSV, CBTD: C1 };
   const start = { Admin: 'admin', BGD: 'dashboard', KSV: 'reviews', CBTD: 'tasks' };
@@ -86,6 +94,11 @@ test('Tạo việc: kiểm tra đầu vào (hạn quá khứ, người nhận kh
   err(call(KSV, 'task.create', { ...base, primaryUserId: 'USR-007' }), 'VALIDATION');     // inactive
   err(call(KSV, 'task.create', { ...base, collaboratorUserId: 'USR-004' }), 'VALIDATION'); // trùng người chính
   err(call(KSV, 'task.create', { ...base, customerId: 'CUS-999' }), 'VALIDATION');
+  // K-01: CBTD không được tạo công việc cho khách hàng ngoài phạm vi được giao; KSV/BGD tạo được cho mọi khách hàng
+  const outOfScope = err(call(C3, 'task.create', { customerId: 'CUS-003', title: 'Ngoài phạm vi C3', dueAt: dueIn(2) }), 'VALIDATION');
+  const notExist = err(call(C3, 'task.create', { customerId: 'CUS-999', title: 'Không tồn tại', dueAt: dueIn(2) }), 'VALIDATION');
+  assert.equal(outOfScope.message, notExist.message, 'không lộ sự tồn tại của khách hàng ngoài phạm vi');
+  ok(call(C3, 'task.create', { customerId: 'CUS-001', title: 'Trong phạm vi C3', dueAt: dueIn(2) }));
   ok(call(BGD, 'task.create', base));
 });
 
@@ -96,6 +109,11 @@ test('Cập nhật: không đặt completed thủ công; CBTD không sửa; ch�
   err(call(C3, 'task.start', { taskId: 'TSK-002' }), 'NOT_FOUND');
   assert.equal(ok(call(C1, 'task.start', { taskId: 'TSK-002' })).task.status, 'in_progress');
   err(call(C1, 'task.start', { taskId: 'TSK-002' }), 'CONFLICT');
+  // K-16: khóa lạc quan expectedUpdatedAt phát hiện sửa đè đồng thời
+  const cur = ok(call(KSV, 'task.get', { taskId: 'TSK-002' })).task;
+  Q.Env.advance(2000);
+  ok(call(KSV, 'task.update', { taskId: 'TSK-002', title: 'Sửa lần 1', expectedUpdatedAt: cur.updatedAt }));
+  err(call(KSV, 'task.update', { taskId: 'TSK-002', title: 'Sửa đè', expectedUpdatedAt: cur.updatedAt }), 'CONFLICT');
 });
 
 test('Chuyển giao người chính (R17): chỉ KSV/Admin/Giám đốc; người nhận việc đang phối hợp thì thôi phối hợp', () => {

@@ -30,7 +30,7 @@ export async function notificationsView(app, root) {
               } catch (e) { toast(e.message, 'error'); reload(); }
             } }, 'Đánh dấu đã đọc tất cả'))),
         res.items.length
-          ? h('div', { class: 'card list' }, res.items.map((n) => h('a', { class: 'row-link notif' + (n.readAt ? '' : ' unread'), href: target(app, n),
+          ? h('div', { class: 'card list' }, res.items.map((n) => h('a', { class: 'row-link notif' + (n.readAt ? '' : ' unread'), href: n.targetHash || target(app, n),
             onclick: () => {
               if (!n.readAt) {
                 n.readAt = new Date().toISOString();

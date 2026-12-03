@@ -2,34 +2,27 @@ import { h, mount, clear, spinner, errorState, toast, lbl, L, badge } from './ui
 import * as api from './api.js';
 import * as auth from './auth.js';
 import * as cache from './cache.js';
-import { dashboardView } from './views/dashboard.js';
-import { taskListView, taskDetailView, taskNewView } from './views/tasks.js';
-import { reviewsView } from './views/reviews.js';
-import { customerListView, customerDetailView } from './views/customers.js';
-import { notificationsView } from './views/notifications.js';
-import { adminHomeView, adminUsersView, adminAuditView, adminSystemView } from './views/admin.js';
-import { helpView } from './views/help.js';
 
 const CFG = window.QLCV_CONFIG || {};
 const $app = document.getElementById('app');
 let me = null;
 let bellTimer = null;
 
-/* ---------- Định tuyến theo hash ---------- */
+/* ---------- Định tuyến theo hash (lazy-load view theo K-13) ---------- */
 const ROUTES = [
-  { re: /^dashboard$/, perm: 'dashboard.view', view: dashboardView, nav: 'dashboard' },
-  { re: /^tasks$/, perm: 'task.view', view: taskListView, nav: 'tasks' },
-  { re: /^tasks\/new$/, perm: 'task.create', view: taskNewView, nav: 'tasks' },
-  { re: /^tasks\/([\w-]+)$/, perm: 'task.view', view: taskDetailView, nav: 'tasks' },
-  { re: /^reviews$/, perm: 'progress.review', view: reviewsView, nav: 'reviews' },
-  { re: /^customers$/, perm: 'customer.view', view: customerListView, nav: 'customers' },
-  { re: /^customers\/([\w-]+)$/, perm: 'customer.view', view: customerDetailView, nav: 'customers' },
-  { re: /^notifications$/, perm: 'notification.view', view: notificationsView, nav: 'notifications' },
-  { re: /^admin$/, perm: 'user.manage', view: adminHomeView, nav: 'admin' },
-  { re: /^admin\/users$/, perm: 'user.manage', view: adminUsersView, nav: 'admin' },
-  { re: /^admin\/audit$/, perm: 'audit.view', view: adminAuditView, nav: 'admin' },
-  { re: /^admin\/system$/, perm: 'user.manage', view: adminSystemView, nav: 'admin' },
-  { re: /^help$/, perm: null, view: helpView, nav: 'help' }
+  { re: /^dashboard$/, perm: 'dashboard.view', load: () => import('./views/dashboard.js').then((m) => m.dashboardView), nav: 'dashboard' },
+  { re: /^tasks$/, perm: 'task.view', load: () => import('./views/tasks.js').then((m) => m.taskListView), nav: 'tasks' },
+  { re: /^tasks\/new$/, perm: 'task.create', load: () => import('./views/tasks.js').then((m) => m.taskNewView), nav: 'tasks' },
+  { re: /^tasks\/([\w-]+)$/, perm: 'task.view', load: () => import('./views/tasks.js').then((m) => m.taskDetailView), nav: 'tasks' },
+  { re: /^reviews$/, perm: 'progress.review', load: () => import('./views/reviews.js').then((m) => m.reviewsView), nav: 'reviews' },
+  { re: /^customers$/, perm: 'customer.view', load: () => import('./views/customers.js').then((m) => m.customerListView), nav: 'customers' },
+  { re: /^customers\/([\w-]+)$/, perm: 'customer.view', load: () => import('./views/customers.js').then((m) => m.customerDetailView), nav: 'customers' },
+  { re: /^notifications$/, perm: 'notification.view', load: () => import('./views/notifications.js').then((m) => m.notificationsView), nav: 'notifications' },
+  { re: /^admin$/, perm: 'user.manage', load: () => import('./views/admin.js').then((m) => m.adminHomeView), nav: 'admin' },
+  { re: /^admin\/users$/, perm: 'user.manage', load: () => import('./views/admin.js').then((m) => m.adminUsersView), nav: 'admin' },
+  { re: /^admin\/audit$/, perm: 'audit.view', load: () => import('./views/admin.js').then((m) => m.adminAuditView), nav: 'admin' },
+  { re: /^admin\/system$/, perm: 'user.manage', load: () => import('./views/admin.js').then((m) => m.adminSystemView), nav: 'admin' },
+  { re: /^help$/, perm: null, load: () => import('./views/help.js').then((m) => m.helpView), nav: 'help' }
 ];
 
 const NAV = [
@@ -78,7 +71,7 @@ function route() {
   shell.nav.querySelectorAll('a').forEach((a) => a.classList.toggle('on', a.dataset.key === hit.nav));
   main.focus({ preventScroll: true });
   window.scrollTo(0, 0);
-  Promise.resolve(hit.view(app, main, params, query)).catch((e) => {
+  hit.load().then((viewFn) => viewFn(app, main, params, query)).catch((e) => {
     if (e.code !== 'UNAUTHENTICATED') mount(main, errorState(e, route));
   });
 }
@@ -108,6 +101,12 @@ api.onSlow(() => {
     lastSlowToast = Date.now();
     toast('Máy chủ Google đang phản hồi chậm, vui lòng đợi…', 'info');
   }
+});
+api.onRetry((attempt, max, code) => {
+  const msg = code === 'BUSY'
+    ? `Hệ thống đang bận, đang thử lại (${attempt}/${max})…`
+    : `Kết nối chập chờn, đang thử lại (${attempt}/${max})…`;
+  toast(msg, 'info');
 });
 
 function renderShell() {

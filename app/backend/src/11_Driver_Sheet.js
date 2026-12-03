@@ -89,12 +89,17 @@
       var payload = JSON.stringify({ rows: rows, rowNums: rns });
       if (payload.length <= CHUNK_CHARS) { Q.Env.cachePut(key, payload, ttl); return; }
       var n = Math.ceil(payload.length / CHUNK_CHARS);
-      if (n > MAX_CHUNKS) return;   // quá lớn cho CacheService: bỏ qua cache, đọc thẳng Sheets
+      if (n > MAX_CHUNKS) {
+        Q.Env.logError({ warn: 'CACHE_SKIP', table: t, bytes: payload.length, chunks: n });
+        return;   // quá lớn cho CacheService: bỏ qua cache, đọc thẳng Sheets
+      }
       for (var i = 0; i < n; i++) {
         Q.Env.cachePut(key + ':' + i, payload.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS), ttl);
       }
       Q.Env.cachePut(key, JSON.stringify({ chunks: n }), ttl);
-    } catch (e) { /* bộ nhớ đệm đầy: bỏ qua */ }
+    } catch (e) {
+      Q.Env.logError({ warn: 'CACHE_ERR', table: t, message: String(e && e.message) });
+    }
   }
 
   Q.SheetDriver = {
@@ -131,6 +136,22 @@
       }
       writeCache(t, ver, out, rowNums[t]);
       return out;
+    },
+    /** Đọc tối đa `limit` dòng cuối cùng của tab (dùng cho AuditLogs khi xem trang đầu không lọc, K-10). */
+    readTail: function (t, limit) {
+      var sh = sheetOf(t), n = Q.Schema.cols(t).length;
+      stats.calls++;
+      var last = sh.getLastRow();
+      if (last < 2) return { items: [], total: 0 };
+      var total = last - 1;
+      var count = Math.min(limit || 50, total);
+      var start = last - count + 1;
+      stats.calls++;
+      var vals = sh.getRange(start, 1, count, n).getValues(), out = [];
+      for (var i = vals.length - 1; i >= 0; i--) {
+        if (!vals[i].every(function (v) { return v === '' || v === null; })) out.push(rowToObj(t, vals[i]));
+      }
+      return { items: out, total: total };
     },
     append: function (t, obj) {
       var sh = sheetOf(t);

@@ -9,6 +9,7 @@
    "status": "ok",
    "app": "QLCV_CBTD",
    "version": "1.0.0",
+   "buildId": "c1d39af-20261203",
    "runtime": "memory",
    "time": "2026-10-13T12:00:00Z"
   },
@@ -59,7 +60,8 @@
    "unreadNotifications": 2,
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
-   "version": "1.0.0"
+   "version": "1.0.0",
+   "buildId": "c1d39af-20261203"
   },
   "error": null
  },
@@ -103,7 +105,8 @@
    "unreadNotifications": 0,
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
-   "version": "1.0.0"
+   "version": "1.0.0",
+   "buildId": "c1d39af-20261203"
   },
   "error": null
  },
@@ -140,7 +143,8 @@
    "unreadNotifications": 0,
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
-   "version": "1.0.0"
+   "version": "1.0.0",
+   "buildId": "c1d39af-20261203"
   },
   "error": null
  },
@@ -180,7 +184,8 @@
    "unreadNotifications": 1,
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
-   "version": "1.0.0"
+   "version": "1.0.0",
+   "buildId": "c1d39af-20261203"
   },
   "error": null
  },
@@ -2657,6 +2662,7 @@
      "notificationId": "NTF-010",
      "eventType": "progress_rejected",
      "sourceRecordId": "UPD-006",
+     "targetHash": "#/tasks/TSK-001",
      "message": "Cập nhật tiến độ cho CV-TEST-001 bị từ chối. Vui lòng kiểm tra lý do trong ứng dụng và gửi lại.",
      "createdAt": "2026-10-13T12:00:00Z",
      "readAt": null
@@ -2665,6 +2671,7 @@
      "notificationId": "NTF-009",
      "eventType": "progress_approved",
      "sourceRecordId": "UPD-005",
+     "targetHash": "#/tasks/TSK-001",
      "message": "Cập nhật tiến độ của bạn cho CV-TEST-001 đã được duyệt.",
      "createdAt": "2026-10-13T12:00:00Z",
      "readAt": null
@@ -2673,6 +2680,7 @@
      "notificationId": "NTF-003",
      "eventType": "progress_approved",
      "sourceRecordId": "UPD-001",
+     "targetHash": "#/tasks/TSK-001",
      "message": "Cập nhật tiến độ CV-TEST-001 đã được duyệt",
      "createdAt": "2026-10-13T09:30:00Z",
      "readAt": null
@@ -2681,6 +2689,7 @@
      "notificationId": "NTF-001",
      "eventType": "task_assigned",
      "sourceRecordId": "ASG-001",
+     "targetHash": "#/tasks/TSK-001",
      "message": "Bạn được giao công việc CV-TEST-001",
      "createdAt": "2026-10-13T08:10:00Z",
      "readAt": "2026-10-13T08:15:00Z"
@@ -2689,6 +2698,7 @@
      "notificationId": "NTF-004",
      "eventType": "progress_rejected",
      "sourceRecordId": "UPD-003",
+     "targetHash": "#/tasks/TSK-003",
      "message": "Cập nhật tiến độ CV-TEST-003 bị từ chối; xem lý do trong ứng dụng",
      "createdAt": "2026-10-11T11:00:00Z",
      "readAt": null
@@ -2717,6 +2727,7 @@
      "notificationId": "NTF-010",
      "eventType": "progress_rejected",
      "sourceRecordId": "UPD-006",
+     "targetHash": "#/tasks/TSK-001",
      "message": "Cập nhật tiến độ cho CV-TEST-001 bị từ chối. Vui lòng kiểm tra lý do trong ứng dụng và gửi lại.",
      "createdAt": "2026-10-13T12:00:00Z",
      "readAt": null
@@ -2725,6 +2736,7 @@
      "notificationId": "NTF-009",
      "eventType": "progress_approved",
      "sourceRecordId": "UPD-005",
+     "targetHash": "#/tasks/TSK-001",
      "message": "Cập nhật tiến độ của bạn cho CV-TEST-001 đã được duyệt.",
      "createdAt": "2026-10-13T12:00:00Z",
      "readAt": null
@@ -2749,6 +2761,7 @@
      "notificationId": "NTF-007",
      "eventType": "progress_submitted",
      "sourceRecordId": "UPD-006",
+     "targetHash": "#/reviews",
      "message": "Có cập nhật tiến độ mới cần duyệt cho CV-TEST-001 (70%)",
      "createdAt": "2026-10-13T12:00:00Z",
      "readAt": null
@@ -2757,6 +2770,7 @@
      "notificationId": "NTF-005",
      "eventType": "progress_submitted",
      "sourceRecordId": "UPD-005",
+     "targetHash": "#/reviews",
      "message": "Có cập nhật tiến độ mới cần duyệt cho CV-TEST-001 (70%)",
      "createdAt": "2026-10-13T12:00:00Z",
      "readAt": null
@@ -2765,6 +2779,7 @@
      "notificationId": "NTF-002",
      "eventType": "progress_submitted",
      "sourceRecordId": "UPD-001",
+     "targetHash": "#/reviews",
      "message": "Có cập nhật tiến độ chờ duyệt CV-TEST-001",
      "createdAt": "2026-10-13T09:00:00Z",
      "readAt": null
@@ -3823,6 +3838,19 @@
    "ok": true,
    "issueCount": 0,
    "issues": [],
+   "tableCounts": {
+    "Roles": 4,
+    "Permissions": 15,
+    "RolePermissions": 41,
+    "Users": 9,
+    "Customers": 5,
+    "Tasks": 5,
+    "TaskAssignees": 7,
+    "TaskUpdates": 6,
+    "Notifications": 11,
+    "AuditLogs": 28
+   },
+   "warnings": [],
    "checkedAt": "2026-10-13T12:00:00Z"
   },
   "error": null
@@ -5358,7 +5386,8 @@
     "unreadNotifications": 2,
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
-    "version": "1.0.0"
+    "version": "1.0.0",
+    "buildId": "c1d39af-20261203"
    },
    "initial": {
     "adminUsers": {
@@ -5449,7 +5478,8 @@
     "unreadNotifications": 0,
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
-    "version": "1.0.0"
+    "version": "1.0.0",
+    "buildId": "c1d39af-20261203"
    },
    "initial": {
     "overview": {
@@ -5662,7 +5692,8 @@
     "unreadNotifications": 3,
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
-    "version": "1.0.0"
+    "version": "1.0.0",
+    "buildId": "c1d39af-20261203"
    },
    "initial": {
     "reviews": {
@@ -5708,7 +5739,8 @@
     "unreadNotifications": 0,
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
-    "version": "1.0.0"
+    "version": "1.0.0",
+    "buildId": "c1d39af-20261203"
    },
    "initial": {
     "tasks": {

@@ -40,6 +40,7 @@
 
   /** Xóa bộ nhớ đệm dữ liệu của mọi bảng cho request hiện tại (đầu mỗi request). */
   Repo.resetCache = function () { S().reset(); };
+  Repo.resetTables = function (tables) { S().resetTables(tables); };
   Repo.beginBatch = function () { S().beginBatch(); };
   Repo.commitBatch = function () { S().commitBatch(); };
   Repo.rollbackBatch = function () { S().rollbackBatch(); };
@@ -84,4 +85,5 @@
   Repo.notifications.byKey = function (key) { return Repo.notifications.findBy('request_or_event_key', key); };
 
   Repo.audit.byKey = function (key) { return Repo.audit.findBy('request_or_event_key', key)[0] || null; };
+  Repo.audit.tail = function (limit) { return S().readTail('AuditLogs', limit); };
 })(QLCV);

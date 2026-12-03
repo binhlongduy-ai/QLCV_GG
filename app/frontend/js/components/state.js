@@ -42,8 +42,18 @@ export function ErrorState(p) {
   const err = p.error || {};
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
   const ref = /Mã tham chiếu: (\w+)/.exec(err.message || '');
-  const title = offline ? 'Không có kết nối mạng.' : (err.message || 'Đã xảy ra lỗi.');
-  const hint = offline ? 'Kiểm tra kết nối rồi thử lại.' : 'Nếu sự cố tiếp diễn, hãy báo quản trị viên' + (ref ? ' kèm mã ' + ref[1] : '') + '.';
+  let title = err.message || 'Đã xảy ra lỗi.';
+  let hint = 'Nếu sự cố tiếp diễn, hãy báo quản trị viên' + (ref ? ' kèm mã ' + ref[1] : '') + '.';
+  if (offline || err.code === 'NETWORK') {
+    title = offline ? 'Không có kết nối mạng.' : (err.message || 'Không kết nối được tới máy chủ.');
+    hint = 'Kiểm tra Wi-Fi/4G rồi bấm Thử lại.';
+  } else if (err.code === 'BUSY') {
+    title = 'Hệ thống đang bận xử lý yêu cầu khác.';
+    hint = 'Vui lòng chờ vài giây rồi bấm Thử lại.';
+  } else if (err.code === 'UNAUTHENTICATED') {
+    title = 'Phiên đăng nhập đã hết hạn.';
+    hint = 'Vui lòng đăng nhập lại bằng tài khoản Google.';
+  }
   return h('div', { class: 'state error', role: 'alert' },
     h('div', { class: 'state-t' }, title), h('div', { class: 'state-h' }, hint),
     p.onRetry && Button({ label: p.retryLabel || 'Thử lại', onClick: p.onRetry }));

@@ -14,6 +14,7 @@ import { Button } from './button.js';
  * @property {string} [submitLabel='Lưu']
  * @property {string} [intro]
  * @property {string} [requestId]  Một mã cho cả biểu mẫu: gửi lại sau lỗi mạng không tạo bản ghi thứ hai.
+ * @property {string} [draftKey]   Khóa lưu nháp vào sessionStorage khi nhập hoặc lỗi mạng (K-05).
  * @returns {{ el: HTMLElement, close: () => void }}
  *
  * Trường hợp biên: bấm gửi nhiều lần (khóa trong lúc gửi, không cho đóng), ô bị ẩn bởi showIf không bị bắt buộc,
@@ -22,10 +23,26 @@ import { Button } from './button.js';
 export function FormDialog(p) {
   const banner = h('div', { class: 'form-err', role: 'alert', tabindex: '-1', hidden: true });
   const form = h('form', { novalidate: true, class: 'form' });
-  const fields = p.fields.map((spec) => ({ spec, api: Field({ ...spec, onChange: () => refresh() }) }));
+  const dKey = p.draftKey ? 'qlcv_draft_' + p.draftKey : null;
+  let draftData = null;
+  if (dKey) {
+    try { draftData = JSON.parse(sessionStorage.getItem(dKey) || 'null'); } catch (e) { draftData = null; }
+  }
+  const initialFields = p.fields.map((spec) => (draftData && draftData.values && Object.prototype.hasOwnProperty.call(draftData.values, spec.name))
+    ? { ...spec, value: draftData.values[spec.name] }
+    : spec);
+  const values = () => Object.fromEntries(fields.map((x) => [x.spec.name, x.api.getValue()]));
+  const saveDraft = () => {
+    if (!dKey) return;
+    try { sessionStorage.setItem(dKey, JSON.stringify({ values: values(), ts: Date.now() })); } catch (e) { /* bỏ qua */ }
+  };
+  const clearDraft = () => {
+    if (!dKey) return;
+    try { sessionStorage.removeItem(dKey); } catch (e) { /* bỏ qua */ }
+  };
+  const fields = initialFields.map((spec) => ({ spec, api: Field({ ...spec, onChange: () => { refresh(); saveDraft(); } }) }));
   const byName = Object.fromEntries(fields.map((x) => [x.spec.name, x.api]));
 
-  const values = () => Object.fromEntries(fields.map((x) => [x.spec.name, x.api.getValue()]));
   function refresh() {
     const v = values();
     fields.forEach((x) => { if (x.spec.showIf) x.api.setHidden(!x.spec.showIf(v)); });
@@ -33,12 +50,22 @@ export function FormDialog(p) {
   fields.forEach((x) => form.appendChild(x.api.el));
   refresh();
 
+  const draftNotice = (draftData && draftData.values)
+    ? h('div', { class: 'notice sm' }, 'Đã khôi phục dữ liệu nháp chưa lưu. ',
+      h('button', { type: 'button', class: 'linkbtn', onclick: () => {
+        clearDraft();
+        p.fields.forEach((spec) => { if (byName[spec.name]) byName[spec.name].setValue(spec.value ?? ''); });
+        refresh();
+        draftNotice.remove();
+      } }, 'Xóa nháp'))
+    : null;
+
   const label = p.submitLabel || 'Lưu';
   const submit = Button({ label, variant: 'primary', type: 'submit', loadingLabel: 'Đang lưu…' });
   const cancel = Button({ label: 'Hủy', onClick: () => d.close() });
   const d = Dialog({
     title: p.title,
-    body: [p.intro && h('p', { class: 'muted' }, p.intro), banner, form],
+    body: [p.intro && h('p', { class: 'muted' }, p.intro), draftNotice, banner, form],
     actions: [cancel, submit],
     initialFocus: () => { const first = fields.find((x) => x.spec.type !== 'range' && !x.api.isHidden()); return first && first.api.input; }
   });
@@ -58,8 +85,10 @@ export function FormDialog(p) {
     sending = true; submit.setLoading(true); cancel.disabled = true; d.setBusy(true);
     try {
       await p.onSubmit(values(), { requestId: p.requestId });
+      clearDraft();
       d.setBusy(false); d.close();
     } catch (err) {
+      saveDraft();
       const target = err && err.details && byName[err.details.field];
       if (target && !target.isHidden()) { target.setError(err.message); target.input.focus(); }
       else { banner.textContent = (err && err.message) || 'Không lưu được.'; banner.hidden = false; banner.focus(); }

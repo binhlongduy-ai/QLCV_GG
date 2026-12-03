@@ -68,7 +68,7 @@ export async function taskNewView(app, root, p, query) {
       const scoped = app.me.role.code === 'CBTD';
       if (!cust.items.length) { toast('Chưa có khách hàng nào để gắn công việc. Hãy nhờ KSV tạo khách hàng trước.', 'error'); app.go('#/tasks'); return; }
       const d = formDialog({
-        title: 'Tạo công việc', submitLabel: 'Tạo công việc',
+        title: 'Tạo công việc', submitLabel: 'Tạo công việc', draftKey: 'task_new',
         intro: scoped ? 'Bạn sẽ là người phụ trách chính của công việc này.' : null,
         fields: [
           { name: 'customerId', label: 'Khách hàng', type: 'select', required: true, options: opts(cust.items, 'customerId', (c) => `${c.name} (${c.customerCode})`, '— Chọn khách hàng —'),
@@ -183,7 +183,7 @@ export async function taskDetailView(app, root, [taskId]) {
 
   function submitProgress(t, reload) {
     formDialog({
-      title: 'Gửi báo cáo tiến độ', submitLabel: 'Gửi báo cáo',
+      title: 'Gửi báo cáo tiến độ', submitLabel: 'Gửi báo cáo', draftKey: 'progress_' + t.taskId,
       intro: 'Tiến độ là phần trăm lũy kế (0–100). Báo cáo sau khi gửi không thể sửa; cần bổ sung thì gửi báo cáo mới.',
       fields: [
         { name: 'progressPct', label: 'Tiến độ lũy kế', type: 'range', min: 0, max: 100, step: 1, value: t.approvedProgress, required: true },
@@ -195,7 +195,7 @@ export async function taskDetailView(app, root, [taskId]) {
 
   function editTask(t, onPatched) {
     formDialog({
-      title: 'Sửa công việc',
+      title: 'Sửa công việc', draftKey: 'task_edit_' + t.taskId,
       fields: [
         { name: 'title', label: 'Tiêu đề', type: 'text', required: true, value: t.title, maxlength: 200 },
         { name: 'description', label: 'Mô tả', type: 'textarea', value: t.description, maxlength: 2000 },
@@ -204,7 +204,7 @@ export async function taskDetailView(app, root, [taskId]) {
         { name: 'status', label: 'Trạng thái', type: 'select', value: t.status, hint: 'Trạng thái "Đã hoàn thành" chỉ được đặt tự động khi duyệt tiến độ 100%.',
           options: opts([['not_started', 'Chưa làm'], ['in_progress', 'Đang thực hiện']].map(([k, v]) => ({ k, v })), 'k', 'v') }
       ],
-      onSubmit: async (v, { requestId }) => { const r = await api.call('task.update', { taskId: t.taskId, title: v.title, description: v.description, priority: v.priority, dueAt: v.dueAt, status: v.status }, { requestId }); toast('Đã lưu', 'ok'); onPatched(r.task); }
+      onSubmit: async (v, { requestId }) => { const r = await api.call('task.update', { taskId: t.taskId, expectedUpdatedAt: t.updatedAt, title: v.title, description: v.description, priority: v.priority, dueAt: v.dueAt, status: v.status }, { requestId }); toast('Đã lưu', 'ok'); onPatched(r.task); }
     });
   }
 

@@ -10,14 +10,16 @@ const isLocalHost = () => typeof location !== 'undefined' && (location.hostname 
 export const isDemoMode = () => !!(CFG().DEMO_MODE || (isLocalHost() && new URLSearchParams(location.search).get('demo') === '1'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const WRITE_RE = /\.(create|update|start|transfer|setCollaborator|archive|submit|review|markRead|markAllRead|reconcile|backup|restore)$/;
-const BUSY_WAITS = [1000, 2000, 4000];
+const BUSY_WAITS = [800, 1600, 2500];
 
 let metaListener = null;
 let slowListener = null;
+let retryListener = null;
 let lastApiTime = 0;
 
 export function onMeta(fn) { metaListener = fn; }
 export function onSlow(fn) { slowListener = fn; }
+export function onRetry(fn) { retryListener = fn; }
 export function lastCallAt() { return lastApiTime; }
 
 export class ApiError extends Error {
@@ -71,9 +73,9 @@ async function demoCall(body) {
   return JSON.parse(JSON.stringify(Q.handle(body)));
 }
 
-/* ---------- Chế độ thật ---------- */
+/* ---------- Chế độ thật (tổng thời gian chờ tối đa ~30s theo K-14) ---------- */
 async function httpCall(body, isWrite) {
-  const timeoutMs = isWrite ? 25000 : 15000;
+  const deadline = Date.now() + 30000;
   const maxAttempts = isWrite ? 4 : 2;
   let slowFired = false;
   const slowTimer = setTimeout(() => {
@@ -83,8 +85,10 @@ async function httpCall(body, isWrite) {
 
   try {
     for (let i = 0; i < maxAttempts; i++) {
+      const rem = deadline - Date.now();
+      if (rem <= 500) break;
       const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), timeoutMs);
+      const timer = setTimeout(() => ctl.abort(), Math.min(isWrite ? 12000 : 15000, rem));
       try {
         const r = await fetch(CFG().API_URL, {
           method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -93,18 +97,28 @@ async function httpCall(body, isWrite) {
         clearTimeout(timer);
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const json = await r.json();
-        // Nếu server bận khóa (BUSY) ở thao tác ghi, thử lại giữ nguyên requestId (QLCV-12).
+        // Nếu server bận khóa (BUSY) ở thao tác ghi, thử lại giữ nguyên requestId trong hạn 30s (K-04, K-14).
         if (json && !json.ok && json.error && json.error.code === 'BUSY' && isWrite && i < BUSY_WAITS.length) {
-          await sleep(BUSY_WAITS[i] + Math.random() * 400);
-          continue;
+          const wait = BUSY_WAITS[i] + Math.random() * 300;
+          if (deadline - Date.now() > wait + 1000) {
+            if (retryListener) retryListener(i + 1, BUSY_WAITS.length, 'BUSY');
+            await sleep(wait);
+            continue;
+          }
         }
         return json;
       } catch (e) {
         clearTimeout(timer);
-        if (i < maxAttempts - 1) await sleep(500 * (i + 1));
+        const wait = 500 * (i + 1);
+        if (i < maxAttempts - 1 && deadline - Date.now() > wait + 1000) {
+          if (retryListener) retryListener(i + 1, maxAttempts - 1, 'NETWORK');
+          await sleep(wait);
+        } else {
+          break;
+        }
       }
     }
-    throw new ApiError({ code: 'NETWORK', message: 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.' });
+    throw new ApiError({ code: 'NETWORK', message: 'Không kết nối được máy chủ (hết thời gian chờ 30 giây). Kiểm tra mạng rồi thử lại.' });
   } finally {
     clearTimeout(slowTimer);
     if (slowFired) { /* đã thông báo chậm */ }

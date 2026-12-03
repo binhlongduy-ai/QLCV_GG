@@ -88,6 +88,7 @@ export async function adminSystemView(app, root) {
     return h('div', null, h('h1', null, 'Quản trị'), tabs('system'),
       h('div', { class: 'card' }, h('h3', null, 'Kiểm tra toàn vẹn dữ liệu'),
         h('p', { class: integ.ok ? 'notice ok' : 'notice bad' }, integ.ok ? 'Không phát hiện lỗi toàn vẹn.' : integ.issueCount + ' vấn đề cần xử lý.'),
+        integ.warnings && integ.warnings.length ? h('ul', { class: 'plain' }, integ.warnings.map((w) => h('li', { class: 'muted sm' }, '⚠️ ' + w))) : null,
         !integ.ok && h('ul', { class: 'plain' }, integ.issues.map((i) => h('li', null, `${i.table} ${i.id}: ${i.message}`))),
         h('p', { class: 'muted sm' }, 'Kiểm tra lúc ' + fmtDateTime(integ.checkedAt)),
         h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: reload }, 'Kiểm tra lại'),
@@ -98,6 +99,6 @@ export async function adminSystemView(app, root) {
           h('button', { class: 'btn primary', onclick: () => run('admin.backup', (r) => r.enabled === false ? r.message : 'Đã tạo bản sao lưu ' + r.name) }, 'Sao lưu ngay'),
           h('button', { class: 'btn', onclick: () => run('admin.restore', 'Đã khôi phục', { title: 'Khôi phục dữ liệu', text: 'Thao tác này sẽ ghi đè dữ liệu hiện tại bằng bản sao lưu được chọn. Bạn có chắc muốn tiếp tục?' }) }, 'Khôi phục…')),
         h('p', { class: 'muted sm' }, 'Khôi phục đang bị khóa trên môi trường sản xuất cho tới khi hoàn tất kiểm thử U7 (xem operations-runbook).')),
-      h('div', { class: 'card' }, h('h3', null, 'Phiên bản'), h('p', null, `Máy chủ ${app.me.version} · ngày hệ thống ${app.me.today}`)));
+      h('div', { class: 'card' }, h('h3', null, 'Phiên bản'), h('p', null, `Máy chủ ${app.me.version}${app.me.buildId ? ' (' + app.me.buildId + ')' : ''} · ngày hệ thống ${app.me.today}`)));
   });
 }

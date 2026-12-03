@@ -6,6 +6,7 @@ function customerForm(app, c, onDone) {
   const edit = !!c;
   formDialog({
     title: edit ? 'Sửa khách hàng' : 'Thêm khách hàng', submitLabel: edit ? 'Lưu' : 'Thêm',
+    draftKey: 'customer_' + (c ? c.customerId : 'new'),
     intro: 'Không nhập dư nợ hay thông tin tín dụng chi tiết vào hệ thống này.',
     fields: [
       { name: 'name', label: 'Tên khách hàng', type: 'text', required: true, maxlength: 200, value: c && c.name },
@@ -18,7 +19,7 @@ function customerForm(app, c, onDone) {
     ].filter(Boolean),
     onSubmit: async (v, { requestId }) => {
       const p = { name: v.name, type: v.type, phone: v.phone, status: v.status, companyRepresentative: v.type === 'business' ? v.companyRepresentative : '' };
-      if (edit) await api.call('customer.update', { customerId: c.customerId, ...p }, { requestId });
+      if (edit) await api.call('customer.update', { customerId: c.customerId, expectedUpdatedAt: c.updatedAt, ...p }, { requestId });
       else await api.call('customer.create', { ...p, customerCode: v.customerCode || undefined }, { requestId });
       toast(edit ? 'Đã lưu' : 'Đã thêm khách hàng', 'ok'); onDone();
     }

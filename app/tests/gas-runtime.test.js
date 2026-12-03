@@ -190,4 +190,15 @@ test('tối ưu đọc Sheets (cache đọc-qua theo bảng) + tiền kiểm JWT
   const bootAdm = b.post({ action: 'app.bootstrap', idToken: adm });
   assert.equal(bootAdm.data.me.startView, 'admin');
   assert.ok(bootAdm.data.initial.adminUsers.counts.active > 0);
+
+  // K-07: Thiếu BACKUP_FOLDER_ID thì từ chối sao lưu vào gốc Drive
+  const bakErr = b.post({ action: 'admin.backup', idToken: adm, requestId: 'req-bak-missing-01' });
+  assert.equal(bakErr.ok, false);
+  assert.equal(bakErr.error.code, 'INTERNAL');
+
+  // K-08: Thiếu GOOGLE_CLIENT_ID thì báo lỗi cấu hình thật INTERNAL
+  const bNoCid = boot({ props: { GOOGLE_CLIENT_ID: '' } });
+  const cidErr = bNoCid.post({ action: 'auth.me', idToken: 'opaque-token' });
+  assert.equal(cidErr.ok, false);
+  assert.equal(cidErr.error.code, 'INTERNAL');
 });

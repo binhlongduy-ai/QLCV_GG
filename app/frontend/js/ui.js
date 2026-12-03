@@ -89,6 +89,6 @@ export function confirmDialog(title, message, okLabel, danger) {
  * onSubmit(values, { requestId }) trả Promise; ném ApiError có details.field để hiện lỗi ngay dưới ô nhập.
  * Một requestId cho cả biểu mẫu: gửi lại sau lỗi mạng không tạo bản ghi thứ hai.
  */
-export function formDialog({ title, fields, submitLabel, onSubmit, intro }) {
-  return FormDialog({ title, fields, submitLabel, onSubmit, intro, requestId: newRequestId() });
+export function formDialog({ title, fields, submitLabel, onSubmit, intro, draftKey }) {
+  return FormDialog({ title, fields, submitLabel, onSubmit, intro, draftKey, requestId: newRequestId() });
 }

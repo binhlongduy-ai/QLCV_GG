@@ -73,6 +73,9 @@
     var c = Q.Repo.customers.find(p.customerId);
     if (!c) U.fail('NOT_FOUND', 'Không tìm thấy khách hàng.');
     if (c.archived_at) U.fail('CONFLICT', 'Khách hàng đã được lưu trữ.');
+    if (p.expectedUpdatedAt && String(p.expectedUpdatedAt) !== String(c.updated_at)) {
+      U.fail('CONFLICT', 'Thông tin khách hàng vừa được người khác cập nhật. Vui lòng tải lại.', { current: Q.Presenters.customer(c) });
+    }
     var f = fields(p, true);
     var type = f.type || c.type;
     if (type === 'personal') {

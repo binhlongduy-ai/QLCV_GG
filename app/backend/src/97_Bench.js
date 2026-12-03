@@ -32,11 +32,16 @@
       var admin = Q.Store.all('Users').filter(function (u) { return u.role_id === 'ROL-ADMIN' && u.status === 'active'; })[0];
       if (!admin) throw new Error('Chưa có Admin hoạt động. Hãy chạy bootstrapDatabase().');
 
-      // 1) Chi phí đọc từng tab (mỗi lần Store.reset rồi đọc lại hoàn toàn từ Sheets).
+      // 1) Chi phí đọc từng tab (mỗi lần Store.reset rồi đọc lại hoàn toàn từ Sheets) + kích thước JSON thực tế.
       Q.Schema.names.forEach(function (t) {
-        var rows = 0;
-        var st = time(function () { Q.Store.reset(); rows = Q.Store.all(t).length; }, 3);
-        out.tables[t] = { rows: rows, readMs: st.median };
+        var rows = 0, bytes = 0;
+        var st = time(function () {
+          Q.Store.reset();
+          var list = Q.Store.all(t);
+          rows = list.length;
+          bytes = JSON.stringify(list).length;
+        }, 3);
+        out.tables[t] = { rows: rows, bytes: bytes, readMs: st.median };
       });
 
       // 1b) So sánh XEN KẼ trong cùng lần chạy (loại bỏ dao động theo thời điểm): đọc tab kiểu cũ (3 lượt) và kiểu mới (2 lượt).

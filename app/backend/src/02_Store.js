@@ -95,6 +95,11 @@
 
     var S = {
       reset: function () { cache = {}; batch = null; if (driver.reset) driver.reset(); },
+      resetTables: function (tables) {
+        if (!Array.isArray(tables)) { S.reset(); return; }
+        tables.forEach(function (t) { delete cache[t]; });
+        batch = null;
+      },
       beginBatch: function () { batch = { inserts: Object.create(null), updates: Object.create(null) }; },
       commitBatch: function () {
         if (!batch) return;
@@ -209,7 +214,15 @@
         var def = Q.Schema.tables[t];
         return def.prefix + '-' + U.pad(seqOfTable(t, load(t)) + 1, 3);
       },
-      count: function (t) { return load(t).rows.length; }
+      count: function (t) { return load(t).rows.length; },
+      readTail: function (t, limit) {
+        if (cache[t] || !driver.readTail) {
+          var rows = S.all(t);
+          return { items: rows.slice(-Math.max(1, limit || 50)).reverse(), total: rows.length };
+        }
+        var res = driver.readTail(t, limit);
+        return { items: res.items.map(function (r) { return freeze(Q.Schema.normalize(t, r)); }), total: res.total };
+      }
     };
     return S;
   };

@@ -50,8 +50,9 @@
       var data;
       if (def.write) {
         data = Env.lock(function () {
-          // Dựng lại ngữ cảnh trong khóa từ bảng Users mới nhất (không xác minh lại tokeninfo lần 2).
-          Q.Repo.resetCache();
+          var lockT0 = Env.now().getTime();
+          // Chỉ làm mới các tab mà action sử dụng (K-03, K-11), giữ lại bảng tham chiếu.
+          if (def.tables) Q.Repo.resetTables(def.tables); else Q.Repo.resetCache();
           var fresh = who ? Q.Repo.users.byEmail(who) : null;
           if (!fresh || fresh.status !== 'active') U.fail('FORBIDDEN', 'Tài khoản không hợp lệ hoặc đã bị vô hiệu hóa.');
           ctx = Q.Policy.build(fresh);
@@ -59,10 +60,12 @@
           try {
             var res = def.fn(ctx, params, { requestId: String(requestId) });
             Q.Repo.commitBatch();
+            meta.lockMs = Env.now().getTime() - lockT0;
             return res;
           } catch (err) {
             Q.Repo.rollbackBatch();
             if (who) Q.UserCache.clear(who);
+            meta.lockMs = Env.now().getTime() - lockT0;
             throw err;
           }
         });
@@ -82,7 +85,7 @@
         var cu = Q.UserCache.get(ctx.user.email);
         meta.unread = (cu ? cu.unread_notifications : ctx.user.unread_notifications) || 0;
       }
-      if (who) Env.log({ action: action, user: who, ok: true, ms: meta.ms, sheetCalls: meta.sheetCalls || 0 });
+      if (who) Env.log({ action: action, user: who, ok: true, ms: meta.ms, lockMs: meta.lockMs || 0, sheetCalls: meta.sheetCalls || 0 });
       return { ok: true, data: data, meta: meta };
     } catch (e) {
       meta.serverTime = U.isoNow();
