@@ -2,8 +2,13 @@ import { h, mount, load, listLoader, emptyState, pager, kpi, badge, fmtDateTime,
 import * as api from '../api.js';
 import { opts, mapOptions } from './shared.js';
 
-const tabs = (active) => h('div', { class: 'tabs' }, [['#/admin', 'Tổng quan', 'home'], ['#/admin/users', 'Người dùng', 'users'], ['#/admin/audit', 'Nhật ký kiểm toán', 'audit'], ['#/admin/system', 'Hệ thống', 'system']]
-  .map(([href, text, k]) => h('a', { href, class: k === active ? 'on' : '' }, text)));
+const tabs = (active) => h('div', { class: 'tabs' }, [
+  ['#/admin', 'Tổng quan', 'home'],
+  ['#/admin/users', 'Người dùng', 'users'],
+  ['#/admin/audit', 'Nhật ký kiểm toán', 'audit'],
+  ['#/admin/logins', 'Nhật ký đăng nhập', 'logins'],
+  ['#/admin/system', 'Hệ thống', 'system']
+].map(([href, text, k]) => h('a', { href, class: k === active ? 'on' : '' }, text)));
 
 export async function adminHomeView(app, root) {
   await load(root, async () => {
@@ -72,6 +77,36 @@ export async function adminAuditView(app, root) {
     h('p', { class: 'muted sm' }, 'Nhật ký chỉ được ghi thêm; không có thao tác sửa hay xóa. Không chứa dữ liệu khách hàng, token hay mật khẩu.'),
     h('div', { class: 'filters' },
       h('label', { class: 'filter' }, h('span', null, 'Hành động'), h('select', { onchange: set('action') }, [h('option', { value: '' }, 'Tất cả'), ...Object.entries(L.audit).map(([k, v]) => h('option', { value: k }, v))])),
+      h('label', { class: 'filter' }, h('span', null, 'Từ ngày'), h('input', { type: 'date', onchange: set('from') })),
+      h('label', { class: 'filter' }, h('span', null, 'Đến ngày'), h('input', { type: 'date', onchange: set('to') }))),
+    results));
+  await fetchPage();
+}
+
+export async function adminLoginsView(app, root) {
+  const f = { q: '', roleCode: '', from: '', to: '', page: 1 };
+  const results = h('div');
+  let timer;
+  const SRC = { web: 'Web', pwa: 'PWA', 'android-app': 'Android App', demo: 'Demo' };
+  const fetchPage = listLoader(results, () => api.call('login.list', { q: f.q, roleCode: f.roleCode, from: f.from, to: f.to, page: f.page, pageSize: 50 }), (res) =>
+    res.total ? h('div', null,
+      h('table', { class: 'tbl rwd' }, h('thead', null, h('tr', null, ['Thời điểm', 'Họ tên', 'Email', 'Vai trò', 'Nguồn', 'Trạng thái'].map((x) => h('th', null, x)))),
+        h('tbody', null, res.items.map((r) => h('tr', null,
+          h('td', { 'data-label': 'Thời điểm' }, fmtDateTime(r.createdAt)),
+          h('td', { 'data-label': 'Họ tên' }, r.fullName),
+          h('td', { 'data-label': 'Email', class: 'wrap' }, r.email),
+          h('td', { 'data-label': 'Vai trò' }, lbl(L.role, r.roleCode)),
+          h('td', { 'data-label': 'Nguồn' }, SRC[r.source] || r.source || 'Web'),
+          h('td', { 'data-label': 'Trạng thái' }, badge(r.status === 'success' ? 'Thành công' : r.status, r.status === 'success' ? 'st-completed' : 'st-not_started')))))),
+      pager(res, (p) => { f.page = p; fetchPage(); })) : emptyState('Chưa có bản ghi đăng nhập nào khớp.'));
+  const set = (k) => (e) => { f[k] = e.target.value; f.page = 1; fetchPage(); };
+  mount(root, h('div', null, h('h1', null, 'Quản trị'), tabs('logins'),
+    h('p', { class: 'muted sm' }, 'Nhật ký đăng nhập độc lập với nhật ký kiểm toán nghiệp vụ; chỉ ghi thêm, không lưu token hay mật khẩu.'),
+    h('div', { class: 'filters' },
+      h('label', { class: 'filter grow' }, h('span', null, 'Tìm kiếm'), h('input', { type: 'search', placeholder: 'Họ tên, email…', maxlength: 100,
+        oninput: (e) => { clearTimeout(timer); const v = e.target.value; timer = setTimeout(() => { f.q = v; f.page = 1; fetchPage(); }, 300); } })),
+      h('label', { class: 'filter' }, h('span', null, 'Vai trò'), h('select', { onchange: set('roleCode') },
+        [h('option', { value: '' }, 'Tất cả'), ...['Admin', 'BGD', 'KSV', 'CBTD'].map((c) => h('option', { value: c }, lbl(L.role, c)))])),
       h('label', { class: 'filter' }, h('span', null, 'Từ ngày'), h('input', { type: 'date', onchange: set('from') })),
       h('label', { class: 'filter' }, h('span', null, 'Đến ngày'), h('input', { type: 'date', onchange: set('to') }))),
     results));

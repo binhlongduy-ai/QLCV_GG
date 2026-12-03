@@ -143,7 +143,7 @@
     var ss = book(), days = (Q.Config && Q.Config.ARCHIVE_DAYS) || 90;
     var cutoff = new Date(Date.now() - days * 86400000).toISOString();
     var moved = { AuditLogs: 0, Notifications: 0 };
-    ['AuditLogs', 'Notifications'].forEach(function (t) {
+    ['AuditLogs', 'Notifications', 'LoginLogs'].forEach(function (t) {
       var sh = ss.getSheetByName(t);
       if (!sh || sh.getLastRow() < 2) return;
       var cols = Q.Schema.cols(t), n = cols.length;

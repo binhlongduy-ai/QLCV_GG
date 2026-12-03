@@ -21,6 +21,7 @@ const ROUTES = [
   { re: /^admin$/, perm: 'user.manage', load: () => import('./views/admin.js').then((m) => m.adminHomeView), nav: 'admin' },
   { re: /^admin\/users$/, perm: 'user.manage', load: () => import('./views/admin.js').then((m) => m.adminUsersView), nav: 'admin' },
   { re: /^admin\/audit$/, perm: 'audit.view', load: () => import('./views/admin.js').then((m) => m.adminAuditView), nav: 'admin' },
+  { re: /^admin\/logins$/, perm: 'audit.view', load: () => import('./views/admin.js').then((m) => m.adminLoginsView), nav: 'admin' },
   { re: /^admin\/system$/, perm: 'user.manage', load: () => import('./views/admin.js').then((m) => m.adminSystemView), nav: 'admin' },
   { re: /^help$/, perm: null, load: () => import('./views/help.js').then((m) => m.helpView), nav: 'help' }
 ];
@@ -128,8 +129,18 @@ function renderShell() {
 function logout() {
   clearInterval(bellTimer);
   cache.clear();
+  try { sessionStorage.removeItem('qlcv_login_recorded'); } catch (e) { /* bỏ qua */ }
   auth.signOut(); me = null; shell = null;
   showLogin();
+}
+
+function detectSource() {
+  if (api.isDemoMode()) return 'demo';
+  try {
+    if (document.referrer && document.referrer.startsWith('android-app://')) return 'android-app';
+    if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return 'pwa';
+  } catch (e) { /* bỏ qua */ }
+  return 'web';
 }
 
 /* ---------- Đăng nhập ---------- */
@@ -191,6 +202,17 @@ async function start() {
     const boot = await api.call('app.bootstrap');
     me = boot.me;
     seedInitialCache(boot.initial);
+    // Ghi log đăng nhập độc lập chạy ngầm 1 lần mỗi phiên (không chặn hiển thị giao diện).
+    const sess = auth.getSession();
+    const sessKey = sess ? (sess.email + ':' + sess.exp) : '';
+    try {
+      if (sessKey && sessionStorage.getItem('qlcv_login_recorded') !== sessKey) {
+        sessionStorage.setItem('qlcv_login_recorded', sessKey);
+        api.call('login.record', { source: detectSource() }).catch(() => {
+          try { sessionStorage.removeItem('qlcv_login_recorded'); } catch (e) { /* bỏ qua */ }
+        });
+      }
+    } catch (e) { /* bỏ qua */ }
   } catch (e) {
     if (e.code === 'UNAUTHENTICATED') return showLogin('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
     if (e.code === 'FORBIDDEN') return showDenied(e.message);

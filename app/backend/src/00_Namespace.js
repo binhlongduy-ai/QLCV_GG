@@ -87,6 +87,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     AuditLogs: {
       cols: ['audit_id', 'actor_user_id', 'actor_email_snapshot', 'action', 'entity_type', 'entity_id', 'request_or_event_key', 'created_at'],
       pk: 'audit_id', prefix: 'AUD', appendOnly: true
+    },
+    LoginLogs: {
+      cols: ['login_id', 'user_id', 'email', 'full_name', 'role_code', 'status', 'source', 'request_key', 'created_at'],
+      pk: 'login_id', prefix: 'LGN', appendOnly: true
     }
   };
 

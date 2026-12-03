@@ -89,6 +89,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     AuditLogs: {
       cols: ['audit_id', 'actor_user_id', 'actor_email_snapshot', 'action', 'entity_type', 'entity_id', 'request_or_event_key', 'created_at'],
       pk: 'audit_id', prefix: 'AUD', appendOnly: true
+    },
+    LoginLogs: {
+      cols: ['login_id', 'user_id', 'email', 'full_name', 'role_code', 'status', 'source', 'request_key', 'created_at'],
+      pk: 'login_id', prefix: 'LGN', appendOnly: true
     }
   };
 
@@ -573,7 +577,16 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   function sheetOf(t) {
     if (!sheets[t]) {
       stats.calls++;
-      var sh = openBook().getSheetByName(t);
+      var ss = openBook();
+      var sh = ss.getSheetByName(t);
+      if (!sh && t === 'LoginLogs') {
+        // Tự tạo tab LoginLogs trên sổ dữ liệu cũ nếu chưa chạy lại bootstrapDatabase().
+        var cols = Q.Schema.cols(t);
+        sh = ss.insertSheet(t);
+        sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold').setBackground('#e8f0ec');
+        sh.setFrozenRows(1);
+        sh.getRange(2, 1, Math.max(sh.getMaxRows() - 1, 1), cols.length).setNumberFormat('@');
+      }
       if (!sh) U.fail('INTERNAL', 'Thiếu tab "' + t + '". Hãy chạy bootstrapDatabase().');
       sheets[t] = sh;
     }
@@ -1123,7 +1136,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     assignments: repoOf('TaskAssignees'),
     updates: repoOf('TaskUpdates'),
     notifications: repoOf('Notifications'),
-    audit: repoOf('AuditLogs')
+    audit: repoOf('AuditLogs'),
+    loginLogs: repoOf('LoginLogs')
   };
 
   /** Xóa bộ nhớ đệm dữ liệu của mọi bảng cho request hiện tại (đầu mỗi request). */
@@ -1179,6 +1193,14 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var win = (Q.Config && Q.Config.AUDIT_DEDUP_WINDOW) || 2000;
     var rows = Repo.audit.tail(win).items;
     for (var i = 0; i < rows.length; i++) if (rows[i].request_or_event_key === key) return rows[i];
+    return null;
+  };
+
+  Repo.loginLogs.tail = function (limit) { return S().readTail('LoginLogs', limit); };
+  Repo.loginLogs.recentByKey = function (key) {
+    var win = (Q.Config && Q.Config.AUDIT_DEDUP_WINDOW) || 2000;
+    var rows = Repo.loginLogs.tail(win).items;
+    for (var i = 0; i < rows.length; i++) if (rows[i].request_key === key) return rows[i];
     return null;
   };
 })(QLCV);
@@ -2296,7 +2318,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     Q.Schema.names.forEach(function (t) {
       var cnt = all(t).length;
       tableCounts[t] = cnt;
-      if ((t === 'AuditLogs' || t === 'Notifications') && cnt >= limit) {
+      if ((t === 'AuditLogs' || t === 'Notifications' || t === 'LoginLogs') && cnt >= limit) {
         warnings.push('Tab ' + t + ' có ' + cnt + ' dòng (ngưỡng ' + limit + '). Nên chạy archiveOldLogs() để lưu trữ dữ liệu cũ.');
       }
     });
@@ -2343,6 +2365,76 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Maint.restore = function (ctx) {
     P.require(ctx, 'user.manage');
     U.fail('NOT_ENABLED', 'Khôi phục dữ liệu bị khóa trên môi trường sản xuất cho tới khi hoàn tất kiểm thử U7. Hãy thực hiện theo operations-runbook.');
+  };
+})(QLCV);
+
+/* ---- 49_Svc_LoginLogs.js ---- */
+/**
+ * Use case: nhật ký đăng nhập (LoginLogs), độc lập hoàn toàn với AuditLogs.
+ * Chỉ ghi thêm; không lưu token hay mật khẩu. Chỉ quản trị viên (audit.view) được xem.
+ */
+(function (Q) {
+  'use strict';
+  var U = Q.Util, P = Q.Policy;
+
+  var Login = Q.LoginService = {};
+
+  function dto(r) {
+    return {
+      loginId: r.login_id, userId: r.user_id, email: r.email, fullName: r.full_name,
+      roleCode: r.role_code, status: r.status, source: r.source, createdAt: r.created_at
+    };
+  }
+
+  /** Ghi nhận một lượt đăng nhập của người dùng hiện tại (idempotent theo requestId). */
+  Login.record = function (ctx, p, meta) {
+    p = p || {};
+    var key = 'lgn-' + meta.requestId;
+    var existing = Q.Repo.loginLogs.recentByKey(key);
+    if (existing) return { login: dto(existing), replayed: true };
+
+    var src = U.str(p.source || 'web', { field: 'source', label: 'Nguồn', max: 30 }) || 'web';
+    var rec = Q.Repo.loginLogs.insert({
+      login_id: Q.Repo.loginLogs.nextId(),
+      user_id: ctx.user.user_id,
+      email: ctx.user.email,
+      full_name: ctx.user.full_name,
+      role_code: ctx.role,
+      status: 'success',
+      source: src,
+      request_key: key,
+      created_at: U.isoNow()
+    });
+    return { login: dto(rec), replayed: false };
+  };
+
+  /** Danh sách lịch sử đăng nhập (chỉ Admin có quyền audit.view). */
+  Login.list = function (ctx, p) {
+    P.require(ctx, 'audit.view');
+    p = p || {};
+    var pageNo = Math.max(1, parseInt(p.page, 10) || 1);
+    var pageSize = Math.min(Q.Config.PAGE_SIZE_MAX, Math.max(1, parseInt(p.pageSize, 10) || Q.Config.PAGE_SIZE));
+    var unfiltered = !p.q && !p.roleCode && !p.from && !p.to;
+    if (unfiltered && pageNo === 1 && Q.Env.runtime === 'gas') {
+      var tail = Q.Repo.loginLogs.tail(pageSize);
+      return {
+        items: tail.items.map(dto),
+        total: tail.total, page: 1, pageSize: pageSize,
+        totalPages: Math.max(1, Math.ceil(tail.total / pageSize))
+      };
+    }
+    var rows = Q.Repo.loginLogs.all();
+    if (p.roleCode) rows = rows.filter(function (r) { return r.role_code === p.roleCode; });
+    if (p.from) rows = rows.filter(function (r) { return r.created_at.slice(0, 10) >= p.from; });
+    if (p.to) rows = rows.filter(function (r) { return r.created_at.slice(0, 10) <= p.to; });
+    if (p.q) {
+      var q = U.norm(String(p.q).slice(0, 100));
+      rows = rows.filter(function (r) { return U.norm(r.full_name + ' ' + r.email + ' ' + r.source).indexOf(q) >= 0; });
+    }
+    rows = U.sortBy(rows, function (r) { return r.created_at + r.login_id; }, 'desc');
+    var page = U.paginate(rows, p);
+    page.items = page.items.map(dto);
+    return page;
   };
 })(QLCV);
 
@@ -2502,6 +2594,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     'user.update': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.UserService.update },
 
     'audit.list': { fn: Q.AuditService.list },
+    'login.record': { write: true, tables: ['Users', 'LoginLogs'], fn: Q.LoginService.record },
+    'login.list': { fn: Q.LoginService.list },
     'admin.integrity': { fn: Q.IntegrityService.check },
     'admin.reconcile': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'AuditLogs'], fn: Q.IntegrityService.reconcile },
     'admin.backup': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.MaintenanceService.backup },
@@ -2678,7 +2772,7 @@ function doGet(e) { return QLCV.doGet(e); }
     var ss = book(), days = (Q.Config && Q.Config.ARCHIVE_DAYS) || 90;
     var cutoff = new Date(Date.now() - days * 86400000).toISOString();
     var moved = { AuditLogs: 0, Notifications: 0 };
-    ['AuditLogs', 'Notifications'].forEach(function (t) {
+    ['AuditLogs', 'Notifications', 'LoginLogs'].forEach(function (t) {
       var sh = ss.getSheetByName(t);
       if (!sh || sh.getLastRow() < 2) return;
       var cols = Q.Schema.cols(t), n = cols.length;

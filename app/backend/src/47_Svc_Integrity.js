@@ -77,7 +77,7 @@
     Q.Schema.names.forEach(function (t) {
       var cnt = all(t).length;
       tableCounts[t] = cnt;
-      if ((t === 'AuditLogs' || t === 'Notifications') && cnt >= limit) {
+      if ((t === 'AuditLogs' || t === 'Notifications' || t === 'LoginLogs') && cnt >= limit) {
         warnings.push('Tab ' + t + ' có ' + cnt + ' dòng (ngưỡng ' + limit + '). Nên chạy archiveOldLogs() để lưu trữ dữ liệu cũ.');
       }
     });

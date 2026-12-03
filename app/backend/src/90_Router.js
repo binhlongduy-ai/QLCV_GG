@@ -50,6 +50,8 @@
     'user.update': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.UserService.update },
 
     'audit.list': { fn: Q.AuditService.list },
+    'login.record': { write: true, tables: ['Users', 'LoginLogs'], fn: Q.LoginService.record },
+    'login.list': { fn: Q.LoginService.list },
     'admin.integrity': { fn: Q.IntegrityService.check },
     'admin.reconcile': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'AuditLogs'], fn: Q.IntegrityService.reconcile },
     'admin.backup': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.MaintenanceService.backup },

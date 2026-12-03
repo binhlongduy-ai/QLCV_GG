@@ -35,7 +35,8 @@
     assignments: repoOf('TaskAssignees'),
     updates: repoOf('TaskUpdates'),
     notifications: repoOf('Notifications'),
-    audit: repoOf('AuditLogs')
+    audit: repoOf('AuditLogs'),
+    loginLogs: repoOf('LoginLogs')
   };
 
   /** Xóa bộ nhớ đệm dữ liệu của mọi bảng cho request hiện tại (đầu mỗi request). */
@@ -91,6 +92,14 @@
     var win = (Q.Config && Q.Config.AUDIT_DEDUP_WINDOW) || 2000;
     var rows = Repo.audit.tail(win).items;
     for (var i = 0; i < rows.length; i++) if (rows[i].request_or_event_key === key) return rows[i];
+    return null;
+  };
+
+  Repo.loginLogs.tail = function (limit) { return S().readTail('LoginLogs', limit); };
+  Repo.loginLogs.recentByKey = function (key) {
+    var win = (Q.Config && Q.Config.AUDIT_DEDUP_WINDOW) || 2000;
+    var rows = Repo.loginLogs.tail(win).items;
+    for (var i = 0; i < rows.length; i++) if (rows[i].request_key === key) return rows[i];
     return null;
   };
 })(QLCV);

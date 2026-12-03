@@ -3848,7 +3848,8 @@
     "TaskAssignees": 7,
     "TaskUpdates": 6,
     "Notifications": 11,
-    "AuditLogs": 28
+    "AuditLogs": 28,
+    "LoginLogs": 0
    },
    "warnings": [],
    "checkedAt": "2026-10-13T12:00:00Z"
@@ -5876,5 +5877,91 @@
    }
   },
   "error": null
+ },
+ {
+  "who": "cbtd01@example.com",
+  "action": "login.record",
+  "params": {
+   "source": "web"
+  },
+  "requestId": "rqlogin-0001",
+  "ok": true,
+  "data": {
+   "login": {
+    "loginId": "LGN-001",
+    "userId": "USR-004",
+    "email": "cbtd01@example.com",
+    "fullName": "CBTD mẫu 01 (đã sửa)",
+    "roleCode": "CBTD",
+    "status": "success",
+    "source": "web",
+    "createdAt": "2026-10-13T12:00:00Z"
+   },
+   "replayed": false
+  },
+  "error": null
+ },
+ {
+  "who": "cbtd01@example.com",
+  "action": "login.record",
+  "params": {
+   "source": "web"
+  },
+  "requestId": "rqlogin-0001",
+  "ok": true,
+  "data": {
+   "login": {
+    "loginId": "LGN-001",
+    "userId": "USR-004",
+    "email": "cbtd01@example.com",
+    "fullName": "CBTD mẫu 01 (đã sửa)",
+    "roleCode": "CBTD",
+    "status": "success",
+    "source": "web",
+    "createdAt": "2026-10-13T12:00:00Z"
+   },
+   "replayed": true
+  },
+  "error": null
+ },
+ {
+  "who": "admin@example.com",
+  "action": "login.list",
+  "params": {},
+  "requestId": null,
+  "ok": true,
+  "data": {
+   "items": [
+    {
+     "loginId": "LGN-001",
+     "userId": "USR-004",
+     "email": "cbtd01@example.com",
+     "fullName": "CBTD mẫu 01 (đã sửa)",
+     "roleCode": "CBTD",
+     "status": "success",
+     "source": "web",
+     "createdAt": "2026-10-13T12:00:00Z"
+    }
+   ],
+   "page": 1,
+   "pageSize": 20,
+   "total": 1
+  },
+  "error": null
+ },
+ {
+  "who": "cbtd01@example.com",
+  "action": "login.list",
+  "params": {},
+  "requestId": null,
+  "ok": false,
+  "data": null,
+  "error": {
+   "code": "FORBIDDEN",
+   "message": "Bạn không có quyền thực hiện thao tác này.",
+   "details": {
+    "permission": "audit.view"
+   }
+  }
  }
 ]

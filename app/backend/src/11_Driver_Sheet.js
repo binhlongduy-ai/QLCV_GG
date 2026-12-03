@@ -28,7 +28,16 @@
   function sheetOf(t) {
     if (!sheets[t]) {
       stats.calls++;
-      var sh = openBook().getSheetByName(t);
+      var ss = openBook();
+      var sh = ss.getSheetByName(t);
+      if (!sh && t === 'LoginLogs') {
+        // Tự tạo tab LoginLogs trên sổ dữ liệu cũ nếu chưa chạy lại bootstrapDatabase().
+        var cols = Q.Schema.cols(t);
+        sh = ss.insertSheet(t);
+        sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold').setBackground('#e8f0ec');
+        sh.setFrozenRows(1);
+        sh.getRange(2, 1, Math.max(sh.getMaxRows() - 1, 1), cols.length).setNumberFormat('@');
+      }
       if (!sh) U.fail('INTERNAL', 'Thiếu tab "' + t + '". Hãy chạy bootstrapDatabase().');
       sheets[t] = sh;
     }
