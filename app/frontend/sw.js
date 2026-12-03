@@ -6,7 +6,7 @@
  *  - Tệp tĩnh cùng nguồn (js, css, biểu tượng): dùng bản lưu ngay, đồng thời tải bản mới cho lần sau.
  * Đổi VERSION khi phát hành để xóa bản lưu cũ.
  */
-const VERSION = 'qlcv-v5';
+const VERSION = 'qlcv-v6';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
@@ -14,7 +14,9 @@ const SHELL = [
   'js/components/async-view.js', 'js/components/button.js', 'js/components/data-list.js',
   'js/components/dialog.js', 'js/components/display.js', 'js/components/dom.js',
   'js/components/field.js', 'js/components/form-dialog.js',
-  'js/components/index.js', 'js/components/pagination.js', 'js/components/state.js', 'js/components/toast.js'
+  'js/components/index.js', 'js/components/pagination.js', 'js/components/state.js', 'js/components/toast.js',
+  'js/views/admin.js', 'js/views/customers.js', 'js/views/dashboard.js',
+  'js/views/help.js', 'js/views/notifications.js', 'js/views/reviews.js', 'js/views/shared.js', 'js/views/tasks.js'
 ];
 
 self.addEventListener('install', (e) => {

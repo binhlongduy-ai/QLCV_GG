@@ -177,6 +177,15 @@ function seedInitialCache(initial) {
 async function start() {
   if (!auth.getSession()) return showLogin();
   mount($app, spinner('Đang khởi tạo phiên làm việc…'));
+  // Tải trước module view song song với app.bootstrap để render tức thì sau khi có dữ liệu.
+  const { path } = parseHash();
+  const preloadHit = path ? ROUTES.find((r) => r.re.test(path)) : null;
+  if (preloadHit) preloadHit.load().catch(() => {});
+  else {
+    import('./views/tasks.js').catch(() => {});
+    import('./views/dashboard.js').catch(() => {});
+    import('./views/reviews.js').catch(() => {});
+  }
   try {
     // Một request duy nhất trả cả hồ sơ phiên và dữ liệu màn hình đầu (QLCV-05).
     const boot = await api.call('app.bootstrap');

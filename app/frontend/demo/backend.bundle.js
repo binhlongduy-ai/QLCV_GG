@@ -14,7 +14,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Config = {
     APP: 'QLCV_CBTD',
     VERSION: '1.1.0',
-    BUILD_ID: 'c9e77b2-20261204',   // cập nhật tay theo commit khi triển khai; K-09
+    BUILD_ID: 'e0dce55-20261204',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
     AUDIT_DEDUP_WINDOW: 2000,      // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
@@ -682,14 +682,35 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       writeCache(t, ver, out, rowNums[t]);
       return out;
     },
-    /** Đọc tối đa `limit` dòng cuối cùng của tab (dùng cho AuditLogs khi xem trang đầu không lọc, K-10). */
+    /** Đọc tối đa `limit` dòng cuối cùng của tab (ưu tiên CacheService trước, chỉ đọc đuôi Sheets khi cache miss/skip, K-10). */
     readTail: function (t, limit) {
+      var ver = getVer(t), hit = readCache(t, ver);
+      if (hit) {
+        stats.cacheHits++;
+        var n0 = Math.max(1, limit || 50);
+        return { items: hit.rows.slice(-n0).reverse(), total: hit.rows.length };
+      }
       var sh = sheetOf(t), n = Q.Schema.cols(t).length;
       stats.calls++;
       var last = sh.getLastRow();
       if (last < 2) return { items: [], total: 0 };
-      var total = last - 1;
-      var count = Math.min(limit || 50, total);
+      var total = last - 1, n0 = Math.max(1, limit || 50);
+      // Nếu toàn bộ bảng nằm gọn trong cửa sổ `limit` (ví dụ <= 2000 dòng), đọc & nạp vào CacheService luôn để các lần sau tốn 0 lời gọi Sheets.
+      if (total <= n0) {
+        stats.calls++;
+        var all = sh.getRange(1, 1, last, n).getValues();
+        verifyHeader(t, all[0]);
+        rowNums[t] = [];
+        var rows = [];
+        for (var j = 1; j < all.length; j++) {
+          if (all[j].every(function (v) { return v === '' || v === null; })) continue;
+          rows.push(rowToObj(t, all[j]));
+          rowNums[t].push(j + 1);
+        }
+        writeCache(t, ver, rows, rowNums[t]);
+        return { items: rows.slice(-n0).reverse(), total: rows.length };
+      }
+      var count = Math.min(n0, total);
       var start = last - count + 1;
       stats.calls++;
       var vals = sh.getRange(start, 1, count, n).getValues(), out = [];

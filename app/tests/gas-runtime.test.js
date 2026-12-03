@@ -201,4 +201,16 @@ test('tối ưu đọc Sheets (cache đọc-qua theo bảng) + tiền kiểm JWT
   const cidErr = bNoCid.post({ action: 'auth.me', idToken: 'opaque-token' });
   assert.equal(cidErr.ok, false);
   assert.equal(cidErr.error.code, 'INTERNAL');
+
+  // K-10: readTail ưu tiên CacheService khi AuditLogs đã vào cache (0 lời gọi Sheets)
+  const a1 = b.post({ action: 'audit.list', idToken: adm, params: { page: 1, pageSize: 20 } });
+  assert.equal(a1.ok, true);
+  // Nạp AuditLogs vào CacheService thông qua task.create rồi đọc audit.list lần 2
+  b.post({ action: 'task.create', idToken: cb, params: { customerId: 'CUS-001', title: 'Kiểm tail cache', dueAt: due }, requestId: 'req-tail-0001' });
+  const a2 = b.post({ action: 'audit.list', idToken: adm, params: { page: 1, pageSize: 20 } });
+  assert.equal(a2.ok, true);
+  assert.ok(a2.data.items.length > 0);
+  const a3 = b.post({ action: 'audit.list', idToken: adm, params: { page: 1, pageSize: 20 } });
+  assert.equal(a3.ok, true);
+  assert.equal(a3.meta.sheetCalls, 0, 'audit.list trang 1 trúng CacheService phải tốn 0 lời gọi Sheets');
 });
