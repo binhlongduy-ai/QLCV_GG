@@ -16,7 +16,8 @@
         var hit = Q.Env.cacheGet(idempKey(key));
         if (hit) return JSON.parse(hit);
       } catch (e) { /* bỏ qua, tra từ bảng */ }
-      var rec = Q.Repo.audit.byKey(key);
+      // Chỉ tra cửa sổ dòng gần nhất (K-10): thử lại xảy ra trong vài chục giây, không cần quét toàn bảng.
+      var rec = Q.Repo.audit.recentByKey(key);
       if (rec) {
         try {
           Q.Env.cachePut(idempKey(key), JSON.stringify({ audit_id: rec.audit_id, entity_id: rec.entity_id }), (Q.Config && Q.Config.IDEMP_CACHE_SEC) || 21600);

@@ -8,8 +8,8 @@
   "data": {
    "status": "ok",
    "app": "QLCV_CBTD",
-   "version": "1.0.0",
-   "buildId": "c1d39af-20261203",
+   "version": "1.1.0",
+   "buildId": "c9e77b2-20261204",
    "runtime": "memory",
    "time": "2026-10-13T12:00:00Z"
   },
@@ -60,8 +60,8 @@
    "unreadNotifications": 2,
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
-   "version": "1.0.0",
-   "buildId": "c1d39af-20261203"
+   "version": "1.1.0",
+   "buildId": "c9e77b2-20261204"
   },
   "error": null
  },
@@ -105,8 +105,8 @@
    "unreadNotifications": 0,
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
-   "version": "1.0.0",
-   "buildId": "c1d39af-20261203"
+   "version": "1.1.0",
+   "buildId": "c9e77b2-20261204"
   },
   "error": null
  },
@@ -143,8 +143,8 @@
    "unreadNotifications": 0,
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
-   "version": "1.0.0",
-   "buildId": "c1d39af-20261203"
+   "version": "1.1.0",
+   "buildId": "c9e77b2-20261204"
   },
   "error": null
  },
@@ -184,8 +184,8 @@
    "unreadNotifications": 1,
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
-   "version": "1.0.0",
-   "buildId": "c1d39af-20261203"
+   "version": "1.1.0",
+   "buildId": "c9e77b2-20261204"
   },
   "error": null
  },
@@ -5386,8 +5386,8 @@
     "unreadNotifications": 2,
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
-    "version": "1.0.0",
-    "buildId": "c1d39af-20261203"
+    "version": "1.1.0",
+    "buildId": "c9e77b2-20261204"
    },
    "initial": {
     "adminUsers": {
@@ -5478,8 +5478,8 @@
     "unreadNotifications": 0,
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
-    "version": "1.0.0",
-    "buildId": "c1d39af-20261203"
+    "version": "1.1.0",
+    "buildId": "c9e77b2-20261204"
    },
    "initial": {
     "overview": {
@@ -5692,8 +5692,8 @@
     "unreadNotifications": 3,
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
-    "version": "1.0.0",
-    "buildId": "c1d39af-20261203"
+    "version": "1.1.0",
+    "buildId": "c9e77b2-20261204"
    },
    "initial": {
     "reviews": {
@@ -5739,8 +5739,8 @@
     "unreadNotifications": 0,
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
-    "version": "1.0.0",
-    "buildId": "c1d39af-20261203"
+    "version": "1.1.0",
+    "buildId": "c9e77b2-20261204"
    },
    "initial": {
     "tasks": {

@@ -13,8 +13,9 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
   Q.Config = {
     APP: 'QLCV_CBTD',
-    VERSION: '1.0.0',
-    BUILD_ID: 'c1d39af-20261203',
+    VERSION: '1.1.0',
+    BUILD_ID: 'c9e77b2-20261204',   // cập nhật tay theo commit khi triển khai; K-09
+    AUDIT_DEDUP_WINDOW: 2000,      // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
     PAGE_SIZE_MAX: 100,
@@ -1152,6 +1153,13 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
   Repo.audit.byKey = function (key) { return Repo.audit.findBy('request_or_event_key', key)[0] || null; };
   Repo.audit.tail = function (limit) { return S().readTail('AuditLogs', limit); };
+  /** Tra khóa trong cửa sổ dòng gần nhất (K-10). Khóa cũ hơn cửa sổ coi như chưa ghi. */
+  Repo.audit.recentByKey = function (key) {
+    var win = (Q.Config && Q.Config.AUDIT_DEDUP_WINDOW) || 2000;
+    var rows = Repo.audit.tail(win).items;
+    for (var i = 0; i < rows.length; i++) if (rows[i].request_or_event_key === key) return rows[i];
+    return null;
+  };
 })(QLCV);
 
 /* ---- 23_Presenters.js ---- */
@@ -1247,7 +1255,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         var hit = Q.Env.cacheGet(idempKey(key));
         if (hit) return JSON.parse(hit);
       } catch (e) { /* bỏ qua, tra từ bảng */ }
-      var rec = Q.Repo.audit.byKey(key);
+      // Chỉ tra cửa sổ dòng gần nhất (K-10): thử lại xảy ra trong vài chục giây, không cần quét toàn bảng.
+      var rec = Q.Repo.audit.recentByKey(key);
       if (rec) {
         try {
           Q.Env.cachePut(idempKey(key), JSON.stringify({ audit_id: rec.audit_id, entity_id: rec.entity_id }), (Q.Config && Q.Config.IDEMP_CACHE_SEC) || 21600);

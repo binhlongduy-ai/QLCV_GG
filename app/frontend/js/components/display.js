@@ -13,10 +13,13 @@ export function Badge(p) { return h('span', { class: cx('badge', p.tone) }, p.la
  */
 export function ProgressBar(p) {
   const max = p.max || 100, v = Math.max(0, Math.min(max, Number(p.value) || 0)), pct = Math.round(v * 100 / max);
+  // Đặt chiều rộng qua thuộc tính CSSOM (không dùng thuộc tính style="" để tương thích CSP không có 'unsafe-inline').
+  const fill = h('div', {});
+  fill.style.width = pct + '%';
   return h('div', {
     class: 'pbar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(max), 'aria-valuenow': String(v),
     'aria-label': p.label || 'Tiến độ'
-  }, h('div', { style: `width:${pct}%` }), h('span', { 'aria-hidden': 'true' }, pct + '%'));
+  }, fill, h('span', { 'aria-hidden': 'true' }, pct + '%'));
 }
 
 /**

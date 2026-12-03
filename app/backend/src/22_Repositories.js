@@ -86,4 +86,11 @@
 
   Repo.audit.byKey = function (key) { return Repo.audit.findBy('request_or_event_key', key)[0] || null; };
   Repo.audit.tail = function (limit) { return S().readTail('AuditLogs', limit); };
+  /** Tra khóa trong cửa sổ dòng gần nhất (K-10). Khóa cũ hơn cửa sổ coi như chưa ghi. */
+  Repo.audit.recentByKey = function (key) {
+    var win = (Q.Config && Q.Config.AUDIT_DEDUP_WINDOW) || 2000;
+    var rows = Repo.audit.tail(win).items;
+    for (var i = 0; i < rows.length; i++) if (rows[i].request_or_event_key === key) return rows[i];
+    return null;
+  };
 })(QLCV);

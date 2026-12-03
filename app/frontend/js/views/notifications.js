@@ -3,11 +3,9 @@ import * as api from '../api.js';
 
 const ICON = { task_assigned: '📌', progress_submitted: '📝', progress_approved: '✅', progress_rejected: '⚠️', task_completed: '🏁' };
 
+// Đường dẫn điều hướng do máy chủ quyết định theo loại sự kiện (K-06), không suy ra từ tiền tố ID.
 function target(app, n) {
-  const id = n.sourceRecordId;
-  if (id.startsWith('TSK-')) return '#/tasks/' + id;
-  if (id.startsWith('UPD-')) return n.eventType === 'progress_submitted' && app.can('progress.review') ? '#/reviews' : '#/tasks';
-  return '#/tasks';
+  return n.targetHash || '#/tasks';
 }
 
 export async function notificationsView(app, root) {
