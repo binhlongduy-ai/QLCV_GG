@@ -2280,7 +2280,6 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
           Q.Repo.resetCache();
           var fresh = who ? Q.Repo.users.byEmail(who) : null;
           if (!fresh || fresh.status !== 'active') U.fail('FORBIDDEN', 'Tài khoản không hợp lệ hoặc đã bị vô hiệu hóa.');
-          Q.UserCache.put(fresh);
           ctx = Q.Policy.build(fresh);
           Q.Repo.beginBatch();
           try {

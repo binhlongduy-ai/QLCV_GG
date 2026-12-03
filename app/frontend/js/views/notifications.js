@@ -1,4 +1,4 @@
-import { h, load, emptyState, pager, fmtDateTime, toast } from '../ui.js';
+import { h, mount, load, emptyState, pager, fmtDateTime, toast } from '../ui.js';
 import * as api from '../api.js';
 
 const ICON = { task_assigned: '📌', progress_submitted: '📝', progress_approved: '✅', progress_rejected: '⚠️', task_completed: '🏁' };
@@ -12,18 +12,38 @@ function target(app, n) {
 
 export async function notificationsView(app, root) {
   let page = 1, unreadOnly = false;
-  const run = () => load(root, () => api.callCached('notification.list', { page, pageSize: 20, unreadOnly }, { ttl: 30000 }), (res, reload) => h('div', null,
-    h('div', { class: 'page-h' }, h('h1', null, 'Thông báo'),
-      h('div', { class: 'actions' },
-        h('label', { class: 'filter check' }, h('input', { type: 'checkbox', checked: unreadOnly, onchange: (e) => { unreadOnly = e.target.checked; page = 1; run(); } }), h('span', null, 'Chỉ chưa đọc')),
-        h('button', { class: 'btn', disabled: !res.unread, onclick: async () => { try { await api.call('notification.markAllRead'); toast('Đã đánh dấu tất cả là đã đọc', 'ok'); } catch (e) { toast(e.message, 'error'); } reload(); } }, 'Đánh dấu đã đọc tất cả'))),
-    res.items.length
-      ? h('div', { class: 'card list' }, res.items.map((n) => h('a', { class: 'row-link notif' + (n.readAt ? '' : ' unread'), href: target(app, n),
-        onclick: async () => { if (!n.readAt) { try { await api.call('notification.markRead', { ids: [n.notificationId] }); } catch (e) { /* bỏ qua */ } } } },
-        h('span', { class: 'n-i', 'aria-hidden': 'true' }, ICON[n.eventType] || '🔔'),
-        h('div', { class: 'rl-main' }, h('div', { class: 'rl-t' }, n.message), h('div', { class: 'muted sm' }, fmtDateTime(n.createdAt))),
-        !n.readAt && h('span', { class: 'dotnew', 'aria-label': 'chưa đọc' }))))
-      : emptyState(unreadOnly ? 'Không còn thông báo chưa đọc.' : 'Bạn chưa có thông báo nào.', 'Thông báo về giao việc và duyệt tiến độ sẽ hiện ở đây.'),
-    pager(res, (p) => { page = p; run(); })), { loading: { variant: 'list', rows: 5 } });
+  const run = () => load(root, () => api.callCached('notification.list', { page, pageSize: 20, unreadOnly }, { ttl: 30000 }), (res, reload) => {
+    function renderList() {
+      return h('div', null,
+        h('div', { class: 'page-h' }, h('h1', null, 'Thông báo'),
+          h('div', { class: 'actions' },
+            h('label', { class: 'filter check' }, h('input', { type: 'checkbox', checked: unreadOnly, onchange: (e) => { unreadOnly = e.target.checked; page = 1; run(); } }), h('span', null, 'Chỉ chưa đọc')),
+            h('button', { class: 'btn', disabled: !res.unread, onclick: async () => {
+              try {
+                await api.call('notification.markAllRead');
+                res.unread = 0;
+                const now = new Date().toISOString();
+                res.items.forEach((n) => { if (!n.readAt) n.readAt = now; });
+                if (unreadOnly) { res.items = []; res.total = 0; }
+                toast('Đã đánh dấu tất cả là đã đọc', 'ok');
+                mount(root, renderList());
+              } catch (e) { toast(e.message, 'error'); reload(); }
+            } }, 'Đánh dấu đã đọc tất cả'))),
+        res.items.length
+          ? h('div', { class: 'card list' }, res.items.map((n) => h('a', { class: 'row-link notif' + (n.readAt ? '' : ' unread'), href: target(app, n),
+            onclick: () => {
+              if (!n.readAt) {
+                n.readAt = new Date().toISOString();
+                api.call('notification.markRead', { ids: [n.notificationId] }).catch(() => {});
+              }
+            } },
+            h('span', { class: 'n-i', 'aria-hidden': 'true' }, ICON[n.eventType] || '🔔'),
+            h('div', { class: 'rl-main' }, h('div', { class: 'rl-t' }, n.message), h('div', { class: 'muted sm' }, fmtDateTime(n.createdAt))),
+            !n.readAt && h('span', { class: 'dotnew', 'aria-label': 'chưa đọc' }))))
+          : emptyState(unreadOnly ? 'Không còn thông báo chưa đọc.' : 'Bạn chưa có thông báo nào.', 'Thông báo về giao việc và duyệt tiến độ sẽ hiện ở đây.'),
+        pager(res, (p) => { page = p; run(); }));
+    }
+    return renderList();
+  }, { loading: { variant: 'list', rows: 5 } });
   await run();
 }

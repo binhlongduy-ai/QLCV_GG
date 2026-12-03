@@ -129,40 +129,56 @@ export async function taskNewView(app, root, p, query) {
 /* ---------- Chi tiết ---------- */
 export async function taskDetailView(app, root, [taskId]) {
   await load(root, () => api.call('task.get', { taskId }), (d, reload) => {
-    const t = d.task, can = d.can;
-    const act = async (fn, okMsg) => { try { await fn(); if (okMsg) toast(okMsg, 'ok'); } catch (e) { toast(e.message, 'error'); } reload(); };
+    const patchTask = (nextTask) => {
+      d.task = nextTask;
+      d.can.start = nextTask.status === 'not_started' && !nextTask.archived && d.can.start;
+      d.can.archive = !nextTask.archived && d.can.archive;
+      mount(root, renderDetail());
+    };
+    const act = async (fn, okMsg, onOk) => {
+      try {
+        const res = await fn();
+        if (okMsg) toast(okMsg, 'ok');
+        if (onOk && res && res.task) { onOk(res.task); return; }
+      } catch (e) { toast(e.message, 'error'); }
+      reload();
+    };
 
-    const buttons = [
-      can.start && h('button', { class: 'btn primary', onclick: () => act(() => api.call('task.start', { taskId }), 'Đã chuyển sang Đang thực hiện') }, 'Bắt đầu thực hiện'),
-      can.submitProgress && h('button', { class: 'btn primary', onclick: () => submitProgress(t, reload) }, 'Gửi tiến độ'),
-      can.edit && h('button', { class: 'btn', onclick: () => editTask(t, reload) }, 'Sửa'),
-      can.transfer && h('button', { class: 'btn', onclick: () => transfer(t, reload) }, 'Chuyển giao người chính'),
-      can.edit && h('button', { class: 'btn', onclick: () => collaborator(t, reload) }, 'Người phối hợp'),
-      can.archive && h('button', { class: 'btn', onclick: async () => { if (await confirmDialog(t.archived ? 'Khôi phục công việc' : 'Lưu trữ công việc',
-        t.archived ? 'Khôi phục công việc này?' : 'Công việc sẽ ẩn khỏi danh sách mặc định nhưng lịch sử vẫn được giữ.', 'Đồng ý')) act(() => api.call('task.archive', { taskId, archived: !t.archived }), t.archived ? 'Đã khôi phục' : 'Đã lưu trữ'); } }, t.archived ? 'Khôi phục' : 'Lưu trữ')
-    ].filter(Boolean);
+    function renderDetail() {
+      const t = d.task, can = d.can;
+      const buttons = [
+        can.start && h('button', { class: 'btn primary', onclick: () => act(() => api.call('task.start', { taskId }), 'Đã chuyển sang Đang thực hiện', patchTask) }, 'Bắt đầu thực hiện'),
+        can.submitProgress && h('button', { class: 'btn primary', onclick: () => submitProgress(t, reload) }, 'Gửi tiến độ'),
+        can.edit && h('button', { class: 'btn', onclick: () => editTask(t, patchTask) }, 'Sửa'),
+        can.transfer && h('button', { class: 'btn', onclick: () => transfer(t, reload) }, 'Chuyển giao người chính'),
+        can.edit && h('button', { class: 'btn', onclick: () => collaborator(t, reload) }, 'Người phối hợp'),
+        can.archive && h('button', { class: 'btn', onclick: async () => { if (await confirmDialog(t.archived ? 'Khôi phục công việc' : 'Lưu trữ công việc',
+          t.archived ? 'Khôi phục công việc này?' : 'Công việc sẽ ẩn khỏi danh sách mặc định nhưng lịch sử vẫn được giữ.', 'Đồng ý')) act(() => api.call('task.archive', { taskId, archived: !t.archived }), t.archived ? 'Đã khôi phục' : 'Đã lưu trữ', patchTask); } }, t.archived ? 'Khôi phục' : 'Lưu trữ')
+      ].filter(Boolean);
 
-    const meta = (k, v) => h('div', { class: 'meta' }, h('dt', null, k), h('dd', null, v));
-    return h('div', null,
-      h('a', { class: 'back', href: '#/tasks' }, '‹ Danh sách công việc'),
-      h('div', { class: 'page-h' }, h('div', null, h('div', { class: 'muted' }, t.taskCode), h('h1', null, t.title)), h('div', { class: 'actions' }, buttons)),
-      t.archived && h('div', { class: 'notice' }, 'Công việc này đã được lưu trữ.'),
-      t.status === 'completed' && h('div', { class: 'notice ok' }, 'Đã hoàn thành lúc ' + fmtDateTime(t.completedAt) + '. Đây là trạng thái cuối, không thể mở lại.'),
-      h('div', { class: 'grid2' },
-        h('div', { class: 'card' }, h('h3', null, 'Thông tin'),
-          h('dl', { class: 'metas' },
-            meta('Trạng thái', statusBadge(t.status)), meta('Ưu tiên', priorityBadge(t.priority)),
-            meta('Hạn xử lý', h('span', { class: t.overdue ? 'late' : '' }, fmtDate(t.dueAt) + (t.overdue ? ' · quá hạn' : ''))),
-            meta('Khách hàng', t.customer ? (app.can('customer.view') ? h('a', { href: '#/customers/' + t.customer.customerId }, `${t.customer.name} (${t.customer.code})`) : t.customer.name) : '—'),
-            meta('Người tạo', t.createdBy.name), meta('Tạo lúc', fmtDateTime(t.createdAt))),
-          t.description && h('p', { class: 'desc' }, t.description),
-          h('h4', null, 'Tiến độ đã được duyệt'), progressBar(t.approvedProgress)),
-        h('div', { class: 'card' }, h('h3', null, 'Phân công'),
-          h('ul', { class: 'plain' }, d.assignments.map((a) => h('li', { class: a.active ? '' : 'muted' },
-            a.name + ' — ' + lbl(L.assign, a.role) + (a.active ? '' : ' (đã gỡ)') + ' · từ ' + fmtDateTime(a.assignedAt)))))),
-      h('div', { class: 'card' }, h('h3', null, 'Lịch sử tiến độ'),
-        d.updates.length ? h('ol', { class: 'timeline' }, d.updates.map((u) => updateItem(app, u, reload)))
-          : emptyState('Chưa có báo cáo tiến độ.', can.submitProgress ? 'Bấm "Gửi tiến độ" để báo cáo kết quả.' : null)));
+      const meta = (k, v) => h('div', { class: 'meta' }, h('dt', null, k), h('dd', null, v));
+      return h('div', null,
+        h('a', { class: 'back', href: '#/tasks' }, '‹ Danh sách công việc'),
+        h('div', { class: 'page-h' }, h('div', null, h('div', { class: 'muted' }, t.taskCode), h('h1', null, t.title)), h('div', { class: 'actions' }, buttons)),
+        t.archived && h('div', { class: 'notice' }, 'Công việc này đã được lưu trữ.'),
+        t.status === 'completed' && h('div', { class: 'notice ok' }, 'Đã hoàn thành lúc ' + fmtDateTime(t.completedAt) + '. Đây là trạng thái cuối, không thể mở lại.'),
+        h('div', { class: 'grid2' },
+          h('div', { class: 'card' }, h('h3', null, 'Thông tin'),
+            h('dl', { class: 'metas' },
+              meta('Trạng thái', statusBadge(t.status)), meta('Ưu tiên', priorityBadge(t.priority)),
+              meta('Hạn xử lý', h('span', { class: t.overdue ? 'late' : '' }, fmtDate(t.dueAt) + (t.overdue ? ' · quá hạn' : ''))),
+              meta('Khách hàng', t.customer ? (app.can('customer.view') ? h('a', { href: '#/customers/' + t.customer.customerId }, `${t.customer.name} (${t.customer.code})`) : t.customer.name) : '—'),
+              meta('Người tạo', t.createdBy.name), meta('Tạo lúc', fmtDateTime(t.createdAt))),
+            t.description && h('p', { class: 'desc' }, t.description),
+            h('h4', null, 'Tiến độ đã được duyệt'), progressBar(t.approvedProgress)),
+          h('div', { class: 'card' }, h('h3', null, 'Phân công'),
+            h('ul', { class: 'plain' }, d.assignments.map((a) => h('li', { class: a.active ? '' : 'muted' },
+              a.name + ' — ' + lbl(L.assign, a.role) + (a.active ? '' : ' (đã gỡ)') + ' · từ ' + fmtDateTime(a.assignedAt)))))),
+        h('div', { class: 'card' }, h('h3', null, 'Lịch sử tiến độ'),
+          d.updates.length ? h('ol', { class: 'timeline' }, d.updates.map((u) => updateItem(app, u, reload)))
+            : emptyState('Chưa có báo cáo tiến độ.', can.submitProgress ? 'Bấm "Gửi tiến độ" để báo cáo kết quả.' : null)));
+    }
+    return renderDetail();
   });
 
   function submitProgress(t, reload) {
@@ -177,7 +193,7 @@ export async function taskDetailView(app, root, [taskId]) {
     });
   }
 
-  function editTask(t, reload) {
+  function editTask(t, onPatched) {
     formDialog({
       title: 'Sửa công việc',
       fields: [
@@ -188,7 +204,7 @@ export async function taskDetailView(app, root, [taskId]) {
         { name: 'status', label: 'Trạng thái', type: 'select', value: t.status, hint: 'Trạng thái "Đã hoàn thành" chỉ được đặt tự động khi duyệt tiến độ 100%.',
           options: opts([['not_started', 'Chưa làm'], ['in_progress', 'Đang thực hiện']].map(([k, v]) => ({ k, v })), 'k', 'v') }
       ],
-      onSubmit: async (v, { requestId }) => { await api.call('task.update', { taskId: t.taskId, title: v.title, description: v.description, priority: v.priority, dueAt: v.dueAt, status: v.status }, { requestId }); toast('Đã lưu', 'ok'); reload(); }
+      onSubmit: async (v, { requestId }) => { const r = await api.call('task.update', { taskId: t.taskId, title: v.title, description: v.description, priority: v.priority, dueAt: v.dueAt, status: v.status }, { requestId }); toast('Đã lưu', 'ok'); onPatched(r.task); }
     });
   }
 
