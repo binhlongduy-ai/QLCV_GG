@@ -8,6 +8,7 @@ import { reviewsView } from './views/reviews.js';
 import { customerListView, customerDetailView } from './views/customers.js';
 import { notificationsView } from './views/notifications.js';
 import { adminHomeView, adminUsersView, adminAuditView, adminSystemView } from './views/admin.js';
+import { helpView } from './views/help.js';
 
 const CFG = window.QLCV_CONFIG || {};
 const $app = document.getElementById('app');
@@ -27,7 +28,8 @@ const ROUTES = [
   { re: /^admin$/, perm: 'user.manage', view: adminHomeView, nav: 'admin' },
   { re: /^admin\/users$/, perm: 'user.manage', view: adminUsersView, nav: 'admin' },
   { re: /^admin\/audit$/, perm: 'audit.view', view: adminAuditView, nav: 'admin' },
-  { re: /^admin\/system$/, perm: 'user.manage', view: adminSystemView, nav: 'admin' }
+  { re: /^admin\/system$/, perm: 'user.manage', view: adminSystemView, nav: 'admin' },
+  { re: /^help$/, perm: null, view: helpView, nav: 'help' }
 ];
 
 const NAV = [
@@ -36,12 +38,13 @@ const NAV = [
   { key: 'reviews', label: 'Duyệt tiến độ', hash: '#/reviews', perm: 'progress.review' },
   { key: 'customers', label: 'Khách hàng', hash: '#/customers', perm: 'customer.view' },
   { key: 'notifications', label: 'Thông báo', hash: '#/notifications', perm: 'notification.view' },
-  { key: 'admin', label: 'Quản trị', hash: '#/admin', perm: 'user.manage' }
+  { key: 'admin', label: 'Quản trị', hash: '#/admin', perm: 'user.manage' },
+  { key: 'help', label: 'Hướng dẫn', hash: '#/help', perm: null }
 ];
 
 const app = {
   get me() { return me; },
-  can: (p) => !!me && me.permissions.includes(p),
+  can: (p) => !p || (!!me && me.permissions.includes(p)),
   go: (hash) => { if (location.hash === hash) route(); else location.hash = hash; },
   refreshBell
 };
