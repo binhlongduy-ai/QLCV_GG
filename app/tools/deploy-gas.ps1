@@ -46,6 +46,18 @@ if (-not $SkipTests) {
   Write-Host "`n[2/5] Bo qua npm test (-SkipTests)." -ForegroundColor DarkGray
 }
 
+# Doc API_URL va GOOGLE_CLIENT_ID tu app/.env (dung cho buoc deploy va health-check).
+$apiUrl = ''
+$clientId = ''
+if (Test-Path $EnvFile) {
+  foreach ($line in Get-Content $EnvFile) {
+    $t = $line.Trim()
+    if (-not $t -or $t.StartsWith('#')) { continue }
+    if ($t -match '^API_URL=(.*)$') { $apiUrl = $Matches[1].Trim() }
+    if ($t -match '^GOOGLE_CLIENT_ID=(.*)$') { $clientId = $Matches[1].Trim() }
+  }
+}
+
 # 3. Day ma nguon len Google Apps Script
 Write-Host "`n[3/5] Day ma nguon backend len Apps Script (clasp push)..." -ForegroundColor Yellow
 Push-Location $BackendDir
@@ -56,6 +68,24 @@ try {
   Pop-Location
 }
 
+# 3b. clasp push chi cap nhat HEAD. Web App ma frontend goi (API_URL) chay phien ban co dinh,
+#     nen phai tao phien ban moi va tro deployment do toi phien ban moi.
+if ($apiUrl -match '/macros/s/([^/]+)/exec') {
+  $deploymentId = $Matches[1]
+  $commit = (git -C $AppRoot rev-parse --short HEAD 2>$null)
+  $desc = "deploy-gas " + $commit + " " + (Get-Date -Format 'yyyy-MM-dd HH:mm')
+  Write-Host "Tao phien ban moi cho deployment $deploymentId ..." -ForegroundColor Yellow
+  Push-Location $BackendDir
+  try {
+    clasp deploy -i $deploymentId -d $desc
+    if ($LASTEXITCODE -ne 0) { throw 'clasp deploy that bai.' }
+  } finally {
+    Pop-Location
+  }
+} else {
+  Write-Host '[CANH BAO] API_URL khong co dang /macros/s/<id>/exec: bo qua buoc tao phien ban. Kiem tra lai trong Apps Script.' -ForegroundColor Magenta
+}
+
 # 4. Sinh frontend/config.js tu app/.env va kiem tra bien
 Write-Host "`n[4/5] Sinh frontend/config.js tu .env..." -ForegroundColor Yellow
 Push-Location $AppRoot
@@ -64,17 +94,6 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'build.js config that bai.' }
 } finally {
   Pop-Location
-}
-
-$apiUrl = ''
-$clientId = ''
-if (Test-Path $EnvFile) {
-  foreach ($line in Get-Content $EnvFile) {
-    $t = $line.Trim()
-    if (-not $t -or $t.StartsWith('#')) { continue }
-    if ($t -match '^API_URL=(.*)$') { $apiUrl = $Matches[1].Trim() }
-    if ($t -match '^GOOGLE_CLIENT_ID=(.*)$') { $clientId = $Matches[1].Trim() }
-  }
 }
 
 if (-not $clientId) {
