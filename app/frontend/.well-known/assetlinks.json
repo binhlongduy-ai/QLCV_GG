@@ -3,6 +3,16 @@
     "relation": ["delegate_permission/common.handle_all_urls"],
     "target": {
       "namespace": "android_app",
+      "package_name": "com.onrender.qlcv_cbtd.twa",
+      "sha256_cert_fingerprints": [
+        "CF:80:8C:86:BC:28:63:94:D7:BD:F9:3E:8B:05:21:BF:90:F9:05:07:EB:5E:14:62:88:D2:AA:BF:E9:30:14:5A"
+      ]
+    }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
       "package_name": "com.agribank.langha.qlcvcbtd",
       "sha256_cert_fingerprints": [
         "CF:80:8C:86:BC:28:63:94:D7:BD:F9:3E:8B:05:21:BF:90:F9:05:07:EB:5E:14:62:88:D2:AA:BF:E9:30:14:5A"
