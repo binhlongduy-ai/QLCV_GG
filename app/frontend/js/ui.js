@@ -57,17 +57,17 @@ export function spinner(text) { return Spinner({ label: text }); }
 export function emptyState(title, hint, action) { return EmptyState({ title, hint, action }); }
 export function errorState(err, retry) { return ErrorState({ error: err, onRetry: retry }); }
 
-/** Tải dữ liệu rồi vẽ; có trạng thái đang tải và lỗi + nút thử lại (R14). */
-export function load(root, loader, render) {
-  return AsyncView({ container: root, loader, render }).reload();
+/** Tải dữ liệu rồi vẽ; có trạng thái đang tải (mặc định skeleton hoặc cấu hình) và lỗi + nút thử lại (R14). */
+export function load(root, loader, render, opts = {}) {
+  return AsyncView({ container: root, loader, render, loading: opts.loading || { variant: 'cards', rows: 3 } }).reload();
 }
 
 /**
- * Khu vực danh sách: lần đầu hiện trạng thái đang tải; các lần sau giữ kết quả cũ (làm mờ) cho tới khi có kết quả mới.
+ * Khu vực danh sách: lần đầu hiện khung xương; các lần sau giữ kết quả cũ (làm mờ) cho tới khi có kết quả mới.
  * Chỉ kết quả của lần gọi mới nhất được vẽ. Trả về hàm tải lại.
  */
-export function listLoader(results, loader, render) {
-  return AsyncView({ container: results, loader, render, keepPrevious: true }).reload;
+export function listLoader(results, loader, render, opts = {}) {
+  return AsyncView({ container: results, loader, render, keepPrevious: true, loading: opts.loading || { variant: 'list', rows: 5 } }).reload;
 }
 
 export function pager(res, onPage) {

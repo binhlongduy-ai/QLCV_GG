@@ -95,4 +95,22 @@
       director: P.has(ctx, 'dashboard.view_director') ? Dash.director(ctx) : null
     };
   };
+
+  /**
+   * Khởi động ứng dụng trong MỘT request duy nhất (QLCV-05):
+   * trả về hồ sơ phiên (me) + dữ liệu của màn hình mặc định theo vai trò (giảm 3 request -> 1 request).
+   */
+  Dash.bootstrap = function (ctx) {
+    var me = Dash.me(ctx), initial = {};
+    if (me.startView === 'tasks' && P.has(ctx, 'task.view')) {
+      initial.tasks = Q.TaskService.list(ctx, { page: 1, pageSize: 20 });
+    } else if (me.startView === 'reviews' && P.has(ctx, 'progress.review')) {
+      initial.reviews = Q.ProgressService.pending(ctx, { page: 1, pageSize: 20 });
+    } else if (me.startView === 'dashboard' && P.has(ctx, 'dashboard.view')) {
+      initial.overview = Dash.overview(ctx);
+    } else if (me.startView === 'admin' && P.has(ctx, 'user.manage')) {
+      initial.adminUsers = Q.UserService.list(ctx, { pageSize: 1 });
+    }
+    return { me: me, initial: initial };
+  };
 })(QLCV);

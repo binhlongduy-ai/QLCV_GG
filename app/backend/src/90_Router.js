@@ -14,6 +14,7 @@
   var ACTIONS = {
     'system.health': { auth: false, fn: function () { return { status: 'ok', app: Q.Config.APP, version: Q.Config.VERSION, runtime: Q.Env.runtime, time: U.isoNow() }; } },
     'auth.me': { fn: Q.DashboardService.me },
+    'app.bootstrap': { fn: Q.DashboardService.bootstrap },
 
     'dashboard.get': { fn: Q.DashboardService.get },
     'dashboard.director': { fn: Q.DashboardService.director },

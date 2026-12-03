@@ -4,8 +4,8 @@ import { approve, reject } from './shared.js';
 
 export async function reviewsView(app, root) {
   let page = 1;
-  const run = () => load(root, () => api.call('progress.pending', { page, pageSize: 20 }), (res, reload) => {
-    const done = () => { reload(); app.refreshBell(); };
+  const run = () => load(root, () => api.callCached('progress.pending', { page, pageSize: 20 }, { ttl: 45000 }), (res, reload) => {
+    const done = () => { reload(); };
     return h('div', null,
       h('div', { class: 'page-h' }, h('h1', null, 'Báo cáo tiến độ chờ duyệt'), h('span', { class: 'muted' }, res.total + ' báo cáo')),
       res.items.length
@@ -22,6 +22,6 @@ export async function reviewsView(app, root) {
               h('button', { class: 'btn danger', onclick: () => reject(u, done) }, 'Từ chối')))))
         : emptyState('Không có báo cáo nào đang chờ duyệt.', 'Khi cán bộ gửi tiến độ mới, báo cáo sẽ xuất hiện ở đây và bạn sẽ nhận thông báo.'),
       pager(res, (p) => { page = p; run(); }));
-  });
+  }, { loading: { variant: 'cards', rows: 3 } });
   await run();
 }

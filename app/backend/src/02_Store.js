@@ -25,6 +25,7 @@
 
   Q.makeStore = function (driver) {
     var cache = {};
+    var batch = null;   // nếu khác null: gom insert theo bảng và gộp update theo từng dòng cho tới commitBatch()
 
     function load(t) {
       if (!Q.Schema.tables[t]) U.fail('INTERNAL', 'Bảng không tồn tại: ' + t);
@@ -93,7 +94,30 @@
     }
 
     var S = {
-      reset: function () { cache = {}; if (driver.reset) driver.reset(); },
+      reset: function () { cache = {}; batch = null; if (driver.reset) driver.reset(); },
+      beginBatch: function () { batch = { inserts: Object.create(null), updates: Object.create(null) }; },
+      commitBatch: function () {
+        if (!batch) return;
+        var b = batch; batch = null;
+        Object.keys(b.updates).forEach(function (t) {
+          var map = b.updates[t];
+          Object.keys(map).map(Number).sort(function (a, c) { return a - c; }).forEach(function (idx) {
+            driver.write(t, idx, map[idx]);
+          });
+        });
+        Object.keys(b.inserts).forEach(function (t) {
+          var rows = b.inserts[t].map(function (item) { return item.row; });
+          if (!rows.length) return;
+          if (driver.appendMany) driver.appendMany(t, rows);
+          else rows.forEach(function (r) { driver.append(t, r); });
+        });
+      },
+      rollbackBatch: function () {
+        if (!batch) return;
+        batch = null;
+        cache = {};
+        if (driver.reset) driver.reset();
+      },
       all: function (t) { return load(t).rows.slice(); },
       find: function (t, id) {
         if (id === undefined || id === null || id === '') return null;
@@ -114,7 +138,12 @@
       insert: function (t, obj) {
         var def = Q.Schema.tables[t], row = freeze(Q.Schema.normalize(t, obj)), c = load(t);
         if (def.pk && S.find(t, row[def.pk])) U.fail('CONFLICT', 'Khóa ' + row[def.pk] + ' đã tồn tại trong ' + t + '.');
-        driver.append(t, row);
+        if (batch) {
+          var list = batch.inserts[t] = batch.inserts[t] || [];
+          list.push({ index: c.rows.length, row: row });
+        } else {
+          driver.append(t, row);
+        }
         addRow(t, c, row);
         return row;
       },
@@ -133,8 +162,14 @@
           rows.push(row);
         });
         if (!rows.length) return rows;
-        if (driver.appendMany) driver.appendMany(t, rows);
-        else rows.forEach(function (r) { driver.append(t, r); });
+        if (batch) {
+          var list = batch.inserts[t] = batch.inserts[t] || [];
+          var base = c.rows.length;
+          rows.forEach(function (r, k) { list.push({ index: base + k, row: r }); });
+        } else {
+          if (driver.appendMany) driver.appendMany(t, rows);
+          else rows.forEach(function (r) { driver.append(t, r); });
+        }
         rows.forEach(function (r) { addRow(t, c, r); });
         return rows;
       },
@@ -153,7 +188,17 @@
         var merged = {};
         def.cols.forEach(function (k) { merged[k] = Object.prototype.hasOwnProperty.call(patch, k) ? patch[k] : cur[k]; });
         var row = freeze(Q.Schema.normalize(t, merged));
-        driver.write(t, i, row);
+        if (batch) {
+          var pending = batch.inserts[t];
+          var hit = null;
+          if (pending) {
+            for (var p = 0; p < pending.length; p++) { if (pending[p].index === i) { hit = pending[p]; break; } }
+          }
+          if (hit) hit.row = row;
+          else (batch.updates[t] = batch.updates[t] || Object.create(null))[i] = row;
+        } else {
+          driver.write(t, i, row);
+        }
         c.rows[i] = row;
         if (def.pk && row[def.pk] !== cur[def.pk]) { c.pk = null; c.seq = undefined; }   // khóa đổi: dựng lại hai chỉ mục này
         reindexChanged(c, i, cur, row);

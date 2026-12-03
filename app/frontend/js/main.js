@@ -1,6 +1,7 @@
 import { h, mount, clear, spinner, errorState, toast, lbl, L, badge } from './ui.js';
 import * as api from './api.js';
 import * as auth from './auth.js';
+import * as cache from './cache.js';
 import { dashboardView } from './views/dashboard.js';
 import { taskListView, taskDetailView, taskNewView } from './views/tasks.js';
 import { reviewsView } from './views/reviews.js';
@@ -80,14 +81,31 @@ function route() {
 }
 
 /* ---------- Khung ứng dụng ---------- */
+function updateBell(unread) {
+  if (!shell || !shell.bell) return;
+  const n = Number(unread) || 0;
+  shell.bell.textContent = n > 99 ? '99+' : String(n);
+  shell.bell.hidden = n === 0;
+}
+
 async function refreshBell() {
   if (!shell || !app.can('notification.view')) return;
   try {
     const r = await api.call('notification.count');
-    shell.bell.textContent = r.unread > 99 ? '99+' : String(r.unread);
-    shell.bell.hidden = r.unread === 0;
+    updateBell(r.unread);
   } catch (e) { /* im lặng: chuông không quan trọng bằng thao tác chính */ }
 }
+
+let lastSlowToast = 0;
+api.onMeta((meta) => {
+  if (meta && typeof meta.unread === 'number') updateBell(meta.unread);
+});
+api.onSlow(() => {
+  if (Date.now() - lastSlowToast > 15000) {
+    lastSlowToast = Date.now();
+    toast('Máy chủ Google đang phản hồi chậm, vui lòng đợi…', 'info');
+  }
+});
 
 function renderShell() {
   const bell = h('span', { class: 'bell', hidden: true, 'aria-label': 'thông báo chưa đọc' });
@@ -97,15 +115,17 @@ function renderShell() {
   const userBox = h('div', { class: 'userbox' },
     h('div', { class: 'who' }, h('div', { class: 'who-n' }, me.user.fullName), h('div', { class: 'who-r' }, lbl(L.role, me.role.code) + (me.isDirector ? ' · Giám đốc' : '') + ' · ' + me.user.orgUnit)),
     h('button', { class: 'btn sm', onclick: logout }, 'Đăng xuất'));
-  const banner = CFG.DEMO_MODE ? h('div', { class: 'demo-banner' }, 'CHẾ ĐỘ DEMO — dữ liệu tổng hợp lưu trên trình duyệt này, không gửi đi đâu. ',
+  const banner = api.isDemoMode() ? h('div', { class: 'demo-banner' }, 'CHẾ ĐỘ DEMO — dữ liệu tổng hợp lưu trên trình duyệt này, không gửi đi đâu. ',
     h('button', { class: 'linkbtn', onclick: async () => { await api.demoReset(); toast('Đã đặt lại dữ liệu demo'); route(); refreshBell(); } }, 'Đặt lại dữ liệu')) : null;
   mount($app, h('a', { class: 'skip', href: '#main' }, 'Bỏ qua điều hướng'), banner,
     h('header', { class: 'top' }, h('div', { class: 'brand' }, h('span', { class: 'logo', 'aria-hidden': 'true' }, 'Q'), h('span', null, CFG.APP_NAME || 'QLCV CBTD')), nav, userBox), main);
   shell = { main, nav, bell };
+  updateBell(me.unreadNotifications);
 }
 
 function logout() {
   clearInterval(bellTimer);
+  cache.clear();
   auth.signOut(); me = null; shell = null;
   showLogin();
 }
@@ -119,7 +139,7 @@ async function showLogin(message) {
       h('div', { class: 'brand big' }, h('span', { class: 'logo', 'aria-hidden': 'true' }, 'Q'), h('span', null, CFG.APP_NAME || 'QLCV CBTD')),
       h('p', { class: 'muted' }, 'Quản lý công việc cán bộ tín dụng'),
       message && h('div', { class: 'form-err', role: 'alert' }, message), box)));
-  if (CFG.DEMO_MODE) {
+  if (api.isDemoMode()) {
     mount(box, spinner('Đang nạp dữ liệu mẫu…'));
     try {
       const users = await api.demoUsers();
@@ -144,21 +164,31 @@ function showDenied(message) {
 }
 
 /* ---------- Khởi động ---------- */
+function seedInitialCache(initial) {
+  if (!initial) return;
+  if (initial.tasks) cache.set('task.list', { page: 1, pageSize: 20, overdue: false, mine: false }, initial.tasks);
+  if (initial.reviews) cache.set('progress.pending', { page: 1, pageSize: 20 }, initial.reviews);
+  if (initial.overview) cache.set('dashboard.overview', {}, initial.overview);
+  if (initial.adminUsers) cache.set('user.list', { pageSize: 1 }, initial.adminUsers);
+}
+
 async function start() {
   if (!auth.getSession()) return showLogin();
-  mount($app, spinner('Đang kiểm tra phiên đăng nhập…'));
+  mount($app, spinner('Đang khởi tạo phiên làm việc…'));
   try {
-    me = await api.call('auth.me');
+    // Một request duy nhất trả cả hồ sơ phiên và dữ liệu màn hình đầu (QLCV-05).
+    const boot = await api.call('app.bootstrap');
+    me = boot.me;
+    seedInitialCache(boot.initial);
   } catch (e) {
     if (e.code === 'UNAUTHENTICATED') return showLogin('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
     if (e.code === 'FORBIDDEN') return showDenied(e.message);
     return mount($app, h('div', { class: 'login' }, h('div', { class: 'login-card' }, errorState(e, start))));
   }
   renderShell();
-  refreshBell();
   clearInterval(bellTimer);
-  // Mỗi lần đếm thông báo là một request đầy đủ (xác thực + đọc bảng): thăm dò thưa hơn khi tab ẩn và làm mới ngay khi quay lại tab.
-  bellTimer = setInterval(() => { if (!document.hidden) refreshBell(); }, 120000);
+  // Mỗi lần đếm thông báo là một request riêng: thăm dò 5 phút/lần và bỏ qua nếu vừa có API đồng bộ meta.unread.
+  bellTimer = setInterval(() => { if (!document.hidden && Date.now() - api.lastCallAt() > 240000) refreshBell(); }, 300000);
   route();
 }
 
@@ -167,11 +197,11 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
 }
 
-auth.onSessionExpired(() => { me = null; shell = null; showLogin('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.'); });
+auth.onSessionExpired(() => { cache.clear(); me = null; shell = null; showLogin('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.'); });
 window.addEventListener('hashchange', route);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && me) refreshBell(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && me && Date.now() - api.lastCallAt() > 60000) refreshBell(); });
 
-if (!CFG.DEMO_MODE && (!CFG.API_URL || !CFG.GOOGLE_CLIENT_ID)) {
+if (!api.isDemoMode() && (!CFG.API_URL || !CFG.GOOGLE_CLIENT_ID)) {
   mount($app, h('div', { class: 'login' }, h('div', { class: 'login-card' }, h('div', { class: 'state error', role: 'alert' },
     h('div', { class: 'state-t' }, 'Ứng dụng chưa được cấu hình.'),
     h('div', { class: 'state-h' }, 'Thiếu API_URL hoặc GOOGLE_CLIENT_ID trong frontend/config.js. Xem docs/DEPLOYMENT.md.')))));

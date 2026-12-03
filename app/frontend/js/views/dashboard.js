@@ -19,8 +19,8 @@ function statusBar(byStatus) {
 export async function dashboardView(app, root) {
   const isDirectorView = app.can('dashboard.view_director');
   await load(root, async () => {
-    // Một request duy nhất (trước đây hai request, mỗi request xác thực và nạp lại dữ liệu).
-    const { dashboard: d, director: dir } = await api.call('dashboard.overview');
+    // Dùng dữ liệu đã nạp sẵn từ app.bootstrap hoặc cache TTL 45s (QLCV-05/06).
+    const { dashboard: d, director: dir } = await api.callCached('dashboard.overview', {}, { ttl: 45000 });
     return { d, dir };
   }, ({ d, dir }) => {
     const k = d.kpis, scoped = app.me.role.code === 'CBTD';
@@ -55,5 +55,5 @@ export async function dashboardView(app, root) {
         d.upcoming.length ? h('div', { class: 'list' }, d.upcoming.map(taskRow)) : emptyState('Không có việc đang mở.')));
     }
     return h('div', null, body);
-  });
+  }, { loading: { variant: 'kpis', rows: 6 } });
 }

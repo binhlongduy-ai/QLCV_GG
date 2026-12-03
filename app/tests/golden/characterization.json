@@ -5316,5 +5316,533 @@
    "total": 5
   },
   "error": null
+ },
+ {
+  "who": "admin@example.com",
+  "action": "app.bootstrap",
+  "params": {},
+  "requestId": null,
+  "ok": true,
+  "data": {
+   "me": {
+    "user": {
+     "userId": "USR-001",
+     "email": "admin@example.com",
+     "fullName": "Quản trị mẫu",
+     "employeeCode": "NV-TEST-001",
+     "orgUnit": "DV-THU-NGHIEM"
+    },
+    "role": {
+     "code": "Admin",
+     "name": "Quản trị"
+    },
+    "permissions": [
+     "audit.view",
+     "customer.delete",
+     "customer.maintain",
+     "customer.view",
+     "dashboard.view",
+     "dashboard.view_director",
+     "notification.view",
+     "progress.review",
+     "progress.submit",
+     "task.create",
+     "task.start",
+     "task.transfer",
+     "task.update",
+     "task.view",
+     "user.manage"
+    ],
+    "isDirector": false,
+    "startView": "admin",
+    "unreadNotifications": 2,
+    "today": "2026-10-13",
+    "serverTime": "2026-10-13T12:00:00Z",
+    "version": "1.0.0"
+   },
+   "initial": {
+    "adminUsers": {
+     "items": [
+      {
+       "userId": "USR-001",
+       "email": "admin@example.com",
+       "employeeCode": "NV-TEST-001",
+       "fullName": "Quản trị mẫu",
+       "roleId": "ROL-ADMIN",
+       "roleCode": "Admin",
+       "orgUnit": "DV-THU-NGHIEM",
+       "status": "active",
+       "createdAt": "2026-10-13T07:50:00Z",
+       "updatedAt": "2026-10-13T07:50:00Z"
+      }
+     ],
+     "page": 1,
+     "pageSize": 1,
+     "total": 9,
+     "roles": [
+      {
+       "roleId": "ROL-ADMIN",
+       "code": "Admin",
+       "name": "Quản trị"
+      },
+      {
+       "roleId": "ROL-BGD",
+       "code": "BGD",
+       "name": "Ban Giám đốc"
+      },
+      {
+       "roleId": "ROL-KSV",
+       "code": "KSV",
+       "name": "Kiểm soát viên"
+      },
+      {
+       "roleId": "ROL-CBTD",
+       "code": "CBTD",
+       "name": "Cán bộ tín dụng"
+      }
+     ],
+     "counts": {
+      "active": 8,
+      "byRole": {
+       "Admin": 1,
+       "BGD": 1,
+       "KSV": 2,
+       "CBTD": 4
+      }
+     }
+    }
+   }
+  },
+  "error": null
+ },
+ {
+  "who": "bgd@example.com",
+  "action": "app.bootstrap",
+  "params": {},
+  "requestId": null,
+  "ok": true,
+  "data": {
+   "me": {
+    "user": {
+     "userId": "USR-002",
+     "email": "bgd@example.com",
+     "fullName": "Ban giám đốc mẫu",
+     "employeeCode": "NV-TEST-002",
+     "orgUnit": "DV-THU-NGHIEM"
+    },
+    "role": {
+     "code": "BGD",
+     "name": "Ban Giám đốc"
+    },
+    "permissions": [
+     "customer.view",
+     "dashboard.view",
+     "notification.view",
+     "progress.submit",
+     "task.create",
+     "task.start",
+     "task.update",
+     "task.view"
+    ],
+    "isDirector": false,
+    "startView": "dashboard",
+    "unreadNotifications": 0,
+    "today": "2026-10-13",
+    "serverTime": "2026-10-13T12:00:00Z",
+    "version": "1.0.0"
+   },
+   "initial": {
+    "overview": {
+     "dashboard": {
+      "kpis": {
+       "inProgress": 2,
+       "notStarted": 2,
+       "completed": 1,
+       "overdue": 0,
+       "total": 5,
+       "dueToday": 0,
+       "completionRate": 20,
+       "customers": 5
+      },
+      "today": "2026-10-13",
+      "byStatus": [
+       {
+        "status": "not_started",
+        "count": 2
+       },
+       {
+        "status": "in_progress",
+        "count": 2
+       },
+       {
+        "status": "completed",
+        "count": 1
+       }
+      ],
+      "byAssignee": [
+       {
+        "userId": "USR-004",
+        "name": "CBTD mẫu 01 (đã sửa)",
+        "open": 3,
+        "overdue": 0
+       },
+       {
+        "userId": "USR-006",
+        "name": "CBTD mẫu 03",
+        "open": 1,
+        "overdue": 0
+       }
+      ],
+      "upcoming": [
+       {
+        "taskId": "TSK-001",
+        "taskCode": "CV-TEST-001",
+        "title": "Thẩm định hồ sơ mẫu A",
+        "description": "Thu thập và kiểm tra hồ sơ mẫu",
+        "status": "in_progress",
+        "priority": "high",
+        "dueAt": "2026-10-20",
+        "overdue": false,
+        "archived": false,
+        "customer": {
+         "customerId": "CUS-001",
+         "code": "KH-TEST-001",
+         "name": "Khách hàng mẫu A"
+        },
+        "primary": {
+         "userId": "USR-004",
+         "name": "CBTD mẫu 01 (đã sửa)"
+        },
+        "collaborator": {
+         "userId": "USR-005",
+         "name": "CBTD mẫu 02"
+        },
+        "createdBy": {
+         "userId": "USR-003",
+         "name": "KSV mẫu 01"
+        },
+        "createdAt": "2026-10-13T08:10:00Z",
+        "updatedAt": "2026-10-13T09:30:00Z",
+        "completedAt": null,
+        "approvedProgress": 70,
+        "pendingUpdates": 0
+       },
+       {
+        "taskId": "TSK-002",
+        "taskCode": "CV-TEST-002",
+        "title": "Kiểm tra tài sản bảo đảm mẫu B",
+        "description": "Kiểm tra tài sản theo danh mục mẫu",
+        "status": "in_progress",
+        "priority": "normal",
+        "dueAt": "2026-10-25",
+        "overdue": false,
+        "archived": false,
+        "customer": {
+         "customerId": "CUS-002",
+         "code": "KH-TEST-002",
+         "name": "Công ty mẫu B"
+        },
+        "primary": {
+         "userId": "USR-004",
+         "name": "CBTD mẫu 01 (đã sửa)"
+        },
+        "collaborator": null,
+        "createdBy": {
+         "userId": "USR-004",
+         "name": "CBTD mẫu 01 (đã sửa)"
+        },
+        "createdAt": "2026-10-13T08:20:00Z",
+        "updatedAt": "2026-10-13T12:00:00Z",
+        "completedAt": null,
+        "approvedProgress": 0,
+        "pendingUpdates": 0
+       },
+       {
+        "taskId": "TSK-004",
+        "taskCode": "CV-TEST-004",
+        "title": "Báo cáo tiến độ mẫu D (cập nhật)",
+        "description": "Báo cáo định kỳ mẫu",
+        "status": "not_started",
+        "priority": "high",
+        "dueAt": "2026-11-15",
+        "overdue": false,
+        "archived": false,
+        "customer": {
+         "customerId": "CUS-001",
+         "code": "KH-TEST-001",
+         "name": "Khách hàng mẫu A"
+        },
+        "primary": {
+         "userId": "USR-006",
+         "name": "CBTD mẫu 03"
+        },
+        "collaborator": null,
+        "createdBy": {
+         "userId": "USR-002",
+         "name": "Ban giám đốc mẫu"
+        },
+        "createdAt": "2026-10-13T08:30:00Z",
+        "updatedAt": "2026-10-13T12:00:00Z",
+        "completedAt": null,
+        "approvedProgress": 0,
+        "pendingUpdates": 0
+       },
+       {
+        "taskId": "TSK-005",
+        "taskCode": "CV-0005",
+        "title": "Việc mới của CBTD01",
+        "description": "",
+        "status": "not_started",
+        "priority": "high",
+        "dueAt": "2026-11-30",
+        "overdue": false,
+        "archived": false,
+        "customer": {
+         "customerId": "CUS-001",
+         "code": "KH-TEST-001",
+         "name": "Khách hàng mẫu A"
+        },
+        "primary": {
+         "userId": "USR-004",
+         "name": "CBTD mẫu 01 (đã sửa)"
+        },
+        "collaborator": null,
+        "createdBy": {
+         "userId": "USR-004",
+         "name": "CBTD mẫu 01 (đã sửa)"
+        },
+        "createdAt": "2026-10-13T12:00:00Z",
+        "updatedAt": "2026-10-13T12:00:00Z",
+        "completedAt": null,
+        "approvedProgress": 0,
+        "pendingUpdates": 0
+       }
+      ]
+     },
+     "director": null
+    }
+   }
+  },
+  "error": null
+ },
+ {
+  "who": "ksv01@example.com",
+  "action": "app.bootstrap",
+  "params": {},
+  "requestId": null,
+  "ok": true,
+  "data": {
+   "me": {
+    "user": {
+     "userId": "USR-003",
+     "email": "ksv01@example.com",
+     "fullName": "KSV mẫu 01",
+     "employeeCode": "NV-TEST-003",
+     "orgUnit": "DV-THU-NGHIEM"
+    },
+    "role": {
+     "code": "KSV",
+     "name": "Kiểm soát viên"
+    },
+    "permissions": [
+     "customer.maintain",
+     "customer.view",
+     "dashboard.view",
+     "notification.view",
+     "progress.review",
+     "progress.submit",
+     "task.create",
+     "task.start",
+     "task.transfer",
+     "task.update",
+     "task.view"
+    ],
+    "isDirector": false,
+    "startView": "reviews",
+    "unreadNotifications": 3,
+    "today": "2026-10-13",
+    "serverTime": "2026-10-13T12:00:00Z",
+    "version": "1.0.0"
+   },
+   "initial": {
+    "reviews": {
+     "items": [],
+     "page": 1,
+     "pageSize": 20,
+     "total": 0
+    }
+   }
+  },
+  "error": null
+ },
+ {
+  "who": "cbtd01@example.com",
+  "action": "app.bootstrap",
+  "params": {},
+  "requestId": null,
+  "ok": true,
+  "data": {
+   "me": {
+    "user": {
+     "userId": "USR-004",
+     "email": "cbtd01@example.com",
+     "fullName": "CBTD mẫu 01 (đã sửa)",
+     "employeeCode": "NV-TEST-004",
+     "orgUnit": "DV-MOI"
+    },
+    "role": {
+     "code": "CBTD",
+     "name": "Cán bộ tín dụng"
+    },
+    "permissions": [
+     "customer.view",
+     "dashboard.view",
+     "notification.view",
+     "progress.submit",
+     "task.create",
+     "task.start",
+     "task.view"
+    ],
+    "isDirector": false,
+    "startView": "tasks",
+    "unreadNotifications": 0,
+    "today": "2026-10-13",
+    "serverTime": "2026-10-13T12:00:00Z",
+    "version": "1.0.0"
+   },
+   "initial": {
+    "tasks": {
+     "items": [
+      {
+       "taskId": "TSK-003",
+       "taskCode": "CV-TEST-003",
+       "title": "Thu thập hồ sơ tài chính mẫu C",
+       "description": "Thu thập báo cáo tài chính mẫu",
+       "status": "completed",
+       "priority": "high",
+       "dueAt": "2026-10-10",
+       "overdue": false,
+       "archived": false,
+       "customer": {
+        "customerId": "CUS-003",
+        "code": "KH-TEST-003",
+        "name": "Khách hàng mẫu C"
+       },
+       "primary": {
+        "userId": "USR-004",
+        "name": "CBTD mẫu 01 (đã sửa)"
+       },
+       "collaborator": null,
+       "createdBy": {
+        "userId": "USR-001",
+        "name": "Quản trị mẫu"
+       },
+       "createdAt": "2026-10-09T09:00:00Z",
+       "updatedAt": "2026-10-12T10:00:00Z",
+       "completedAt": "2026-10-12T10:00:00Z",
+       "approvedProgress": 100,
+       "pendingUpdates": 0
+      },
+      {
+       "taskId": "TSK-001",
+       "taskCode": "CV-TEST-001",
+       "title": "Thẩm định hồ sơ mẫu A",
+       "description": "Thu thập và kiểm tra hồ sơ mẫu",
+       "status": "in_progress",
+       "priority": "high",
+       "dueAt": "2026-10-20",
+       "overdue": false,
+       "archived": false,
+       "customer": {
+        "customerId": "CUS-001",
+        "code": "KH-TEST-001",
+        "name": "Khách hàng mẫu A"
+       },
+       "primary": {
+        "userId": "USR-004",
+        "name": "CBTD mẫu 01 (đã sửa)"
+       },
+       "collaborator": {
+        "userId": "USR-005",
+        "name": "CBTD mẫu 02"
+       },
+       "createdBy": {
+        "userId": "USR-003",
+        "name": "KSV mẫu 01"
+       },
+       "createdAt": "2026-10-13T08:10:00Z",
+       "updatedAt": "2026-10-13T09:30:00Z",
+       "completedAt": null,
+       "approvedProgress": 70,
+       "pendingUpdates": 0
+      },
+      {
+       "taskId": "TSK-002",
+       "taskCode": "CV-TEST-002",
+       "title": "Kiểm tra tài sản bảo đảm mẫu B",
+       "description": "Kiểm tra tài sản theo danh mục mẫu",
+       "status": "in_progress",
+       "priority": "normal",
+       "dueAt": "2026-10-25",
+       "overdue": false,
+       "archived": false,
+       "customer": {
+        "customerId": "CUS-002",
+        "code": "KH-TEST-002",
+        "name": "Công ty mẫu B"
+       },
+       "primary": {
+        "userId": "USR-004",
+        "name": "CBTD mẫu 01 (đã sửa)"
+       },
+       "collaborator": null,
+       "createdBy": {
+        "userId": "USR-004",
+        "name": "CBTD mẫu 01 (đã sửa)"
+       },
+       "createdAt": "2026-10-13T08:20:00Z",
+       "updatedAt": "2026-10-13T12:00:00Z",
+       "completedAt": null,
+       "approvedProgress": 0,
+       "pendingUpdates": 0
+      },
+      {
+       "taskId": "TSK-005",
+       "taskCode": "CV-0005",
+       "title": "Việc mới của CBTD01",
+       "description": "",
+       "status": "not_started",
+       "priority": "high",
+       "dueAt": "2026-11-30",
+       "overdue": false,
+       "archived": false,
+       "customer": {
+        "customerId": "CUS-001",
+        "code": "KH-TEST-001",
+        "name": "Khách hàng mẫu A"
+       },
+       "primary": {
+        "userId": "USR-004",
+        "name": "CBTD mẫu 01 (đã sửa)"
+       },
+       "collaborator": null,
+       "createdBy": {
+        "userId": "USR-004",
+        "name": "CBTD mẫu 01 (đã sửa)"
+       },
+       "createdAt": "2026-10-13T12:00:00Z",
+       "updatedAt": "2026-10-13T12:00:00Z",
+       "completedAt": null,
+       "approvedProgress": 0,
+       "pendingUpdates": 0
+      }
+     ],
+     "page": 1,
+     "pageSize": 20,
+     "total": 4
+    }
+   }
+  },
+  "error": null
  }
 ]

@@ -29,7 +29,7 @@ export async function customerListView(app, root) {
   const f = { q: '', type: '', page: 1 };
   const results = h('div');
   let timer;
-  const fetchPage = listLoader(results, () => api.call('customer.list', { q: f.q, type: f.type, page: f.page, pageSize: 20 }), (res) =>
+  const fetchPage = listLoader(results, () => api.callCached('customer.list', { q: f.q, type: f.type, page: f.page, pageSize: 20 }, { ttl: 60000 }), (res) =>
       res.total ? h('div', null,
         h('table', { class: 'tbl rwd' }, h('thead', null, h('tr', null, ['Mã', 'Tên', 'Loại', 'Điện thoại', 'Nhóm'].map((x) => h('th', null, x)))),
           h('tbody', null, res.items.map((c) => h('tr', null,

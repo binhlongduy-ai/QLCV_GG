@@ -40,6 +40,9 @@
 
   /** Xóa bộ nhớ đệm dữ liệu của mọi bảng cho request hiện tại (đầu mỗi request). */
   Repo.resetCache = function () { S().reset(); };
+  Repo.beginBatch = function () { S().beginBatch(); };
+  Repo.commitBatch = function () { S().commitBatch(); };
+  Repo.rollbackBatch = function () { S().rollbackBatch(); };
 
   /** Repository của một bảng bất kỳ theo tên (dùng cho kiểm tra toàn vẹn quét mọi bảng). */
   Repo.of = repoOf;

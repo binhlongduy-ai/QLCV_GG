@@ -7,16 +7,15 @@ const tabs = (active) => h('div', { class: 'tabs' }, [['#/admin', 'Tổng quan',
 
 export async function adminHomeView(app, root) {
   await load(root, async () => {
-    // Số đếm do máy chủ tính trên toàn bộ người dùng; trang chỉ cần 1 dòng.
-    const [users, integ] = await Promise.all([api.call('user.list', { pageSize: 1 }), api.call('admin.integrity')]);
-    return { users, integ };
-  }, ({ users, integ }) => {
+    // QLCV-31: Không tự quét admin.integrity (nặng nhất hệ thống) mỗi lần mở trang Quản trị.
+    return api.callCached('user.list', { pageSize: 1 }, { ttl: 60000 });
+  }, (users) => {
     const c = users.counts;
     return h('div', null, h('h1', null, 'Quản trị'), tabs('home'),
       h('div', { class: 'kpis' }, kpi('Người dùng hoạt động', c.active, { href: '#/admin/users' }),
         ...['Admin', 'BGD', 'KSV', 'CBTD'].map((r) => kpi(lbl(L.role, r), c.byRole[r] || 0)),
-        kpi('Kiểm tra toàn vẹn', integ.ok ? 'Đạt' : integ.issueCount + ' lỗi', { tone: integ.ok ? 'ok' : 'bad', href: '#/admin/system' })));
-  });
+        kpi('Toàn vẹn dữ liệu', 'Kiểm tra →', { hint: 'Mở tab Hệ thống để quét', href: '#/admin/system' })));
+  }, { loading: { variant: 'kpis', rows: 6 } });
 }
 
 export async function adminUsersView(app, root) {
@@ -40,7 +39,7 @@ export async function adminUsersView(app, root) {
       toast('Đã lưu', 'ok'); done();
     }
   });
-  const fetchPage = listLoader(results, () => api.call('user.list', { q, page, pageSize: 20 }), (res) => {
+  const fetchPage = listLoader(results, () => api.callCached('user.list', { q, page, pageSize: 20 }, { ttl: 60000 }), (res) => {
     roles = res.roles;
     return res.total ? h('div', null,
         h('table', { class: 'tbl rwd' }, h('thead', null, h('tr', null, ['Mã', 'Họ tên', 'Email', 'Vai trò', 'Đơn vị', 'Trạng thái', ''].map((x) => h('th', null, x)))),
@@ -97,7 +96,7 @@ export async function adminSystemView(app, root) {
         h('p', { class: 'muted' }, 'Hệ thống tự sao lưu hằng ngày (nếu đã cài trigger). Bạn có thể sao lưu thủ công ngay bây giờ.'),
         h('div', { class: 'actions' },
           h('button', { class: 'btn primary', onclick: () => run('admin.backup', (r) => r.enabled === false ? r.message : 'Đã tạo bản sao lưu ' + r.name) }, 'Sao lưu ngay'),
-          h('button', { class: 'btn', onclick: () => run('admin.restore', 'Đã khôi phục') }, 'Khôi phục…')),
+          h('button', { class: 'btn', onclick: () => run('admin.restore', 'Đã khôi phục', { title: 'Khôi phục dữ liệu', text: 'Thao tác này sẽ ghi đè dữ liệu hiện tại bằng bản sao lưu được chọn. Bạn có chắc muốn tiếp tục?' }) }, 'Khôi phục…')),
         h('p', { class: 'muted sm' }, 'Khôi phục đang bị khóa trên môi trường sản xuất cho tới khi hoàn tất kiểm thử U7 (xem operations-runbook).')),
       h('div', { class: 'card' }, h('h3', null, 'Phiên bản'), h('p', null, `Máy chủ ${app.me.version} · ngày hệ thống ${app.me.today}`)));
   });

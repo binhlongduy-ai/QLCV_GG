@@ -162,3 +162,39 @@ test('sửa một cột không làm mất dòng khỏi chỉ mục theo cột kh
   assert.deepEqual(plain(S.findBy('Tasks', 'status', 'not_started').map((r) => r.task_id)), ['TSK-002']);
   assert.deepEqual(plain(S.findBy('Tasks', 'status', 'completed').map((r) => r.task_id)), ['TSK-001']);
 });
+
+test('batch write: gom nhiều insert thành appendMany, gộp nhiều update cùng dòng, rollback hủy thay đổi', () => {
+  const tables = {};
+  const ops = { append: 0, appendMany: 0, write: 0 };
+  const driver = {
+    read: (t) => clone(tables[t] || []),
+    append: (t, r) => { ops.append++; (tables[t] = tables[t] || []).push(clone(r)); },
+    appendMany: (t, rs) => { ops.appendMany++; rs.forEach((r) => { (tables[t] = tables[t] || []).push(clone(r)); }); },
+    write: (t, i, r) => { ops.write++; tables[t][i] = clone(r); }
+  };
+  const S = Q.makeStore(driver);
+  S.insert('Tasks', taskRow('TSK-001', { title: 'Ban đầu' }));
+  ops.append = ops.appendMany = ops.write = 0;
+
+  S.beginBatch();
+  S.update('Tasks', 'TSK-001', { title: 'Lần 1' });
+  S.update('Tasks', 'TSK-001', { title: 'Lần 2' });
+  S.insert('Tasks', taskRow('TSK-002', { title: 'Mới 1' }));
+  S.insert('Tasks', taskRow('TSK-003', { title: 'Mới 2' }));
+  S.update('Tasks', 'TSK-002', { title: 'Mới 1 (đã sửa trong batch)' });
+  assert.equal(ops.append + ops.appendMany + ops.write, 0, 'chưa ghi ra driver trước commitBatch');
+  S.commitBatch();
+
+  assert.equal(ops.write, 1, '2 update cùng dòng gộp thành 1 driver.write');
+  assert.equal(ops.append, 0, 'không dùng append đơn lẻ khi có appendMany');
+  assert.equal(ops.appendMany, 1, '2 insert gom thành 1 appendMany');
+  assert.equal(tables.Tasks[0].title, 'Lần 2');
+  assert.equal(tables.Tasks[1].title, 'Mới 1 (đã sửa trong batch)');
+
+  S.beginBatch();
+  S.insert('Tasks', taskRow('TSK-004', { title: 'Sẽ hủy' }));
+  S.update('Tasks', 'TSK-001', { title: 'Cũng hủy' });
+  S.rollbackBatch();
+  assert.equal(S.count('Tasks'), 3);
+  assert.equal(S.find('Tasks', 'TSK-001').title, 'Lần 2');
+});

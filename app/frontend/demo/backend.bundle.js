@@ -20,8 +20,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     MAX_BODY_BYTES: 64 * 1024,
     RATE_LIMIT_PER_MIN: 240,
     TOKEN_CACHE_SEC: 300,
-    USER_CACHE_SEC: 60,            // hồ sơ người dùng theo email; cập nhật qua API được ghi xuyên ngay, sửa trực tiếp trên Sheets có hiệu lực sau tối đa chừng này giây
-    REF_CACHE_SEC: 60,             // bảng tham chiếu (vai trò/quyền) được giữ trong CacheService; sửa trực tiếp trên Sheets có hiệu lực sau tối đa chừng này giây
+    USER_CACHE_SEC: 300,           // hồ sơ người dùng theo email; cập nhật qua API ghi xuyên ngay, sửa trực tiếp trên Sheets có hiệu lực sau tối đa chừng này giây
+    REF_CACHE_SEC: 3600,           // bảng tham chiếu (vai trò/quyền) ít đổi, có Policy.clearReference() khi nạp lại
+    TABLE_CACHE_SEC: 300,          // cache đọc-qua từng bảng theo khóa phiên bản ver:<bảng> trong CacheService
+    IDEMP_CACHE_SEC: 21600,        // cache nhanh khóa chống ghi trùng (6 giờ)
     BACKUP_RETENTION_DAYS: 30,
     LIMITS: { title: 200, description: 2000, narrative: 2000, comment: 1000, name: 200, phone: 20, org: 100 }
   };
@@ -291,6 +293,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
   Q.makeStore = function (driver) {
     var cache = {};
+    var batch = null;   // nếu khác null: gom insert theo bảng và gộp update theo từng dòng cho tới commitBatch()
 
     function load(t) {
       if (!Q.Schema.tables[t]) U.fail('INTERNAL', 'Bảng không tồn tại: ' + t);
@@ -359,7 +362,30 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     }
 
     var S = {
-      reset: function () { cache = {}; if (driver.reset) driver.reset(); },
+      reset: function () { cache = {}; batch = null; if (driver.reset) driver.reset(); },
+      beginBatch: function () { batch = { inserts: Object.create(null), updates: Object.create(null) }; },
+      commitBatch: function () {
+        if (!batch) return;
+        var b = batch; batch = null;
+        Object.keys(b.updates).forEach(function (t) {
+          var map = b.updates[t];
+          Object.keys(map).map(Number).sort(function (a, c) { return a - c; }).forEach(function (idx) {
+            driver.write(t, idx, map[idx]);
+          });
+        });
+        Object.keys(b.inserts).forEach(function (t) {
+          var rows = b.inserts[t].map(function (item) { return item.row; });
+          if (!rows.length) return;
+          if (driver.appendMany) driver.appendMany(t, rows);
+          else rows.forEach(function (r) { driver.append(t, r); });
+        });
+      },
+      rollbackBatch: function () {
+        if (!batch) return;
+        batch = null;
+        cache = {};
+        if (driver.reset) driver.reset();
+      },
       all: function (t) { return load(t).rows.slice(); },
       find: function (t, id) {
         if (id === undefined || id === null || id === '') return null;
@@ -380,7 +406,12 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       insert: function (t, obj) {
         var def = Q.Schema.tables[t], row = freeze(Q.Schema.normalize(t, obj)), c = load(t);
         if (def.pk && S.find(t, row[def.pk])) U.fail('CONFLICT', 'Khóa ' + row[def.pk] + ' đã tồn tại trong ' + t + '.');
-        driver.append(t, row);
+        if (batch) {
+          var list = batch.inserts[t] = batch.inserts[t] || [];
+          list.push({ index: c.rows.length, row: row });
+        } else {
+          driver.append(t, row);
+        }
         addRow(t, c, row);
         return row;
       },
@@ -399,8 +430,14 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
           rows.push(row);
         });
         if (!rows.length) return rows;
-        if (driver.appendMany) driver.appendMany(t, rows);
-        else rows.forEach(function (r) { driver.append(t, r); });
+        if (batch) {
+          var list = batch.inserts[t] = batch.inserts[t] || [];
+          var base = c.rows.length;
+          rows.forEach(function (r, k) { list.push({ index: base + k, row: r }); });
+        } else {
+          if (driver.appendMany) driver.appendMany(t, rows);
+          else rows.forEach(function (r) { driver.append(t, r); });
+        }
         rows.forEach(function (r) { addRow(t, c, r); });
         return rows;
       },
@@ -419,7 +456,17 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         var merged = {};
         def.cols.forEach(function (k) { merged[k] = Object.prototype.hasOwnProperty.call(patch, k) ? patch[k] : cur[k]; });
         var row = freeze(Q.Schema.normalize(t, merged));
-        driver.write(t, i, row);
+        if (batch) {
+          var pending = batch.inserts[t];
+          var hit = null;
+          if (pending) {
+            for (var p = 0; p < pending.length; p++) { if (pending[p].index === i) { hit = pending[p]; break; } }
+          }
+          if (hit) hit.row = row;
+          else (batch.updates[t] = batch.updates[t] || Object.create(null))[i] = row;
+        } else {
+          driver.write(t, i, row);
+        }
         c.rows[i] = row;
         if (def.pk && row[def.pk] !== cur[def.pk]) { c.pk = null; c.seq = undefined; }   // khóa đổi: dựng lại hai chỉ mục này
         reindexChanged(c, i, cur, row);
@@ -481,20 +528,26 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 /* ---- 11_Driver_Sheet.js ---- */
 /**
  * Driver Google Sheets cho Q.makeStore.
- * - Mỗi tab = một bảng; hàng 1 là tiêu đề, được kiểm tra khớp lược đồ trước khi đọc/ghi.
+ * - Mỗi tab = một bảng; hàng 1 là tiêu đề, được kiểm tra khớp lược đồ khi đọc từ Sheets.
  * - Mọi cột định dạng văn bản ('@') nên ngày ISO và "=..." không bị Sheets tự diễn giải.
- * - Đọc cả tab một lần/request; ghi theo từng dòng. Gọi trong khóa (Env.lock) khi ghi.
+ * - Tối ưu tốc độ (QLCV-01):
+ *    1) Đọc 2 lượt (getLastRow + getRange(1..last)) thay vì 3–4 lượt mỗi tab.
+ *    2) Cache đọc-qua (read-through) theo bảng trong CacheService gắn khóa phiên bản ver:<bảng>,
+ *       có tự chia mảnh khi vượt ngưỡng ~85 KB; cache hit tốn 0 lời gọi Sheets.
+ *    3) Ghi xong tăng ver:<bảng> (trong khóa) nên request kế tiếp luôn nhận dữ liệu mới nhất.
  */
 (function (Q) {
   'use strict';
   if (typeof SpreadsheetApp === 'undefined') return;
   var U = Q.Util;
 
-  var book = null, sheets = {}, rowNums = {};
+  var book = null, sheets = {}, rowNums = {}, stats = { calls: 0, cacheHits: 0 }, verSeq = 0;
+  var CHUNK_CHARS = 85000, MAX_CHUNKS = 8;
 
   function openBook() {
     if (book) return book;
     var id = Q.Env.prop('SPREADSHEET_ID');
+    stats.calls++;
     book = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
     if (!book) U.fail('INTERNAL', 'Chưa cấu hình SPREADSHEET_ID.');
     return book;
@@ -502,58 +555,136 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
   function sheetOf(t) {
     if (!sheets[t]) {
+      stats.calls++;
       var sh = openBook().getSheetByName(t);
       if (!sh) U.fail('INTERNAL', 'Thiếu tab "' + t + '". Hãy chạy bootstrapDatabase().');
-      var cols = Q.Schema.cols(t);
-      var head = sh.getRange(1, 1, 1, cols.length).getValues()[0];
-      for (var i = 0; i < cols.length; i++) {
-        if (String(head[i]) !== cols[i]) U.fail('INTERNAL', 'Tab "' + t + '" sai tiêu đề cột ' + (i + 1) + ': cần "' + cols[i] + '".');
-      }
       sheets[t] = sh;
     }
     return sheets[t];
   }
 
+  function verifyHeader(t, head) {
+    var cols = Q.Schema.cols(t);
+    for (var i = 0; i < cols.length; i++) {
+      if (String(head[i]) !== cols[i]) U.fail('INTERNAL', 'Tab "' + t + '" sai tiêu đề cột ' + (i + 1) + ': cần "' + cols[i] + '".');
+    }
+  }
+
   function rowToObj(t, arr) {
     var o = {};
     Q.Schema.cols(t).forEach(function (c, i) { o[c] = arr[i]; });
-    return o;
+    return Q.Schema.normalize(t, o);
+  }
+
+  function cacheTtl() { return (Q.Config && Q.Config.TABLE_CACHE_SEC) || 300; }
+
+  function getVer(t) {
+    try {
+      var v = Q.Env.cacheGet('ver:' + t);
+      if (!v) { v = String(Date.now()) + '_' + (++verSeq); Q.Env.cachePut('ver:' + t, v, 21600); }
+      return v;
+    } catch (e) { return null; }
+  }
+
+  function bumpVer(t) {
+    try { Q.Env.cachePut('ver:' + t, String(Date.now()) + '_' + (++verSeq), 21600); } catch (e) { /* bỏ qua */ }
+  }
+
+  function readCache(t, ver) {
+    if (!ver) return null;
+    try {
+      var key = 'tbl:' + t + ':' + ver, raw = Q.Env.cacheGet(key);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (parsed && parsed.chunks) {
+        var parts = [];
+        for (var i = 0; i < parsed.chunks; i++) {
+          var part = Q.Env.cacheGet(key + ':' + i);
+          if (!part) return null;
+          parts.push(part);
+        }
+        parsed = JSON.parse(parts.join(''));
+      }
+      if (parsed && Array.isArray(parsed.rows) && Array.isArray(parsed.rowNums)) return parsed;
+    } catch (e) { /* hỏng cache: đọc lại từ Sheets */ }
+    return null;
+  }
+
+  function writeCache(t, ver, rows, rns) {
+    if (!ver) return;
+    try {
+      var key = 'tbl:' + t + ':' + ver, ttl = cacheTtl();
+      var payload = JSON.stringify({ rows: rows, rowNums: rns });
+      if (payload.length <= CHUNK_CHARS) { Q.Env.cachePut(key, payload, ttl); return; }
+      var n = Math.ceil(payload.length / CHUNK_CHARS);
+      if (n > MAX_CHUNKS) return;   // quá lớn cho CacheService: bỏ qua cache, đọc thẳng Sheets
+      for (var i = 0; i < n; i++) {
+        Q.Env.cachePut(key + ':' + i, payload.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS), ttl);
+      }
+      Q.Env.cachePut(key, JSON.stringify({ chunks: n }), ttl);
+    } catch (e) { /* bộ nhớ đệm đầy: bỏ qua */ }
   }
 
   Q.SheetDriver = {
-    reset: function () { book = null; sheets = {}; rowNums = {}; },
+    reset: function () { book = null; sheets = {}; rowNums = {}; stats = { calls: 0, cacheHits: 0 }; },
+    stats: function () { return { calls: stats.calls, cacheHits: stats.cacheHits }; },
+    invalidate: function (t) { if (t) bumpVer(t); },
     read: function (t) {
-      var sh = sheetOf(t), last = sh.getLastRow(), n = Q.Schema.cols(t).length;
+      var ver = getVer(t), hit = readCache(t, ver);
+      if (hit) {
+        rowNums[t] = hit.rowNums.slice();
+        stats.cacheHits++;
+        return hit.rows;
+      }
+      var sh = sheetOf(t), n = Q.Schema.cols(t).length;
+      stats.calls++;
+      var last = sh.getLastRow();
       rowNums[t] = [];
-      if (last < 2) return [];
-      var vals = sh.getRange(2, 1, last - 1, n).getValues(), out = [];
-      vals.forEach(function (arr, i) {
+      if (last < 1) {
+        stats.calls++;
+        verifyHeader(t, sh.getRange(1, 1, 1, n).getValues()[0]);
+        writeCache(t, ver, [], []);
+        return [];
+      }
+      stats.calls++;
+      var all = sh.getRange(1, 1, last, n).getValues();
+      verifyHeader(t, all[0]);
+      var out = [];
+      for (var i = 1; i < all.length; i++) {
+        var arr = all[i];
         var blank = arr.every(function (v) { return v === '' || v === null; });
-        if (blank) return;
+        if (blank) continue;
         out.push(rowToObj(t, arr));
-        rowNums[t].push(i + 2);
-      });
+        rowNums[t].push(i + 1);
+      }
+      writeCache(t, ver, out, rowNums[t]);
       return out;
     },
     append: function (t, obj) {
       var sh = sheetOf(t);
+      stats.calls += 2;
       sh.appendRow(Q.Schema.toArray(t, obj));
       (rowNums[t] = rowNums[t] || []).push(sh.getLastRow());
+      bumpVer(t);
     },
     /** Ghi nhiều dòng bằng MỘT lượt setValues (thay vì appendRow từng dòng). */
     appendMany: function (t, objs) {
       if (!objs.length) return;
       var sh = sheetOf(t), n = Q.Schema.cols(t).length;
+      stats.calls += 2;
       var start = sh.getLastRow() + 1, arrs = objs.map(function (o) { return Q.Schema.toArray(t, o); });
       sh.getRange(start, 1, arrs.length, n).setValues(arrs);
       rowNums[t] = rowNums[t] || [];
       for (var k = 0; k < arrs.length; k++) rowNums[t].push(start + k);
+      bumpVer(t);
     },
     write: function (t, index, obj) {
       var sh = sheetOf(t), rn = rowNums[t] && rowNums[t][index];
       if (!rn) U.fail('INTERNAL', 'Không xác định được dòng cần ghi trong ' + t + '.');
       var arr = Q.Schema.toArray(t, obj);
+      stats.calls++;
       sh.getRange(rn, 1, 1, arr.length).setValues([arr]);
+      bumpVer(t);
     },
     book: openBook
   };
@@ -566,13 +697,53 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
  * Hạ tầng xác minh Google ID token (R1). Chỉ làm việc với mã đăng nhập:
  * kiểm tra aud/iss/email_verified/exp (+ hd nếu cấu hình) và trả về email đã chuẩn hóa.
  * Không biết gì về người dùng hay phân quyền – việc đó thuộc 21_Access.js.
- * Bộ nhớ đệm token (≤ TOKEN_CACHE_SEC giây) được giữ theo băm SHA-256 của token, không lưu token thô.
+ * Tối ưu (QLCV-15):
+ *  - Tiền kiểm cấu trúc JWT ngoại tuyến (3 phần, iss, aud, exp) trước khi gọi UrlFetchApp.
+ *  - Bộ nhớ đệm token hợp lệ (≤ TOKEN_CACHE_SEC) và cache âm (60 s) theo SHA-256 của token.
  */
 (function (Q) {
   'use strict';
   var U = Q.Util;
 
   var GoogleAuth = Q.GoogleAuth = {};
+  var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+  function decodeBase64UrlUtf8(str) {
+    var s = String(str).replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';
+    var bytes = [], i = 0;
+    while (i < s.length) {
+      var a = B64.indexOf(s.charAt(i++)), b = B64.indexOf(s.charAt(i++));
+      var c = B64.indexOf(s.charAt(i++)), d = B64.indexOf(s.charAt(i++));
+      if (a < 0 || b < 0) return null;
+      var n = (a << 18) | (b << 12) | ((c < 0 ? 0 : c) << 6) | (d < 0 ? 0 : d);
+      bytes.push((n >> 16) & 255);
+      if (c >= 0) bytes.push((n >> 8) & 255);
+      if (d >= 0) bytes.push(n & 255);
+    }
+    var out = '';
+    for (var j = 0; j < bytes.length; j++) out += '%' + ('0' + bytes[j].toString(16)).slice(-2);
+    return decodeURIComponent(out);
+  }
+
+  /** Tiền kiểm ngoại tuyến cho chuỗi JWT có dấu '.': sai cấu trúc, sai aud/iss hoặc đã hết hạn thì từ chối ngay. */
+  function precheckJwt(token, clientId, nowSec) {
+    if (token.indexOf('.') < 0) return true;   // token thử nghiệm dạng opaque trong fake-gas
+    var parts = token.split('.');
+    if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return false;
+    try {
+      var raw = decodeBase64UrlUtf8(parts[1]);
+      if (!raw) return false;
+      var p = JSON.parse(raw);
+      if (!p || typeof p !== 'object') return false;
+      if (p.aud !== clientId) return false;
+      if (['accounts.google.com', 'https://accounts.google.com'].indexOf(p.iss) < 0) return false;
+      if (Number(p.exp) <= nowSec) return false;
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
 
   /** Trả về { email } đã xác minh, hoặc ném UNAUTHENTICATED / FORBIDDEN. */
   GoogleAuth.verify = function (idToken) {
@@ -582,19 +753,35 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     }
     if (Env.allowDemoTokens && idToken.indexOf('demo:') === 0) return { email: idToken.slice(5).toLowerCase() };
 
-    var ck = 'tok:' + Env.sha256(idToken), hit = Env.cacheGet(ck);
+    var hash = Env.sha256(idToken), ck = 'tok:' + hash, nk = 'neg:' + hash;
+    var hit = Env.cacheGet(ck);
     if (hit) { try { return JSON.parse(hit); } catch (e) { /* bỏ qua, xác minh lại */ } }
+    if (Env.cacheGet(nk)) U.fail('UNAUTHENTICATED', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.');
 
     var clientId = Env.prop('GOOGLE_CLIENT_ID') || '980548527328-g4aiprfddm1fblgc376iuunrsh9o54j9.apps.googleusercontent.com';
     if (!clientId) U.fail('INTERNAL', 'Máy chủ chưa cấu hình GOOGLE_CLIENT_ID.');
-    var r = Env.fetchJson('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken));
-    if (r.status !== 200 || !r.json) U.fail('UNAUTHENTICATED', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.');
+    var nowSec = Math.floor(Env.now().getTime() / 1000);
+    if (!precheckJwt(idToken, clientId, nowSec)) {
+      try { Env.cachePut(nk, '1', 60); } catch (e) { /* bỏ qua */ }
+      U.fail('UNAUTHENTICATED', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.');
+    }
 
-    var t = r.json, nowSec = Math.floor(Env.now().getTime() / 1000);
-    if (t.aud !== clientId) U.fail('UNAUTHENTICATED', 'Mã đăng nhập không dành cho ứng dụng này.');
-    if (['accounts.google.com', 'https://accounts.google.com'].indexOf(t.iss) < 0) U.fail('UNAUTHENTICATED', 'Nhà phát hành mã đăng nhập không hợp lệ.');
-    if (String(t.email_verified) !== 'true' || !t.email) U.fail('UNAUTHENTICATED', 'Email Google chưa được xác minh.');
-    if (Number(t.exp) <= nowSec) U.fail('UNAUTHENTICATED', 'Phiên đăng nhập đã hết hạn.');
+    var r = Env.fetchJson('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken));
+    if (r.status !== 200 || !r.json) {
+      try { Env.cachePut(nk, '1', 60); } catch (e) { /* bỏ qua */ }
+      U.fail('UNAUTHENTICATED', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.');
+    }
+
+    var t = r.json;
+    nowSec = Math.floor(Env.now().getTime() / 1000);
+    function rejectAuth(msg) {
+      try { Env.cachePut(nk, '1', 60); } catch (e) { /* bỏ qua */ }
+      U.fail('UNAUTHENTICATED', msg);
+    }
+    if (t.aud !== clientId) rejectAuth('Mã đăng nhập không dành cho ứng dụng này.');
+    if (['accounts.google.com', 'https://accounts.google.com'].indexOf(t.iss) < 0) rejectAuth('Nhà phát hành mã đăng nhập không hợp lệ.');
+    if (String(t.email_verified) !== 'true' || !t.email) rejectAuth('Email Google chưa được xác minh.');
+    if (Number(t.exp) <= nowSec) rejectAuth('Phiên đăng nhập đã hết hạn.');
     var hd = Env.prop('ALLOWED_DOMAIN');
     if (hd && String(t.hd || '').toLowerCase() !== hd.toLowerCase()) U.fail('FORBIDDEN', 'Tài khoản không thuộc tổ chức được phép.');
 
@@ -881,6 +1068,9 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
   /** Xóa bộ nhớ đệm dữ liệu của mọi bảng cho request hiện tại (đầu mỗi request). */
   Repo.resetCache = function () { S().reset(); };
+  Repo.beginBatch = function () { S().beginBatch(); };
+  Repo.commitBatch = function () { S().commitBatch(); };
+  Repo.rollbackBatch = function () { S().rollbackBatch(); };
 
   /** Repository của một bảng bất kỳ theo tên (dùng cho kiểm tra toàn vẹn quét mọi bảng). */
   Repo.of = repoOf;
@@ -1008,10 +1198,23 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   'use strict';
   var U = Q.Util;
 
-  /** Nhật ký chỉ được ghi thêm. */
+  /** Nhật ký chỉ được ghi thêm. Cache khóa gần đây trong CacheService để phát hiện thử lại nhanh hơn. */
+  function idempKey(key) { return 'audk:' + Q.Env.sha256(String(key)); }
   Q.Audit = {
     /** Dòng nhật ký đã ghi với khóa này (dùng để chống ghi trùng khi thử lại), hoặc null. */
-    find: function (key) { return Q.Repo.audit.byKey(key); },
+    find: function (key) {
+      try {
+        var hit = Q.Env.cacheGet(idempKey(key));
+        if (hit) return JSON.parse(hit);
+      } catch (e) { /* bỏ qua, tra từ bảng */ }
+      var rec = Q.Repo.audit.byKey(key);
+      if (rec) {
+        try {
+          Q.Env.cachePut(idempKey(key), JSON.stringify({ audit_id: rec.audit_id, entity_id: rec.entity_id }), (Q.Config && Q.Config.IDEMP_CACHE_SEC) || 21600);
+        } catch (e) { /* bỏ qua */ }
+      }
+      return rec;
+    },
     has: function (key) { return Q.Audit.find(key) !== null; },
     /** Ghi thêm một dòng; trả null nếu khóa đã tồn tại. */
     log: function (ctx, action, entityType, entityId, key) {
@@ -1799,6 +2002,24 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       director: P.has(ctx, 'dashboard.view_director') ? Dash.director(ctx) : null
     };
   };
+
+  /**
+   * Khởi động ứng dụng trong MỘT request duy nhất (QLCV-05):
+   * trả về hồ sơ phiên (me) + dữ liệu của màn hình mặc định theo vai trò (giảm 3 request -> 1 request).
+   */
+  Dash.bootstrap = function (ctx) {
+    var me = Dash.me(ctx), initial = {};
+    if (me.startView === 'tasks' && P.has(ctx, 'task.view')) {
+      initial.tasks = Q.TaskService.list(ctx, { page: 1, pageSize: 20 });
+    } else if (me.startView === 'reviews' && P.has(ctx, 'progress.review')) {
+      initial.reviews = Q.ProgressService.pending(ctx, { page: 1, pageSize: 20 });
+    } else if (me.startView === 'dashboard' && P.has(ctx, 'dashboard.view')) {
+      initial.overview = Dash.overview(ctx);
+    } else if (me.startView === 'admin' && P.has(ctx, 'user.manage')) {
+      initial.adminUsers = Q.UserService.list(ctx, { pageSize: 1 });
+    }
+    return { me: me, initial: initial };
+  };
 })(QLCV);
 
 /* ---- 45_Svc_Notifications.js ---- */
@@ -2055,11 +2276,22 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       var data;
       if (def.write) {
         data = Env.lock(function () {
-          // Dựng lại ngữ cảnh trong khóa để đọc dữ liệu mới nhất (tránh quyết định trên dữ liệu cũ).
+          // Dựng lại ngữ cảnh trong khóa từ bảng Users mới nhất (không xác minh lại tokeninfo lần 2).
           Q.Repo.resetCache();
-          var fresh = Q.Auth.authenticate(body.idToken);
+          var fresh = who ? Q.Repo.users.byEmail(who) : null;
+          if (!fresh || fresh.status !== 'active') U.fail('FORBIDDEN', 'Tài khoản không hợp lệ hoặc đã bị vô hiệu hóa.');
+          Q.UserCache.put(fresh);
           ctx = Q.Policy.build(fresh);
-          return def.fn(ctx, params, { requestId: String(requestId) });
+          Q.Repo.beginBatch();
+          try {
+            var res = def.fn(ctx, params, { requestId: String(requestId) });
+            Q.Repo.commitBatch();
+            return res;
+          } catch (err) {
+            Q.Repo.rollbackBatch();
+            if (who) Q.UserCache.clear(who);
+            throw err;
+          }
         });
         Env.flush();
       } else {
@@ -2067,7 +2299,17 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         data = def.fn(ctx, params, { requestId: requestId });
       }
       meta.serverTime = U.isoNow();
-      if (who) Env.log({ action: action, user: who, ok: true, ms: Env.now().getTime() - t0 });
+      meta.ms = Env.now().getTime() - t0;
+      if (Q.SheetDriver && Q.SheetDriver.stats) {
+        var st = Q.SheetDriver.stats();
+        meta.sheetCalls = st.calls;
+        meta.sheetCacheHits = st.cacheHits;
+      }
+      if (ctx && ctx.user) {
+        var cu = Q.UserCache.get(ctx.user.email);
+        meta.unread = (cu ? cu.unread_notifications : ctx.user.unread_notifications) || 0;
+      }
+      if (who) Env.log({ action: action, user: who, ok: true, ms: meta.ms, sheetCalls: meta.sheetCalls || 0 });
       return { ok: true, data: data, meta: meta };
     } catch (e) {
       meta.serverTime = U.isoNow();
@@ -2099,6 +2341,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   var ACTIONS = {
     'system.health': { auth: false, fn: function () { return { status: 'ok', app: Q.Config.APP, version: Q.Config.VERSION, runtime: Q.Env.runtime, time: U.isoNow() }; } },
     'auth.me': { fn: Q.DashboardService.me },
+    'app.bootstrap': { fn: Q.DashboardService.bootstrap },
 
     'dashboard.get': { fn: Q.DashboardService.get },
     'dashboard.director': { fn: Q.DashboardService.director },
@@ -2208,6 +2451,7 @@ function doGet(e) { return QLCV.doGet(e); }
       }
       // Định dạng văn bản cho toàn bộ cột dữ liệu để tránh Sheets tự đổi kiểu ngày/số.
       sh.getRange(2, 1, Math.max(sh.getMaxRows() - 1, 1), cols.length).setNumberFormat('@');
+      if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate(t);
     });
     var def = ss.getSheetByName('Sheet1');
     if (def && ss.getSheets().length > 1 && def.getLastRow() === 0) ss.deleteSheet(def);
@@ -2238,6 +2482,7 @@ function doGet(e) { return QLCV.doGet(e); }
     }
     var fixed = Q.Derived.recomputeAll();   // điền số liệu dẫn xuất cho dữ liệu có sẵn (kể cả sau khi thêm cột)
     if (fixed.tasks || fixed.users) report.push('Tính lại số liệu dẫn xuất: ' + fixed.tasks + ' công việc, ' + fixed.users + ' người dùng');
+    if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.Schema.names.forEach(function (t) { Q.SheetDriver.invalidate(t); });
     console.log(report.join('\n') || 'Cơ sở dữ liệu đã sẵn sàng.');
     return report;
   };
@@ -2307,6 +2552,14 @@ function protectSheets() { return QLCV.Setup.protectSheets(); }
 function installTriggers() { return QLCV.Setup.installTriggers(); }
 function showConfig() { return QLCV.Setup.showConfig(); }
 function dailyBackup() { QLCV.Env.flush(); return QLCV.Backup.run('daily'); }
+function keepWarm() { return QLCV.Config.VERSION; }
+function onEdit(e) {
+  try {
+    if (e && e.range && QLCV.SheetDriver && QLCV.SheetDriver.invalidate) {
+      QLCV.SheetDriver.invalidate(e.range.getSheet().getName());
+    }
+  } catch (err) { /* bỏ qua */ }
+}
 function onOpen() {
   try {
     SpreadsheetApp.getUi().createMenu('QLCV')

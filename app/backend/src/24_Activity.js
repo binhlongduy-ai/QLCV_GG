@@ -7,10 +7,23 @@
   'use strict';
   var U = Q.Util;
 
-  /** Nhật ký chỉ được ghi thêm. */
+  /** Nhật ký chỉ được ghi thêm. Cache khóa gần đây trong CacheService để phát hiện thử lại nhanh hơn. */
+  function idempKey(key) { return 'audk:' + Q.Env.sha256(String(key)); }
   Q.Audit = {
     /** Dòng nhật ký đã ghi với khóa này (dùng để chống ghi trùng khi thử lại), hoặc null. */
-    find: function (key) { return Q.Repo.audit.byKey(key); },
+    find: function (key) {
+      try {
+        var hit = Q.Env.cacheGet(idempKey(key));
+        if (hit) return JSON.parse(hit);
+      } catch (e) { /* bỏ qua, tra từ bảng */ }
+      var rec = Q.Repo.audit.byKey(key);
+      if (rec) {
+        try {
+          Q.Env.cachePut(idempKey(key), JSON.stringify({ audit_id: rec.audit_id, entity_id: rec.entity_id }), (Q.Config && Q.Config.IDEMP_CACHE_SEC) || 21600);
+        } catch (e) { /* bỏ qua */ }
+      }
+      return rec;
+    },
     has: function (key) { return Q.Audit.find(key) !== null; },
     /** Ghi thêm một dòng; trả null nếu khóa đã tồn tại. */
     log: function (ctx, action, entityType, entityId, key) {

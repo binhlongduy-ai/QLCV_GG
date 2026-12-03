@@ -41,6 +41,7 @@
       }
       // Định dạng văn bản cho toàn bộ cột dữ liệu để tránh Sheets tự đổi kiểu ngày/số.
       sh.getRange(2, 1, Math.max(sh.getMaxRows() - 1, 1), cols.length).setNumberFormat('@');
+      if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate(t);
     });
     var def = ss.getSheetByName('Sheet1');
     if (def && ss.getSheets().length > 1 && def.getLastRow() === 0) ss.deleteSheet(def);
@@ -71,6 +72,7 @@
     }
     var fixed = Q.Derived.recomputeAll();   // điền số liệu dẫn xuất cho dữ liệu có sẵn (kể cả sau khi thêm cột)
     if (fixed.tasks || fixed.users) report.push('Tính lại số liệu dẫn xuất: ' + fixed.tasks + ' công việc, ' + fixed.users + ' người dùng');
+    if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.Schema.names.forEach(function (t) { Q.SheetDriver.invalidate(t); });
     console.log(report.join('\n') || 'Cơ sở dữ liệu đã sẵn sàng.');
     return report;
   };
@@ -140,6 +142,14 @@ function protectSheets() { return QLCV.Setup.protectSheets(); }
 function installTriggers() { return QLCV.Setup.installTriggers(); }
 function showConfig() { return QLCV.Setup.showConfig(); }
 function dailyBackup() { QLCV.Env.flush(); return QLCV.Backup.run('daily'); }
+function keepWarm() { return QLCV.Config.VERSION; }
+function onEdit(e) {
+  try {
+    if (e && e.range && QLCV.SheetDriver && QLCV.SheetDriver.invalidate) {
+      QLCV.SheetDriver.invalidate(e.range.getSheet().getName());
+    }
+  } catch (err) { /* bỏ qua */ }
+}
 function onOpen() {
   try {
     SpreadsheetApp.getUi().createMenu('QLCV')

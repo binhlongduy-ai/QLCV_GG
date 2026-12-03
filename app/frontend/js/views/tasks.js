@@ -10,7 +10,7 @@ export async function taskListView(app, root, _p, query, afterRender) {
   let timer;
 
   const fetchPage = listLoader(results,
-    () => api.call('task.list', { q: f.q, status: f.status, priority: f.priority, overdue: f.overdue, mine: f.mine, page: f.page, pageSize: 20 }),
+    () => api.callCached('task.list', { q: f.q, status: f.status, priority: f.priority, overdue: f.overdue, mine: f.mine, page: f.page, pageSize: 20 }, { ttl: 45000 }),
     (res) => renderResults(res));
   const set = (k, v) => { f[k] = v; f.page = 1; fetchPage(); };
 
@@ -56,8 +56,11 @@ export async function taskListView(app, root, _p, query, afterRender) {
 
 /* ---------- Tạo mới (mở hộp thoại trên nền danh sách) ---------- */
 export async function taskNewView(app, root, p, query) {
-  // Tải danh sách khách hàng và cán bộ song song với danh sách nền (trước đây chờ danh sách xong mới tải).
-  const lookups = Promise.all([api.call('customer.list', { pageSize: 100 }), api.call('user.options')]);
+  // Dùng cache 5 phút cho user.options và 2 phút cho customer.list (QLCV-06).
+  const lookups = Promise.all([
+    api.callCached('customer.list', { pageSize: 100 }, { ttl: 120000 }),
+    api.callCached('user.options', {}, { ttl: 300000 })
+  ]);
   lookups.catch(() => {});
   await taskListView(app, root, p, query, async () => {
     try {
@@ -69,7 +72,7 @@ export async function taskNewView(app, root, p, query) {
         intro: scoped ? 'Bạn sẽ là người phụ trách chính của công việc này.' : null,
         fields: [
           { name: 'customerId', label: 'Khách hàng', type: 'select', required: true, options: opts(cust.items, 'customerId', (c) => `${c.name} (${c.customerCode})`, '— Chọn khách hàng —'),
-            hint: cust.total > cust.items.length ? `Đang hiển thị ${cust.items.length}/${cust.total} khách hàng đầu theo tên.` : null },
+            hint: cust.total > cust.items.length ? `Đang hiển thị ${cust.items.length}/${cust.total} khách hàng đầu; dùng ô tìm bên trên nếu cần tìm thêm.` : null },
           { name: 'title', label: 'Tiêu đề', type: 'text', required: true, maxlength: 200 },
           { name: 'description', label: 'Mô tả', type: 'textarea', maxlength: 2000 },
           { name: 'priority', label: 'Mức ưu tiên', type: 'select', value: 'normal', options: mapOptions(L.priority) },
@@ -85,6 +88,39 @@ export async function taskNewView(app, root, p, query) {
           app.go('#/tasks/' + r.task.taskId);
         }
       });
+      // QLCV-25: Nếu có > 100 khách hàng, thêm ô tìm kiếm phía máy chủ để chọn được mọi khách hàng.
+      if (cust.total > cust.items.length) {
+        const formEl = d.el.querySelector('form.form');
+        const selEl = formEl && formEl.querySelector('select');
+        if (formEl && selEl) {
+          let searchTimer;
+          const setCustomerOpts = (items) => {
+            const cur = selEl.value;
+            selEl.textContent = '';
+            opts(items, 'customerId', (c) => `${c.name} (${c.customerCode})`, '— Chọn khách hàng —')
+              .forEach((o) => selEl.appendChild(h('option', { value: o.value }, o.label)));
+            if (cur && items.some((c) => c.customerId === cur)) selEl.value = cur;
+          };
+          const searchBox = h('label', { class: 'field' },
+            h('span', { class: 'f-l' }, 'Tìm nhanh khách hàng'),
+            h('input', {
+              type: 'search', placeholder: 'Gõ ≥ 2 ký tự (tên, mã, SĐT)…', maxlength: 100,
+              oninput: (e) => {
+                clearTimeout(searchTimer);
+                const q = e.target.value.trim();
+                searchTimer = setTimeout(async () => {
+                  try {
+                    if (!q) { setCustomerOpts(cust.items); return; }
+                    if (q.length < 2) return;
+                    const found = await api.call('customer.list', { q, pageSize: 50 });
+                    setCustomerOpts(found.items);
+                  } catch (err) { /* giữ nguyên danh sách hiện tại */ }
+                }, 250);
+              }
+            }));
+          formEl.insertBefore(searchBox, formEl.firstChild);
+        }
+      }
       d.el.addEventListener('close', () => { if (location.hash.startsWith('#/tasks/new')) app.go('#/tasks'); });
     } catch (e) { toast(e.message, 'error'); app.go('#/tasks'); }
   });
@@ -156,7 +192,7 @@ export async function taskDetailView(app, root, [taskId]) {
     });
   }
 
-  async function pickUsers() { return (await api.call('user.options')).items; }
+  async function pickUsers() { return (await api.callCached('user.options', {}, { ttl: 300000 })).items; }
 
   async function transfer(t, reload) {
     const users = (await pickUsers()).filter((u) => !t.primary || u.userId !== t.primary.userId);

@@ -144,3 +144,50 @@ test('seedDemoData bị chặn khi thiếu ALLOW_SEED hoặc đã có dữ liệ
   assert.throws(() => c.run('seedDemoData()'), /đã có dữ liệu/);
   assert.equal(c.run('checkIntegrity().ok'), true);
 });
+
+test('tối ưu đọc Sheets (cache đọc-qua theo bảng) + tiền kiểm JWT + app.bootstrap + meta.unread', () => {
+  const b = boot({ props: { ALLOW_SEED: 'true' } });
+  b.run('seedDemoData()');
+  const cb = b.goodToken('cb1', 'cbtd01@example.com');
+  const adm = b.goodToken('adm1', 'boss@bank.vn');
+
+  // 1) app.bootstrap trả hồ sơ + danh sách việc đầu tiên trong 1 request, kèm meta.unread
+  const bootCb = b.post({ action: 'app.bootstrap', idToken: cb });
+  assert.equal(bootCb.ok, true);
+  assert.equal(bootCb.data.me.startView, 'tasks');
+  assert.ok(Array.isArray(bootCb.data.initial.tasks.items) && bootCb.data.initial.tasks.items.length > 0);
+  assert.equal(typeof bootCb.meta.unread, 'number');
+
+  // 2) Đọc lần 2 trúng CacheService bảng -> 0 lời gọi Sheets
+  const r2 = b.post({ action: 'task.list', idToken: cb, params: { page: 1, pageSize: 20 } });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.meta.sheetCalls, 0, 'task.list lần 2 phải đọc 0 lần từ Sheets');
+  assert.ok(r2.meta.sheetCacheHits > 0);
+
+  // 3) Ghi qua task.create tự tăng ver:Tasks -> lần đọc kế thấy ngay việc mới
+  const due = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  const created = b.post({ action: 'task.create', idToken: cb, params: { customerId: 'CUS-001', title: 'Việc kiểm cache', dueAt: due }, requestId: 'req-cache-0001' });
+  assert.equal(created.ok, true, JSON.stringify(created.error));
+  const r3 = b.post({ action: 'task.list', idToken: cb, params: { page: 1, pageSize: 20 } });
+  assert.ok(r3.data.items.some((t) => t.title === 'Việc kiểm cache'), 'sau ghi phải thấy ngay dữ liệu mới');
+
+  // 4) Tiền kiểm JWT ngoại tuyến (expired / sai aud) không tốn UrlFetch, token sai lặp lại dùng cache âm
+  const f0 = b.f.fetches();
+  const expPayload = Buffer.from(JSON.stringify({
+    aud: b.f.props.GOOGLE_CLIENT_ID, iss: 'https://accounts.google.com', email: 'boss@bank.vn',
+    email_verified: true, exp: Math.floor(Date.now() / 1000) - 60
+  })).toString('base64url');
+  const expiredJwt = 'eyJhbGciOiJSUzI1NiJ9.' + expPayload + '.sig';
+  assert.equal(b.post({ action: 'auth.me', idToken: expiredJwt }).error.code, 'UNAUTHENTICATED');
+  assert.equal(b.f.fetches(), f0, 'JWT hết hạn bị chặn ngoại tuyến, 0 UrlFetch');
+
+  assert.equal(b.post({ action: 'auth.me', idToken: 'bad-opaque-1' }).error.code, 'UNAUTHENTICATED');
+  const f1 = b.f.fetches();
+  assert.equal(b.post({ action: 'auth.me', idToken: 'bad-opaque-1' }).error.code, 'UNAUTHENTICATED');
+  assert.equal(b.f.fetches(), f1, 'token sai lặp lại dùng cache âm, không gọi lại UrlFetch');
+
+  // Admin bootstrap không quét admin.integrity
+  const bootAdm = b.post({ action: 'app.bootstrap', idToken: adm });
+  assert.equal(bootAdm.data.me.startView, 'admin');
+  assert.ok(bootAdm.data.initial.adminUsers.counts.active > 0);
+});

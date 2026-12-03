@@ -3,6 +3,8 @@
 // Token lưu sessionStorage (mất khi đóng tab) – không dùng localStorage; hết hạn sau ~1 giờ và được làm mới êm qua GIS.
 
 const CFG = () => window.QLCV_CONFIG || {};
+const isLocalHost = () => typeof location !== 'undefined' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1');
+const isDemoMode = () => !!(CFG().DEMO_MODE || (isLocalHost() && new URLSearchParams(location.search).get('demo') === '1'));
 const KEY = 'qlcv_session_v1';
 
 let session = null;
@@ -73,7 +75,7 @@ export function renderGoogleButton(el) {
 /** Trả token hợp lệ; còn dưới 90 giây thì thử làm mới (live). */
 export async function token() {
   if (!session) return null;
-  if (!CFG().DEMO_MODE && session.exp - Date.now() / 1000 < 90) {
+  if (!isDemoMode() && session.exp - Date.now() / 1000 < 90) {
     try {
       await initGoogle();
       await new Promise((resolve, reject) => {

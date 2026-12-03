@@ -160,6 +160,10 @@ const SCENARIO = [
   [KSV, 'task.list', { assigneeUserId: C1, customerId: 'CUS-001' }],
   [KSV, 'task.list', { status: 'completed', sortBy: 'createdAt', dir: 'desc' }],
   [KSV, 'task.list', { sortBy: 'updatedAt' }],
+  [ADMIN, 'app.bootstrap', {}],
+  [BGD, 'app.bootstrap', {}],
+  [KSV, 'app.bootstrap', {}],
+  [C1, 'app.bootstrap', {}],
 ];
 
 function run(env) {

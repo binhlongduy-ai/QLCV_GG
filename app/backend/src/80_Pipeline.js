@@ -50,11 +50,22 @@
       var data;
       if (def.write) {
         data = Env.lock(function () {
-          // Dựng lại ngữ cảnh trong khóa để đọc dữ liệu mới nhất (tránh quyết định trên dữ liệu cũ).
+          // Dựng lại ngữ cảnh trong khóa từ bảng Users mới nhất (không xác minh lại tokeninfo lần 2).
           Q.Repo.resetCache();
-          var fresh = Q.Auth.authenticate(body.idToken);
+          var fresh = who ? Q.Repo.users.byEmail(who) : null;
+          if (!fresh || fresh.status !== 'active') U.fail('FORBIDDEN', 'Tài khoản không hợp lệ hoặc đã bị vô hiệu hóa.');
+          Q.UserCache.put(fresh);
           ctx = Q.Policy.build(fresh);
-          return def.fn(ctx, params, { requestId: String(requestId) });
+          Q.Repo.beginBatch();
+          try {
+            var res = def.fn(ctx, params, { requestId: String(requestId) });
+            Q.Repo.commitBatch();
+            return res;
+          } catch (err) {
+            Q.Repo.rollbackBatch();
+            if (who) Q.UserCache.clear(who);
+            throw err;
+          }
         });
         Env.flush();
       } else {
@@ -62,7 +73,17 @@
         data = def.fn(ctx, params, { requestId: requestId });
       }
       meta.serverTime = U.isoNow();
-      if (who) Env.log({ action: action, user: who, ok: true, ms: Env.now().getTime() - t0 });
+      meta.ms = Env.now().getTime() - t0;
+      if (Q.SheetDriver && Q.SheetDriver.stats) {
+        var st = Q.SheetDriver.stats();
+        meta.sheetCalls = st.calls;
+        meta.sheetCacheHits = st.cacheHits;
+      }
+      if (ctx && ctx.user) {
+        var cu = Q.UserCache.get(ctx.user.email);
+        meta.unread = (cu ? cu.unread_notifications : ctx.user.unread_notifications) || 0;
+      }
+      if (who) Env.log({ action: action, user: who, ok: true, ms: meta.ms, sheetCalls: meta.sheetCalls || 0 });
       return { ok: true, data: data, meta: meta };
     } catch (e) {
       meta.serverTime = U.isoNow();
