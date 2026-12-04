@@ -21,7 +21,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     RATE_LIMIT_PER_MIN: 240,
     TOKEN_CACHE_SEC: 300,
     USER_CACHE_SEC: 300,           // hồ sơ người dùng theo email; cập nhật qua API ghi xuyên ngay, sửa trực tiếp trên Sheets có hiệu lực sau tối đa chừng này giây
-    REF_CACHE_SEC: 3600,           // bảng tham chiếu (vai trò/quyền) ít đổi, có Policy.clearReference() khi nạp lại
+    REF_CACHE_SEC: 21600,          // bảng tham chiếu (vai trò/quyền) ít đổi (6 giờ), có Policy.clearReference() khi nạp lại
     TABLE_CACHE_SEC: 300,          // cache đọc-qua từng bảng theo khóa phiên bản ver:<bảng> trong CacheService
     IDEMP_CACHE_SEC: 21600,        // cache nhanh khóa chống ghi trùng (6 giờ)
     ARCHIVE_DAYS: 90,              // lưu trữ AuditLogs / Notifications đã đọc cũ hơn số ngày này

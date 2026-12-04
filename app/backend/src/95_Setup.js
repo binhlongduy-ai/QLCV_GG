@@ -142,7 +142,7 @@
   Setup.archiveOldLogs = function () {
     var ss = book(), days = (Q.Config && Q.Config.ARCHIVE_DAYS) || 90;
     var cutoff = new Date(Date.now() - days * 86400000).toISOString();
-    var moved = { AuditLogs: 0, Notifications: 0 };
+    var moved = { AuditLogs: 0, Notifications: 0, LoginLogs: 0 };
     ['AuditLogs', 'Notifications', 'LoginLogs'].forEach(function (t) {
       var sh = ss.getSheetByName(t);
       if (!sh || sh.getLastRow() < 2) return;
@@ -178,6 +178,8 @@ function installTriggers() { return QLCV.Setup.installTriggers(); }
 function showConfig() { return QLCV.Setup.showConfig(); }
 function dailyBackup() { QLCV.Env.flush(); return QLCV.Backup.run('daily'); }
 function archiveOldLogs() { return QLCV.Setup.archiveOldLogs(); }
+function flushPerfLogs() { return QLCV.Perf ? QLCV.Perf.flush() : { flushed: 0 }; }
+function perfReport() { var r = QLCV.Perf ? QLCV.Perf.report() : null; console.log(JSON.stringify(r, null, 2)); return r; }
 function keepWarm() { return QLCV.Config.VERSION; }
 function onEdit(e) {
   try {

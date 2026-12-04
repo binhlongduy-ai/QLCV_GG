@@ -76,25 +76,37 @@
       }
       meta.serverTime = U.isoNow();
       meta.ms = Env.now().getTime() - t0;
-      if (Q.SheetDriver && Q.SheetDriver.stats) {
-        var st = Q.SheetDriver.stats();
+      var st = (Q.SheetDriver && Q.SheetDriver.stats) ? Q.SheetDriver.stats() : null;
+      if (st) {
         meta.sheetCalls = st.calls;
         meta.sheetCacheHits = st.cacheHits;
+        if (st.retries429) meta.retries429 = st.retries429;
       }
       if (ctx && ctx.user) {
         var cu = Q.UserCache.get(ctx.user.email);
         meta.unread = (cu ? cu.unread_notifications : ctx.user.unread_notifications) || 0;
       }
       if (who) Env.log({ action: action, user: who, ok: true, ms: meta.ms, lockMs: meta.lockMs || 0, sheetCalls: meta.sheetCalls || 0 });
+      if (Q.Perf && Q.Perf.record && action !== 'system.health') {
+        Q.Perf.record({ ts: meta.serverTime, action: action, user: who || '', ok: true, code: 'OK', ms: meta.ms, lockMs: meta.lockMs || 0, sheetCalls: meta.sheetCalls || 0, retries429: (st && st.retries429) || 0 });
+      }
       return { ok: true, data: data, meta: meta };
     } catch (e) {
       meta.serverTime = U.isoNow();
+      var errMs = Env.now().getTime() - t0;
+      var errSt = (Q.SheetDriver && Q.SheetDriver.stats) ? Q.SheetDriver.stats() : null;
       if (e instanceof U.AppError) {
-        Env.log({ action: action, user: who, ok: false, code: e.code, ms: Env.now().getTime() - t0 });
+        Env.log({ action: action, user: who, ok: false, code: e.code, ms: errMs });
+        if (Q.Perf && Q.Perf.record) {
+          Q.Perf.record({ ts: meta.serverTime, action: action, user: who || '', ok: false, code: e.code, ms: errMs, lockMs: meta.lockMs || 0, sheetCalls: (errSt && errSt.calls) || 0, retries429: (errSt && errSt.retries429) || 0 });
+        }
         return { ok: false, error: { code: e.code, message: e.message, details: e.details }, meta: meta };
       }
       var errorId = Env.uuid().slice(0, 8);
       Env.logError({ errorId: errorId, action: action, user: who, message: String(e && e.message), stack: String(e && e.stack).slice(0, 800) });
+      if (Q.Perf && Q.Perf.record) {
+        Q.Perf.record({ ts: meta.serverTime, action: action, user: who || '', ok: false, code: 'INTERNAL', ms: errMs, lockMs: meta.lockMs || 0, sheetCalls: (errSt && errSt.calls) || 0, retries429: (errSt && errSt.retries429) || 0 });
+      }
       return { ok: false, error: { code: 'INTERNAL', message: 'Lỗi hệ thống. Mã tham chiếu: ' + errorId + '. Nếu lặp lại, hãy báo quản trị viên.', details: null }, meta: meta };
     }
   };

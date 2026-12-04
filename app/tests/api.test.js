@@ -398,3 +398,32 @@ test('CBTD chỉ nhìn thấy phần việc được giao (primary) và hợp c�
   ok(call(C1, 'task.get', { taskId: t4.taskId }));
   err(call(C1, 'task.get', { taskId: 'TSK-004' }), 'NOT_FOUND');
 });
+
+test('Perf: đệm mẫu đo KPI vào CacheService, tính p95/429/lock và xả theo lô', () => {
+  ok(call(C1, 'task.list'));
+  ok(call(KSV, 'dashboard.get'));
+  const rep = Q.Perf.report();
+  assert.ok(rep.total >= 2);
+  assert.equal(rep.rateLimit429Count, 0);
+  assert.equal(rep.busyCount, 0);
+
+  const sum = Q.Perf.summarize([
+    { ok: true, code: 'OK', ms: 100, sheetCalls: 2 },
+    { ok: true, code: 'OK', ms: 200, sheetCalls: 2 },
+    { ok: false, code: 'BUSY', ms: 3500, sheetCalls: 0 },
+    { ok: false, code: 'TOO_MANY_REQUESTS', ms: 400, sheetCalls: 1, retries429: 2 }
+  ]);
+  assert.equal(sum.p95Ms, 3500);
+  assert.equal(sum.busyCount, 1);
+  assert.equal(sum.busyRatePct, 25);
+  assert.equal(sum.rateLimit429Count, 1);
+  assert.equal(sum.retries429, 2);
+  assert.equal(sum.alerts.length, 3);
+
+  let flushedCols = null, flushedRows = null;
+  const res = Q.Perf.flush((cols, rows) => { flushedCols = cols; flushedRows = rows; });
+  assert.ok(res.flushed >= 2);
+  assert.equal(flushedCols[0], 'created_at');
+  assert.equal(flushedRows.length, res.flushed);
+  assert.equal(Q.Perf.report().total, 0);
+});

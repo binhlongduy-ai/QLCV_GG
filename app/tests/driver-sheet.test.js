@@ -85,3 +85,38 @@ test('nextId đọc số lớn nhất từ Sheets và tiếp tục sau dòng tr�
   Q.Store.reset();
   assert.equal(Q.Store.nextId('Customers'), 'CUS-003');
 });
+
+test('exponential backoff: thử lại khi Sheets báo lỗi 429/quota và báo TOO_MANY_REQUESTS khi quá ngưỡng', () => {
+  const { Q, sheets } = bootGas();
+  Q.Setup.ensureTabs();
+  Q.Store.reset();
+  Q.Store.insert('Customers', customer('CUS-001', 'Alpha'));
+
+  const sleeps = [];
+  Q.Env.sleep = (ms) => sleeps.push(ms);
+
+  // Mô phỏng lỗi 429 2 lần liên tiếp rồi thành công ở lần thứ 3
+  const origGetRange = sheets.Customers.getRange.bind(sheets.Customers);
+  let failCount = 2;
+  sheets.Customers.getRange = (...args) => {
+    if (failCount > 0) {
+      failCount--;
+      throw new Error('Service invoked too many times for one day (429)');
+    }
+    return origGetRange(...args);
+  };
+  Q.SheetDriver.reset();
+  Q.SheetDriver.invalidate('Customers');
+  const rows = Q.SheetDriver.read('Customers');
+  assert.equal(rows.length, 1);
+  assert.equal(sleeps.length, 2);
+  assert.ok(sleeps[1] > sleeps[0], 'thời gian chờ tăng dần theo backoff');
+  assert.equal(Q.SheetDriver.stats().retries429, 2);
+
+  // Mô phỏng lỗi 429 vượt quá số lần thử lại (4 lần liên tiếp) -> TOO_MANY_REQUESTS
+  sheets.Customers.getRange = () => { throw new Error('429 Rate Limit Exceeded'); };
+  Q.SheetDriver.reset();
+  Q.SheetDriver.invalidate('Customers');
+  assert.throws(() => Q.SheetDriver.read('Customers'), (e) => e && e.code === 'TOO_MANY_REQUESTS');
+  assert.equal(Q.SheetDriver.stats().err429, 1);
+});

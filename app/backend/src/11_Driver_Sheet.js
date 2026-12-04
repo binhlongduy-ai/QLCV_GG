@@ -13,14 +13,46 @@
   if (typeof SpreadsheetApp === 'undefined') return;
   var U = Q.Util;
 
-  var book = null, sheets = {}, rowNums = {}, stats = { calls: 0, cacheHits: 0 }, verSeq = 0;
+  var book = null, sheets = {}, rowNums = {}, stats = { calls: 0, cacheHits: 0, retries429: 0, err429: 0 }, verSeq = 0;
   var CHUNK_CHARS = 85000, MAX_CHUNKS = 8;
+  var BACKOFF_MS = [400, 1000, 2200];
+
+  function isQuotaError(err) {
+    var msg = String(err && (err.message || err) || '');
+    return /429|quota|too many times|rate limit|service invoked|timed out|exceeded|try again/i.test(msg);
+  }
+
+  function pauseMs(ms) {
+    if (Q.Env && typeof Q.Env.sleep === 'function') { Q.Env.sleep(ms); return; }
+    if (typeof Utilities !== 'undefined' && Utilities.sleep) Utilities.sleep(ms);
+  }
+
+  /** Thử lại với exponential backoff + jitter khi Google Sheets báo lỗi hạn mức/429. */
+  function withBackoff(fn) {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return fn();
+      } catch (err) {
+        if (!isQuotaError(err)) throw err;
+        if (attempt >= BACKOFF_MS.length) {
+          stats.err429++;
+          if (Q.Env && Q.Env.logError) Q.Env.logError({ type: 'SHEETS_429', attempts: attempt + 1, message: String(err && err.message || err) });
+          U.fail('TOO_MANY_REQUESTS', 'Google Sheets đang quá tải (429), vui lòng thử lại sau ít giây.');
+        }
+        stats.retries429++;
+        var jitter = Math.floor(Math.random() * 150);
+        pauseMs(BACKOFF_MS[attempt] + jitter);
+      }
+    }
+  }
 
   function openBook() {
     if (book) return book;
     var id = Q.Env.prop('SPREADSHEET_ID');
     stats.calls++;
-    book = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+    book = withBackoff(function () {
+      return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+    });
     if (!book) U.fail('INTERNAL', 'Chưa cấu hình SPREADSHEET_ID.');
     return book;
   }
@@ -29,14 +61,17 @@
     if (!sheets[t]) {
       stats.calls++;
       var ss = openBook();
-      var sh = ss.getSheetByName(t);
+      var sh = withBackoff(function () { return ss.getSheetByName(t); });
       if (!sh && t === 'LoginLogs') {
         // Tự tạo tab LoginLogs trên sổ dữ liệu cũ nếu chưa chạy lại bootstrapDatabase().
         var cols = Q.Schema.cols(t);
-        sh = ss.insertSheet(t);
-        sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold').setBackground('#e8f0ec');
-        sh.setFrozenRows(1);
-        sh.getRange(2, 1, Math.max(sh.getMaxRows() - 1, 1), cols.length).setNumberFormat('@');
+        sh = withBackoff(function () {
+          var created = ss.insertSheet(t);
+          created.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold').setBackground('#e8f0ec');
+          created.setFrozenRows(1);
+          created.getRange(2, 1, Math.max(created.getMaxRows() - 1, 1), cols.length).setNumberFormat('@');
+          return created;
+        });
       }
       if (!sh) U.fail('INTERNAL', 'Thiếu tab "' + t + '". Hãy chạy bootstrapDatabase().');
       sheets[t] = sh;
@@ -112,8 +147,8 @@
   }
 
   Q.SheetDriver = {
-    reset: function () { book = null; sheets = {}; rowNums = {}; stats = { calls: 0, cacheHits: 0 }; },
-    stats: function () { return { calls: stats.calls, cacheHits: stats.cacheHits }; },
+    reset: function () { book = null; sheets = {}; rowNums = {}; stats = { calls: 0, cacheHits: 0, retries429: 0, err429: 0 }; },
+    stats: function () { return { calls: stats.calls, cacheHits: stats.cacheHits, retries429: stats.retries429, err429: stats.err429 }; },
     invalidate: function (t) { if (t) bumpVer(t); },
     read: function (t) {
       var ver = getVer(t), hit = readCache(t, ver);
@@ -124,16 +159,16 @@
       }
       var sh = sheetOf(t), n = Q.Schema.cols(t).length;
       stats.calls++;
-      var last = sh.getLastRow();
+      var last = withBackoff(function () { return sh.getLastRow(); });
       rowNums[t] = [];
       if (last < 1) {
         stats.calls++;
-        verifyHeader(t, sh.getRange(1, 1, 1, n).getValues()[0]);
+        verifyHeader(t, withBackoff(function () { return sh.getRange(1, 1, 1, n).getValues()[0]; }));
         writeCache(t, ver, [], []);
         return [];
       }
       stats.calls++;
-      var all = sh.getRange(1, 1, last, n).getValues();
+      var all = withBackoff(function () { return sh.getRange(1, 1, last, n).getValues(); });
       verifyHeader(t, all[0]);
       var out = [];
       for (var i = 1; i < all.length; i++) {
@@ -156,13 +191,13 @@
       }
       var sh = sheetOf(t), n = Q.Schema.cols(t).length;
       stats.calls++;
-      var last = sh.getLastRow();
+      var last = withBackoff(function () { return sh.getLastRow(); });
       if (last < 2) return { items: [], total: 0 };
       var total = last - 1, n0 = Math.max(1, limit || 50);
       // Nếu toàn bộ bảng nằm gọn trong cửa sổ `limit` (ví dụ <= 2000 dòng), đọc & nạp vào CacheService luôn để các lần sau tốn 0 lời gọi Sheets.
       if (total <= n0) {
         stats.calls++;
-        var all = sh.getRange(1, 1, last, n).getValues();
+        var all = withBackoff(function () { return sh.getRange(1, 1, last, n).getValues(); });
         verifyHeader(t, all[0]);
         rowNums[t] = [];
         var rows = [];
@@ -177,7 +212,7 @@
       var count = Math.min(n0, total);
       var start = last - count + 1;
       stats.calls++;
-      var vals = sh.getRange(start, 1, count, n).getValues(), out = [];
+      var vals = withBackoff(function () { return sh.getRange(start, 1, count, n).getValues(); }), out = [];
       for (var i = vals.length - 1; i >= 0; i--) {
         if (!vals[i].every(function (v) { return v === '' || v === null; })) out.push(rowToObj(t, vals[i]));
       }
@@ -186,8 +221,8 @@
     append: function (t, obj) {
       var sh = sheetOf(t);
       stats.calls += 2;
-      sh.appendRow(Q.Schema.toArray(t, obj));
-      (rowNums[t] = rowNums[t] || []).push(sh.getLastRow());
+      withBackoff(function () { sh.appendRow(Q.Schema.toArray(t, obj)); });
+      (rowNums[t] = rowNums[t] || []).push(withBackoff(function () { return sh.getLastRow(); }));
       bumpVer(t);
     },
     /** Ghi nhiều dòng bằng MỘT lượt setValues (thay vì appendRow từng dòng). */
@@ -195,8 +230,9 @@
       if (!objs.length) return;
       var sh = sheetOf(t), n = Q.Schema.cols(t).length;
       stats.calls += 2;
-      var start = sh.getLastRow() + 1, arrs = objs.map(function (o) { return Q.Schema.toArray(t, o); });
-      sh.getRange(start, 1, arrs.length, n).setValues(arrs);
+      var start = withBackoff(function () { return sh.getLastRow(); }) + 1;
+      var arrs = objs.map(function (o) { return Q.Schema.toArray(t, o); });
+      withBackoff(function () { sh.getRange(start, 1, arrs.length, n).setValues(arrs); });
       rowNums[t] = rowNums[t] || [];
       for (var k = 0; k < arrs.length; k++) rowNums[t].push(start + k);
       bumpVer(t);
@@ -206,7 +242,7 @@
       if (!rn) U.fail('INTERNAL', 'Không xác định được dòng cần ghi trong ' + t + '.');
       var arr = Q.Schema.toArray(t, obj);
       stats.calls++;
-      sh.getRange(rn, 1, 1, arr.length).setValues([arr]);
+      withBackoff(function () { sh.getRange(rn, 1, 1, arr.length).setValues([arr]); });
       bumpVer(t);
     },
     book: openBook

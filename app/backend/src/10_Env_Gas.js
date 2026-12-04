@@ -33,6 +33,7 @@
       return { status: r.getResponseCode(), json: json };
     },
     uuid: function () { return Utilities.getUuid(); },
+    sleep: function (ms) { Utilities.sleep(ms); },
     log: function (o) { console.log(JSON.stringify(o)); },
     logError: function (o) { console.error(JSON.stringify(o)); },
     flush: function () { SpreadsheetApp.flush(); }
