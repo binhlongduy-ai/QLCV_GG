@@ -96,10 +96,12 @@
     if (!p.primaryUserId) U.invalid('primaryUserId', 'Cần chọn cán bộ phụ trách chính.');
     D.Task.assertCbtdCreatesForSelf(P.isScoped(ctx), p.primaryUserId, ctx.user.user_id);
     var primary = Q.Assignments.assigneeOrFail(p.primaryUserId, 'primaryUserId');
+    P.assertUserInUnitScope(ctx, primary, 'primaryUserId');
     var collab = null;
     if (p.collaboratorUserId) {
       if (p.collaboratorUserId === p.primaryUserId) U.invalid('collaboratorUserId', 'Người phối hợp phải khác người phụ trách chính.');
       collab = Q.Assignments.assigneeOrFail(p.collaboratorUserId, 'collaboratorUserId');
+      P.assertUserInUnitScope(ctx, collab, 'collaboratorUserId');
     }
 
     var id = Q.Repo.tasks.nextId(), now = U.isoNow();
@@ -158,6 +160,7 @@
     var task = P.taskOrFail(ctx, p.taskId);
     D.Task.assertEditable(task);
     var next = Q.Assignments.assigneeOrFail(p.newPrimaryUserId, 'newPrimaryUserId');
+    P.assertUserInUnitScope(ctx, next, 'newPrimaryUserId');
     var active = Q.Assignments.activeOf(task.task_id);
     var cur = D.Assignment.primaryOf(active);
     if (cur && cur.user_id === next.user_id) U.invalid('newPrimaryUserId', 'Người này đang là người phụ trách chính.');
@@ -185,6 +188,7 @@
     var next = null;
     if (p.userId) {
       next = Q.Assignments.assigneeOrFail(p.userId, 'userId');
+      P.assertUserInUnitScope(ctx, next, 'userId');
       D.Assignment.assertCollaboratorDiffers(primary, next.user_id);
       if (oldC && oldC.user_id === next.user_id) return { task: dtoOf(ctx, task.task_id) };
     }

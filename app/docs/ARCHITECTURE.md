@@ -12,7 +12,7 @@ Trình duyệt (SPA, ES modules)
 Apps Script Web App  (doPost)             ← 1 endpoint duy nhất
    Pipeline → Router (bảng ACTIONS) → Use case → Policy (RBAC + phạm vi dòng) / Repository → Store → Driver
                                                                  │
-                                                       Google Sheets (10 tab)
+                                                       Google Sheets (11 tab)
 ```
 
 - **Xác thực**: web app chạy "execute as me, access anyone"; danh tính chỉ lấy từ ID token Google, được máy chủ kiểm tra (aud = GOOGLE_CLIENT_ID, iss, email_verified, exp, tùy chọn hd = ALLOWED_DOMAIN). Email phải khớp một người dùng `active` trong tab Users. Token được cache ≤300 giây.
@@ -38,13 +38,13 @@ Giao tiếp (80, 90)  ──►  Ứng dụng / use case (40–48)  ──►  M
 
 | Lớp | Tệp | Trách nhiệm | Được phụ thuộc vào |
 |---|---|---|---|
-| Dùng chung | `00_Namespace`, `01_Util` | Config, enum, lược đồ 10 bảng; lỗi nghiệp vụ, kiểm tra đầu vào, ngày giờ | — |
+| Dùng chung | `00_Namespace`, `01_Util` | Config, enum, lược đồ 11 bảng; lỗi nghiệp vụ, kiểm tra đầu vào, ngày giờ | — |
 | Miền | `20_Domain` | Quy tắc thuần: trễ hạn, khóa sửa công việc, R6/R8/R10, chống tự khóa Admin, mã hiển thị | Dùng chung |
 | Adapter dữ liệu | `22_Repositories` | Điểm DUY NHẤT chạm `Q.Store`; truy vấn theo nghiệp vụ (`Repo.assignments.activeForTask`…) | Store |
 | Quyền | `21_Access` | Xác thực người dùng (`Q.Auth`), cache hồ sơ người dùng ghi xuyên (`Q.UserCache`), RBAC và phạm vi bản ghi (`Q.Policy`) | Repo, Google token |
 | Adapter ra ngoài | `23_Presenters` | Bản ghi → DTO camelCase (hợp đồng API giữ nguyên) | Repo, Domain |
 | Ứng dụng | `24_Activity`, `25_Assignments`, `26_Derived` | Nhật ký kiểm toán, thông báo (khử trùng lặp), phân công; duy trì số liệu dẫn xuất (`Tasks.approved_progress/pending_updates`, `Users.unread_notifications`) | Repo, Domain |
-| Use case | `40–48_Svc_*` | Công việc, tiến độ, khách hàng, người dùng, dashboard, thông báo, nhật ký, toàn vẹn, bảo trì | Tất cả lớp trên |
+| Use case | `40–49_Svc_*` | Công việc, tiến độ, khách hàng, người dùng, dashboard, thông báo, nhật ký kiểm toán, toàn vẹn, bảo trì, nhật ký đăng nhập | Tất cả lớp trên |
 | Giao tiếp | `80_Pipeline` | Kiểm tra request, xác thực, giới hạn tần suất, khóa khi ghi, envelope `{ok, data|error, meta}` | Use case qua bảng action |
 | Composition root | `90_Router` | Bảng ACTIONS (nối tên action với use case), `doPost`/`doGet` | Mọi lớp |
 | Hạ tầng | `02_Store`, `10_Env_Gas`, `11_Driver_Sheet`, `12_Google_Auth`, `95_Setup`, `98_Backup` | Lưu trữ, khóa/bộ nhớ đệm/Properties, Sheets, xác minh Google, khởi tạo, sao lưu | Dùng chung |
@@ -57,11 +57,11 @@ Các tệp được nạp theo thứ tự tên trong cả Apps Script và kiểm
 app/
 ├─ backend/
 │  ├─ src/            Mã đẩy lên Apps Script (nạp theo thứ tự tên; xem bảng lớp ở mục 2)
-│  │  ├─ 00_Namespace.js     Config, Enums, Schema (10 bảng)
+│  │  ├─ 00_Namespace.js     Config, Enums, Schema (11 bảng)
 │  │  ├─ 01_Util.js          AppError, kiểm tra dữ liệu, ngày giờ, phân trang
-│  │  ├─ 02_Store.js         Lớp lưu trữ chung: chỉ mục, bất biến, append-only, sinh mã
+│  │  ├─ 02_Store.js         Lớp lưu trữ chung: chỉ mục, bất biến, append-only, batch write, sinh mã
 │  │  ├─ 10_Env_Gas.js       Hạ tầng GAS: Lock, Cache, Properties, UrlFetch
-│  │  ├─ 11_Driver_Sheet.js  Driver Google Sheets
+│  │  ├─ 11_Driver_Sheet.js  Driver Google Sheets (đọc 2 lượt, cache đọc-qua theo bảng, readTail)
 │  │  ├─ 12_Google_Auth.js   Xác minh Google ID token
 │  │  ├─ 20_Domain.js        Quy tắc nghiệp vụ thuần
 │  │  ├─ 21_Access.js        Xác thực người dùng, RBAC, phạm vi bản ghi
@@ -79,6 +79,7 @@ app/
 │  │  ├─ 46_Svc_Audit.js     Use case: tra cứu nhật ký kiểm toán
 │  │  ├─ 47_Svc_Integrity.js Use case: kiểm tra toàn vẹn, vá hệ quả duyệt
 │  │  ├─ 48_Svc_Maintenance.js Use case: sao lưu, khôi phục
+│  │  ├─ 49_Svc_LoginLogs.js Use case: nhật ký đăng nhập (độc lập AuditLogs)
 │  │  ├─ 80_Pipeline.js      Đường xử lý request chung
 │  │  ├─ 90_Router.js        Bảng ACTIONS, doPost/doGet
 │  │  ├─ 95_Setup.js         Khởi tạo DB, trigger, menu QLCV
@@ -94,7 +95,7 @@ app/
 └─ render.yaml, package.json, .env.example
 ```
 
-## 3. Sơ đồ cơ sở dữ liệu (Google Sheets, 10 tab)
+## 3. Sơ đồ cơ sở dữ liệu (Google Sheets, 11 tab)
 
 ```mermaid
 erDiagram
@@ -107,6 +108,7 @@ erDiagram
   Tasks ||--o{ TaskUpdates : reported
   Users ||--o{ Notifications : receives
   Users ||--o{ AuditLogs : acts
+  Users ||--o{ LoginLogs : logs
   Roles { string role_id PK
           string code
           string name

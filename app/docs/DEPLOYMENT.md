@@ -20,7 +20,7 @@ npm run serve            # demo tại http://localhost:8080 (hoặc ?demo=1 trê
    | `BACKUP_FOLDER_ID` | thư mục Drive chứa bản sao lưu |
    | `ALLOW_SEED` | `true` chỉ khi nạp dữ liệu mẫu, xong đổi lại `false` |
 4. Chạy trong trình soạn thảo. **Chọn đúng một nhánh, không chạy cả hai:**
-   - Sheet **thật**: `bootstrapDatabase` (tạo tab, nạp vai trò/quyền, tạo Admin đầu tiên từ `ADMIN_EMAIL`).
+   - Sheet **thật**: `bootstrapDatabase` (tạo 10 tab gốc, nạp vai trò/quyền, tạo Admin đầu tiên từ `ADMIN_EMAIL`; tab thứ 11 `LoginLogs` được tự động tạo khi có bản ghi đăng nhập đầu tiên).
    - Sheet **thử nghiệm**: `seedDemoData` trên sheet trống (tự tạo tab, vai trò/quyền và dữ liệu tổng hợp, kể cả Admin). **Không** chạy `bootstrapDatabase` trước: bootstrap đã tạo Admin ở tab Users nên `seedDemoData` sẽ từ chối (đã tái hiện bằng môi trường giả lập).
    - Sau đó: `checkIntegrity` → `installTriggers` → `showConfig`. `protectSheets` chạy sau cùng. Hoặc dùng menu **QLCV** trong Sheet.
    - Quy trình kiểm chứng đầy đủ: xem [VERIFY_GAS.md](VERIFY_GAS.md).

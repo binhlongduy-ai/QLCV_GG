@@ -90,6 +90,40 @@
   };
   /** Phạm vi bị giới hạn: CBTD chỉ thấy công việc/khách hàng liên quan đến phân công của mình. */
   Policy.isScoped = function (ctx) { return ctx.role === 'CBTD'; };
+  /** Phạm vi giới hạn theo phòng/đơn vị: KSV chỉ quản lý/theo dõi/duyệt công việc của CBTD cùng org_unit. */
+  Policy.isUnitScoped = function (ctx) { return ctx.role === 'KSV'; };
+
+  Policy.sameUnit = function (u1, u2) {
+    var a = String(u1 || '').trim().toLowerCase();
+    var b = String(u2 || '').trim().toLowerCase();
+    return !!a && a === b;
+  };
+
+  /** Tập user_id thuộc cùng đơn vị (org_unit) với người gọi. */
+  Policy.unitUserIds = function (ctx) {
+    var ids = {};
+    Q.Repo.users.all().forEach(function (u) {
+      if (Policy.sameUnit(u.org_unit, ctx.user.org_unit)) ids[u.user_id] = true;
+    });
+    return ids;
+  };
+
+  /** Công việc thuộc phạm vi đơn vị: có ít nhất 1 phân công hiệu lực (primary/collaborator) thuộc cùng org_unit. */
+  Policy.unitTaskIds = function (ctx) {
+    var users = Policy.unitUserIds(ctx), ids = {};
+    Q.Repo.assignments.all().forEach(function (a) {
+      if (a.active && users[a.user_id]) ids[a.task_id] = true;
+    });
+    return ids;
+  };
+
+  /** Chặn KSV giao việc / chuyển giao / gắn phối hợp cho CBTD khác đơn vị. */
+  Policy.assertUserInUnitScope = function (ctx, targetUser, field) {
+    if (!Policy.isUnitScoped(ctx)) return;
+    if (!targetUser || !Policy.sameUnit(ctx.user.org_unit, targetUser.org_unit)) {
+      U.invalid(field, 'KSV chỉ được giao việc cho cán bộ tín dụng cùng phòng/đơn vị.');
+    }
+  };
 
   /** Công việc mà người dùng đang được phân công (primary/collaborator còn hiệu lực). */
   Policy.assignedTaskIds = function (userId) {
@@ -101,15 +135,23 @@
 
   Policy.visibleTasks = function (ctx) {
     var tasks = Q.Repo.tasks.all();
-    if (!Policy.isScoped(ctx)) return tasks;
-    var mine = Policy.assignedTaskIds(ctx.user.user_id);
-    return tasks.filter(function (t) { return mine[t.task_id]; });
+    if (Policy.isScoped(ctx)) {
+      var mine = Policy.assignedTaskIds(ctx.user.user_id);
+      return tasks.filter(function (t) { return mine[t.task_id]; });
+    }
+    if (Policy.isUnitScoped(ctx)) {
+      var unit = Policy.unitTaskIds(ctx);
+      return tasks.filter(function (t) { return unit[t.task_id]; });
+    }
+    return tasks;
   };
 
   /** Trả về công việc nếu nằm trong phạm vi; ngoài phạm vi trả NOT_FOUND để không lộ sự tồn tại. */
   Policy.taskOrFail = function (ctx, taskId) {
     var t = Q.Repo.tasks.find(taskId);
-    if (!t || (Policy.isScoped(ctx) && !Policy.isAssignee(ctx, taskId))) U.fail('NOT_FOUND', 'Không tìm thấy công việc.');
+    if (!t) U.fail('NOT_FOUND', 'Không tìm thấy công việc.');
+    if (Policy.isScoped(ctx) && !Policy.isAssignee(ctx, taskId)) U.fail('NOT_FOUND', 'Không tìm thấy công việc.');
+    if (Policy.isUnitScoped(ctx) && !Policy.unitTaskIds(ctx)[taskId]) U.fail('NOT_FOUND', 'Không tìm thấy công việc.');
     return t;
   };
 

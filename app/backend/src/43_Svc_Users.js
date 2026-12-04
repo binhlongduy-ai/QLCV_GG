@@ -40,15 +40,17 @@
     return page;
   };
 
-  /** Danh sách chọn người thực hiện: người có quyền giao việc thấy mọi CBTD; CBTD chỉ thấy chính mình (R6). */
+  /** Danh sách chọn người thực hiện: KSV thấy CBTD cùng phòng; Admin/BGD thấy mọi CBTD; CBTD chỉ thấy chính mình (R6). */
   Users.options = function (ctx) {
     var cbtdId = Q.Repo.roles.idByCode('CBTD');
-    var list = P.isScoped(ctx)
-      ? [ctx.user]
-      : Q.Repo.users.byRole(cbtdId).filter(function (u) { return u.status === 'active'; });
     if (!P.isScoped(ctx) && !(P.has(ctx, 'task.create') || P.has(ctx, 'task.transfer') || P.has(ctx, 'task.update'))) {
       U.fail('FORBIDDEN', 'Bạn không có quyền thực hiện thao tác này.');
     }
+    var list = P.isScoped(ctx)
+      ? [ctx.user]
+      : Q.Repo.users.byRole(cbtdId).filter(function (u) {
+          return u.status === 'active' && (!P.isUnitScoped(ctx) || P.sameUnit(u.org_unit, ctx.user.org_unit));
+        });
     return { items: list.map(function (u) { return { userId: u.user_id, fullName: u.full_name, orgUnit: u.org_unit, employeeCode: u.employee_code }; }) };
   };
 

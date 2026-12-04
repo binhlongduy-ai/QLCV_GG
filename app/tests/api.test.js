@@ -340,3 +340,61 @@ test('Lược đồ khớp dữ liệu mẫu (CSV ↔ Q.Schema) và seed không 
   }
   assert.equal(JSON.stringify(D).match(/loan|NhomNo|dư nợ/i), null);
 });
+
+test('KSV chỉ giao việc, theo dõi, kiểm soát và duyệt CBTD cùng phòng (org_unit)', () => {
+  const ksv2 = ok(call(ADMIN, 'user.create', {
+    email: 'ksv.khac@example.com', employeeCode: 'KSV-KHAC', fullName: 'KSV Phòng khác', orgUnit: 'PHONG-KHAC', roleId: 'ROL-KSV'
+  })).user;
+  const cbtdKhac = ok(call(ADMIN, 'user.create', {
+    email: 'cbtd.khac@example.com', employeeCode: 'CBTD-KHAC', fullName: 'CBTD Phòng khác', orgUnit: 'PHONG-KHAC', roleId: 'ROL-CBTD'
+  })).user;
+  const KSV2 = ksv2.email, CBTD_KHAC = cbtdKhac.email;
+
+  // Admin tạo việc cho CBTD phòng khác và CBTD đó gửi tiến độ
+  const otherTask = ok(call(ADMIN, 'task.create', {
+    customerId: 'CUS-001', title: 'Việc phòng khác', dueAt: dueIn(3), primaryUserId: cbtdKhac.userId
+  })).task;
+  const otherUpd = ok(call(CBTD_KHAC, 'progress.submit', {
+    taskId: otherTask.taskId, progressPct: 50, narrative: 'Báo cáo phòng khác'
+  })).update;
+
+  // KSV phòng DV-THU-NGHIEM không thấy CBTD/việc/tiến độ của PHONG-KHAC và bị chặn giao/chuyển giao/hợp công cho CBTD phòng khác
+  assert.equal(ok(call(KSV, 'user.options')).items.some((u) => u.userId === cbtdKhac.userId), false);
+  err(call(KSV, 'task.create', { customerId: 'CUS-001', title: 'Giao chéo phòng', dueAt: dueIn(2), primaryUserId: cbtdKhac.userId }), 'VALIDATION');
+  err(call(KSV, 'task.create', { customerId: 'CUS-001', title: 'Hợp công chéo phòng', dueAt: dueIn(2), primaryUserId: 'USR-004', collaboratorUserId: cbtdKhac.userId }), 'VALIDATION');
+  err(call(KSV, 'task.transfer', { taskId: 'TSK-001', newPrimaryUserId: cbtdKhac.userId }), 'VALIDATION');
+  err(call(KSV, 'task.setCollaborator', { taskId: 'TSK-001', userId: cbtdKhac.userId }), 'VALIDATION');
+
+  assert.equal(ok(call(KSV, 'task.list')).items.some((t) => t.taskId === otherTask.taskId), false);
+  err(call(KSV, 'task.get', { taskId: otherTask.taskId }), 'NOT_FOUND');
+  err(call(KSV, 'task.update', { taskId: otherTask.taskId, title: 'Sửa trái phòng' }), 'NOT_FOUND');
+  assert.equal(ok(call(KSV, 'progress.pending')).items.some((u) => u.updateId === otherUpd.updateId), false);
+  err(call(KSV, 'progress.review', { updateId: otherUpd.updateId, decision: 'approve' }), 'NOT_FOUND');
+  const dash1 = ok(call(KSV, 'dashboard.get'));
+  assert.equal(dash1.kpis.total, 4);
+  assert.equal(dash1.kpis.pendingReviews, 1);
+
+  // KSV của PHONG-KHAC thấy đúng CBTD/việc/tiến độ phòng mình, duyệt được và không thấy phòng DV-THU-NGHIEM
+  assert.deepEqual(ok(call(KSV2, 'user.options')).items.map((u) => u.userId), [cbtdKhac.userId]);
+  assert.deepEqual(ok(call(KSV2, 'task.list')).items.map((t) => t.taskId), [otherTask.taskId]);
+  assert.deepEqual(ok(call(KSV2, 'progress.pending')).items.map((u) => u.updateId), [otherUpd.updateId]);
+  const dash2 = ok(call(KSV2, 'dashboard.get'));
+  assert.equal(dash2.kpis.total, 1);
+  assert.equal(dash2.kpis.pendingReviews, 1);
+  ok(call(KSV2, 'progress.review', { updateId: otherUpd.updateId, decision: 'approve' }));
+  err(call(KSV2, 'task.get', { taskId: 'TSK-001' }), 'NOT_FOUND');
+});
+
+test('CBTD chỉ nhìn thấy phần việc được giao (primary) và hợp công (collaborator)', () => {
+  // TSK-001: USR-004 (C1) là primary, USR-005 là collaborator; TSK-002: USR-004 (C1) là primary; TSK-004: USR-006 là primary
+  const t4 = ok(call(KSV, 'task.create', {
+    customerId: 'CUS-002', title: 'Việc hợp công cho C1', dueAt: dueIn(4), primaryUserId: 'USR-005', collaboratorUserId: 'USR-004'
+  })).task;
+  const visible = ok(call(C1, 'task.list')).items.map((t) => t.taskId);
+  assert.ok(visible.includes('TSK-001'));
+  assert.ok(visible.includes('TSK-002'));
+  assert.ok(visible.includes(t4.taskId));      // hợp công (collaborator)
+  assert.equal(visible.includes('TSK-004'), false);
+  ok(call(C1, 'task.get', { taskId: t4.taskId }));
+  err(call(C1, 'task.get', { taskId: 'TSK-004' }), 'NOT_FOUND');
+});

@@ -70,6 +70,7 @@
     var comment = U.str(p.comment, { field: 'comment', label: 'Lý do', max: L.comment, required: decision === 'reject', min: decision === 'reject' ? 3 : 0 });
     var upd = Q.Repo.updates.find(p.updateId);
     if (!upd) U.fail('NOT_FOUND', 'Không tìm thấy báo cáo tiến độ.');
+    P.taskOrFail(ctx, upd.task_id);
     D.Progress.assertNotSelfReview(upd, ctx.user.user_id);
     var want = D.Progress.statusOf(decision);
 
@@ -93,6 +94,10 @@
   G.pending = function (ctx, p) {
     P.require(ctx, 'progress.review');
     var list = Q.Repo.updates.pending();
+    if (P.isUnitScoped(ctx)) {
+      var unitTasks = P.unitTaskIds(ctx);
+      list = list.filter(function (u) { return !!unitTasks[u.task_id]; });
+    }
     var tasks = {};
     Q.Repo.tasks.all().forEach(function (t) { tasks[t.task_id] = t; });
     var items = Q.Presenters.updates(U.sortBy(list, function (u) { return u.submitted_at + u.update_id; }, 'asc')).map(function (d) {

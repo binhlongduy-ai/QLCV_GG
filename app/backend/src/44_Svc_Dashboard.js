@@ -49,8 +49,8 @@
     var visible = {};
     tasks.forEach(function (t) { visible[t.task_id] = true; });
     if (P.has(ctx, 'progress.review')) {
-      // Số chờ duyệt đếm trên toàn bộ báo cáo đang chờ (giữ nguyên hành vi trước khi tái cấu trúc).
-      kpis.pendingReviews = Q.Repo.tasks.all().reduce(function (s, t) { return s + (t.pending_updates || 0); }, 0);
+      var reviewTasks = P.isUnitScoped(ctx) ? tasks : Q.Repo.tasks.all();
+      kpis.pendingReviews = reviewTasks.reduce(function (s, t) { return s + (t.pending_updates || 0); }, 0);
     }
     if (!P.isScoped(ctx)) {
       var rows = {};

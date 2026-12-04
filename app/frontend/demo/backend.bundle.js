@@ -1055,6 +1055,40 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   };
   /** Phạm vi bị giới hạn: CBTD chỉ thấy công việc/khách hàng liên quan đến phân công của mình. */
   Policy.isScoped = function (ctx) { return ctx.role === 'CBTD'; };
+  /** Phạm vi giới hạn theo phòng/đơn vị: KSV chỉ quản lý/theo dõi/duyệt công việc của CBTD cùng org_unit. */
+  Policy.isUnitScoped = function (ctx) { return ctx.role === 'KSV'; };
+
+  Policy.sameUnit = function (u1, u2) {
+    var a = String(u1 || '').trim().toLowerCase();
+    var b = String(u2 || '').trim().toLowerCase();
+    return !!a && a === b;
+  };
+
+  /** Tập user_id thuộc cùng đơn vị (org_unit) với người gọi. */
+  Policy.unitUserIds = function (ctx) {
+    var ids = {};
+    Q.Repo.users.all().forEach(function (u) {
+      if (Policy.sameUnit(u.org_unit, ctx.user.org_unit)) ids[u.user_id] = true;
+    });
+    return ids;
+  };
+
+  /** Công việc thuộc phạm vi đơn vị: có ít nhất 1 phân công hiệu lực (primary/collaborator) thuộc cùng org_unit. */
+  Policy.unitTaskIds = function (ctx) {
+    var users = Policy.unitUserIds(ctx), ids = {};
+    Q.Repo.assignments.all().forEach(function (a) {
+      if (a.active && users[a.user_id]) ids[a.task_id] = true;
+    });
+    return ids;
+  };
+
+  /** Chặn KSV giao việc / chuyển giao / gắn phối hợp cho CBTD khác đơn vị. */
+  Policy.assertUserInUnitScope = function (ctx, targetUser, field) {
+    if (!Policy.isUnitScoped(ctx)) return;
+    if (!targetUser || !Policy.sameUnit(ctx.user.org_unit, targetUser.org_unit)) {
+      U.invalid(field, 'KSV chỉ được giao việc cho cán bộ tín dụng cùng phòng/đơn vị.');
+    }
+  };
 
   /** Công việc mà người dùng đang được phân công (primary/collaborator còn hiệu lực). */
   Policy.assignedTaskIds = function (userId) {
@@ -1066,15 +1100,23 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
   Policy.visibleTasks = function (ctx) {
     var tasks = Q.Repo.tasks.all();
-    if (!Policy.isScoped(ctx)) return tasks;
-    var mine = Policy.assignedTaskIds(ctx.user.user_id);
-    return tasks.filter(function (t) { return mine[t.task_id]; });
+    if (Policy.isScoped(ctx)) {
+      var mine = Policy.assignedTaskIds(ctx.user.user_id);
+      return tasks.filter(function (t) { return mine[t.task_id]; });
+    }
+    if (Policy.isUnitScoped(ctx)) {
+      var unit = Policy.unitTaskIds(ctx);
+      return tasks.filter(function (t) { return unit[t.task_id]; });
+    }
+    return tasks;
   };
 
   /** Trả về công việc nếu nằm trong phạm vi; ngoài phạm vi trả NOT_FOUND để không lộ sự tồn tại. */
   Policy.taskOrFail = function (ctx, taskId) {
     var t = Q.Repo.tasks.find(taskId);
-    if (!t || (Policy.isScoped(ctx) && !Policy.isAssignee(ctx, taskId))) U.fail('NOT_FOUND', 'Không tìm thấy công việc.');
+    if (!t) U.fail('NOT_FOUND', 'Không tìm thấy công việc.');
+    if (Policy.isScoped(ctx) && !Policy.isAssignee(ctx, taskId)) U.fail('NOT_FOUND', 'Không tìm thấy công việc.');
+    if (Policy.isUnitScoped(ctx) && !Policy.unitTaskIds(ctx)[taskId]) U.fail('NOT_FOUND', 'Không tìm thấy công việc.');
     return t;
   };
 
@@ -1573,10 +1615,12 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     if (!p.primaryUserId) U.invalid('primaryUserId', 'Cần chọn cán bộ phụ trách chính.');
     D.Task.assertCbtdCreatesForSelf(P.isScoped(ctx), p.primaryUserId, ctx.user.user_id);
     var primary = Q.Assignments.assigneeOrFail(p.primaryUserId, 'primaryUserId');
+    P.assertUserInUnitScope(ctx, primary, 'primaryUserId');
     var collab = null;
     if (p.collaboratorUserId) {
       if (p.collaboratorUserId === p.primaryUserId) U.invalid('collaboratorUserId', 'Người phối hợp phải khác người phụ trách chính.');
       collab = Q.Assignments.assigneeOrFail(p.collaboratorUserId, 'collaboratorUserId');
+      P.assertUserInUnitScope(ctx, collab, 'collaboratorUserId');
     }
 
     var id = Q.Repo.tasks.nextId(), now = U.isoNow();
@@ -1635,6 +1679,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var task = P.taskOrFail(ctx, p.taskId);
     D.Task.assertEditable(task);
     var next = Q.Assignments.assigneeOrFail(p.newPrimaryUserId, 'newPrimaryUserId');
+    P.assertUserInUnitScope(ctx, next, 'newPrimaryUserId');
     var active = Q.Assignments.activeOf(task.task_id);
     var cur = D.Assignment.primaryOf(active);
     if (cur && cur.user_id === next.user_id) U.invalid('newPrimaryUserId', 'Người này đang là người phụ trách chính.');
@@ -1662,6 +1707,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var next = null;
     if (p.userId) {
       next = Q.Assignments.assigneeOrFail(p.userId, 'userId');
+      P.assertUserInUnitScope(ctx, next, 'userId');
       D.Assignment.assertCollaboratorDiffers(primary, next.user_id);
       if (oldC && oldC.user_id === next.user_id) return { task: dtoOf(ctx, task.task_id) };
     }
@@ -1757,6 +1803,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var comment = U.str(p.comment, { field: 'comment', label: 'Lý do', max: L.comment, required: decision === 'reject', min: decision === 'reject' ? 3 : 0 });
     var upd = Q.Repo.updates.find(p.updateId);
     if (!upd) U.fail('NOT_FOUND', 'Không tìm thấy báo cáo tiến độ.');
+    P.taskOrFail(ctx, upd.task_id);
     D.Progress.assertNotSelfReview(upd, ctx.user.user_id);
     var want = D.Progress.statusOf(decision);
 
@@ -1780,6 +1827,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   G.pending = function (ctx, p) {
     P.require(ctx, 'progress.review');
     var list = Q.Repo.updates.pending();
+    if (P.isUnitScoped(ctx)) {
+      var unitTasks = P.unitTaskIds(ctx);
+      list = list.filter(function (u) { return !!unitTasks[u.task_id]; });
+    }
     var tasks = {};
     Q.Repo.tasks.all().forEach(function (t) { tasks[t.task_id] = t; });
     var items = Q.Presenters.updates(U.sortBy(list, function (u) { return u.submitted_at + u.update_id; }, 'asc')).map(function (d) {
@@ -1942,15 +1993,17 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     return page;
   };
 
-  /** Danh sách chọn người thực hiện: người có quyền giao việc thấy mọi CBTD; CBTD chỉ thấy chính mình (R6). */
+  /** Danh sách chọn người thực hiện: KSV thấy CBTD cùng phòng; Admin/BGD thấy mọi CBTD; CBTD chỉ thấy chính mình (R6). */
   Users.options = function (ctx) {
     var cbtdId = Q.Repo.roles.idByCode('CBTD');
-    var list = P.isScoped(ctx)
-      ? [ctx.user]
-      : Q.Repo.users.byRole(cbtdId).filter(function (u) { return u.status === 'active'; });
     if (!P.isScoped(ctx) && !(P.has(ctx, 'task.create') || P.has(ctx, 'task.transfer') || P.has(ctx, 'task.update'))) {
       U.fail('FORBIDDEN', 'Bạn không có quyền thực hiện thao tác này.');
     }
+    var list = P.isScoped(ctx)
+      ? [ctx.user]
+      : Q.Repo.users.byRole(cbtdId).filter(function (u) {
+          return u.status === 'active' && (!P.isUnitScoped(ctx) || P.sameUnit(u.org_unit, ctx.user.org_unit));
+        });
     return { items: list.map(function (u) { return { userId: u.user_id, fullName: u.full_name, orgUnit: u.org_unit, employeeCode: u.employee_code }; }) };
   };
 
@@ -2056,8 +2109,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var visible = {};
     tasks.forEach(function (t) { visible[t.task_id] = true; });
     if (P.has(ctx, 'progress.review')) {
-      // Số chờ duyệt đếm trên toàn bộ báo cáo đang chờ (giữ nguyên hành vi trước khi tái cấu trúc).
-      kpis.pendingReviews = Q.Repo.tasks.all().reduce(function (s, t) { return s + (t.pending_updates || 0); }, 0);
+      var reviewTasks = P.isUnitScoped(ctx) ? tasks : Q.Repo.tasks.all();
+      kpis.pendingReviews = reviewTasks.reduce(function (s, t) { return s + (t.pending_updates || 0); }, 0);
     }
     if (!P.isScoped(ctx)) {
       var rows = {};
