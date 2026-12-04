@@ -36,4 +36,37 @@
     });
     return page;
   };
+
+  /** Xóa toàn bộ nhật ký kiểm toán sau khi đã xuất file, và ghi dòng đầu tiên lưu vết thông tin file đã xuất. */
+  Audit.clear = function (ctx, p, meta) {
+    P.require(ctx, 'user.manage');
+    var key = 'evt-audit.clear-' + meta.requestId;
+    var dup = Q.Audit.find(key);
+    if (dup) {
+      return {
+        cleared: true,
+        replayed: true,
+        firstRecord: {
+          auditId: dup.audit_id, actorEmail: dup.actor_email_snapshot,
+          action: dup.action, entityType: dup.entity_type, entityId: dup.entity_id, createdAt: dup.created_at
+        }
+      };
+    }
+    var fileName = U.str(p && p.fileName, { field: 'fileName', label: 'Tên file đã xuất', required: true, max: 200 });
+    var filePath = U.str(p && p.filePath, { field: 'filePath', label: 'Đường dẫn / nơi lưu', max: 300 }) || 'Thư mục Tải xuống (Downloads)';
+    var savedAt = U.str(p && p.savedAt, { field: 'savedAt', label: 'Ngày giờ lưu file', required: true, max: 60 });
+    var exportedCount = Math.max(0, parseInt(p && p.exportedCount, 10) || 0);
+
+    Q.Repo.audit.clearAll();
+    var info = fileName + ' | ' + filePath + ' | ' + savedAt + ' (' + exportedCount + ' dòng)';
+    var rec = Q.Audit.log(ctx, 'audit.clear', 'AuditExportFile', info, key);
+    return {
+      cleared: true,
+      replayed: false,
+      firstRecord: {
+        auditId: rec.audit_id, actorEmail: rec.actor_email_snapshot,
+        action: rec.action, entityType: rec.entity_type, entityId: rec.entity_id, createdAt: rec.created_at
+      }
+    };
+  };
 })(QLCV);

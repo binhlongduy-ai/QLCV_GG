@@ -298,3 +298,50 @@ export function exportMultiXlsx(filenameBase, sheets) {
   const bytes = buildXlsxBytes(sheets);
   downloadBlob(`${filenameBase}_${stamp()}.xlsx`, new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
 }
+
+function fmtLocalNow() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())} ${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`;
+}
+
+/** Xuất file bắt buộc (ưu tiên hộp thoại chọn thư mục lưu nếu trình duyệt hỗ trợ); trả về thông tin file đã lưu. */
+export async function saveExportFile({ filenameBase, format = 'xlsx', sheetName, headers, rows }) {
+  const ts = stamp();
+  const ext = format === 'csv' ? 'csv' : 'xlsx';
+  const fileName = `${filenameBase}_${ts}.${ext}`;
+  const mime = format === 'csv'
+    ? 'text/csv;charset=utf-8'
+    : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const payload = format === 'csv'
+    ? buildCsvText(headers, rows)
+    : buildXlsxBytes([{ name: sheetName || filenameBase, headers, rows }]);
+  const blob = new Blob([payload], { type: mime });
+
+  if (typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function') {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: fileName,
+        types: [{ description: ext.toUpperCase(), accept: { [mime.split(';')[0]]: ['.' + ext] } }]
+      });
+      const writable = await handle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      return {
+        cancelled: false,
+        fileName: handle.name || fileName,
+        filePath: 'Thư mục người dùng chọn lưu',
+        savedAt: fmtLocalNow()
+      };
+    } catch (e) {
+      if (e && e.name === 'AbortError') return { cancelled: true };
+    }
+  }
+  downloadBlob(fileName, blob);
+  return {
+    cancelled: false,
+    fileName,
+    filePath: 'Thư mục Tải xuống (Downloads)',
+    savedAt: fmtLocalNow()
+  };
+}

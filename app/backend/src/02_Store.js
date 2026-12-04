@@ -222,6 +222,14 @@
         }
         var res = driver.readTail(t, limit);
         return { items: res.items.map(function (r) { return freeze(Q.Schema.normalize(t, r)); }), total: res.total };
+      },
+      clearTable: function (t) {
+        if (driver.clearTable) driver.clearTable(t);
+        if (batch) {
+          delete batch.inserts[t];
+          delete batch.updates[t];
+        }
+        cache[t] = { rows: [], pk: Object.create(null), by: Object.create(null), seq: 0 };
       }
     };
     return S;

@@ -245,6 +245,17 @@
       withBackoff(function () { sh.getRange(rn, 1, 1, arr.length).setValues([arr]); });
       bumpVer(t);
     },
+    clearTable: function (t) {
+      var sh = sheetOf(t), n = Q.Schema.cols(t).length;
+      stats.calls++;
+      var last = withBackoff(function () { return sh.getLastRow(); });
+      if (last > 1) {
+        stats.calls++;
+        withBackoff(function () { sh.getRange(2, 1, last - 1, n).clearContent(); });
+      }
+      rowNums[t] = [];
+      bumpVer(t);
+    },
     book: openBook
   };
 

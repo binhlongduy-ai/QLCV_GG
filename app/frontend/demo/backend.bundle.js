@@ -499,6 +499,14 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         }
         var res = driver.readTail(t, limit);
         return { items: res.items.map(function (r) { return freeze(Q.Schema.normalize(t, r)); }), total: res.total };
+      },
+      clearTable: function (t) {
+        if (driver.clearTable) driver.clearTable(t);
+        if (batch) {
+          delete batch.inserts[t];
+          delete batch.updates[t];
+        }
+        cache[t] = { rows: [], pk: Object.create(null), by: Object.create(null), seq: 0 };
       }
     };
     return S;
@@ -794,6 +802,17 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       var arr = Q.Schema.toArray(t, obj);
       stats.calls++;
       withBackoff(function () { sh.getRange(rn, 1, 1, arr.length).setValues([arr]); });
+      bumpVer(t);
+    },
+    clearTable: function (t) {
+      var sh = sheetOf(t), n = Q.Schema.cols(t).length;
+      stats.calls++;
+      var last = withBackoff(function () { return sh.getLastRow(); });
+      if (last > 1) {
+        stats.calls++;
+        withBackoff(function () { sh.getRange(2, 1, last - 1, n).clearContent(); });
+      }
+      rowNums[t] = [];
       bumpVer(t);
     },
     book: openBook
@@ -1347,6 +1366,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       insert: function (obj) { return S().insert(table, obj); },
       insertMany: function (objs) { return S().insertMany(table, objs); },
       update: function (id, patch) { return S().update(table, id, patch); },
+      clearAll: function () { return S().clearTable(table); },
       nextId: function () { return S().nextId(table); },
       count: function () { return S().count(table); }
     };
@@ -2581,6 +2601,39 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     });
     return page;
   };
+
+  /** Xóa toàn bộ nhật ký kiểm toán sau khi đã xuất file, và ghi dòng đầu tiên lưu vết thông tin file đã xuất. */
+  Audit.clear = function (ctx, p, meta) {
+    P.require(ctx, 'user.manage');
+    var key = 'evt-audit.clear-' + meta.requestId;
+    var dup = Q.Audit.find(key);
+    if (dup) {
+      return {
+        cleared: true,
+        replayed: true,
+        firstRecord: {
+          auditId: dup.audit_id, actorEmail: dup.actor_email_snapshot,
+          action: dup.action, entityType: dup.entity_type, entityId: dup.entity_id, createdAt: dup.created_at
+        }
+      };
+    }
+    var fileName = U.str(p && p.fileName, { field: 'fileName', label: 'Tên file đã xuất', required: true, max: 200 });
+    var filePath = U.str(p && p.filePath, { field: 'filePath', label: 'Đường dẫn / nơi lưu', max: 300 }) || 'Thư mục Tải xuống (Downloads)';
+    var savedAt = U.str(p && p.savedAt, { field: 'savedAt', label: 'Ngày giờ lưu file', required: true, max: 60 });
+    var exportedCount = Math.max(0, parseInt(p && p.exportedCount, 10) || 0);
+
+    Q.Repo.audit.clearAll();
+    var info = fileName + ' | ' + filePath + ' | ' + savedAt + ' (' + exportedCount + ' dòng)';
+    var rec = Q.Audit.log(ctx, 'audit.clear', 'AuditExportFile', info, key);
+    return {
+      cleared: true,
+      replayed: false,
+      firstRecord: {
+        auditId: rec.audit_id, actorEmail: rec.actor_email_snapshot,
+        action: rec.action, entityType: rec.entity_type, entityId: rec.entity_id, createdAt: rec.created_at
+      }
+    };
+  };
 })(QLCV);
 
 /* ---- 47_Svc_Integrity.js ---- */
@@ -2952,6 +3005,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     'user.update': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.UserService.update },
 
     'audit.list': { fn: Q.AuditService.list },
+    'audit.clear': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.AuditService.clear },
     'login.record': { write: true, tables: ['Users', 'LoginLogs'], fn: Q.LoginService.record },
     'login.list': { fn: Q.LoginService.list },
     'admin.integrity': { fn: Q.IntegrityService.check },
@@ -4109,7 +4163,8 @@ function benchPerformance(spreadsheetId) { return QLCV.Bench.run(spreadsheetId);
     read: function (t) { return clone(tables[t] || []); },
     append: function (t, row) { (tables[t] = tables[t] || []).push(clone(row)); },
     appendMany: function (t, rows) { rows.forEach(function (row) { (tables[t] = tables[t] || []).push(clone(row)); }); },
-    write: function (t, i, row) { tables[t][i] = clone(row); }
+    write: function (t, i, row) { tables[t][i] = clone(row); },
+    clearTable: function (t) { tables[t] = []; }
   };
   Q.Store = Q.makeStore(Q.MemoryDriver);
 

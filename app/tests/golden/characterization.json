@@ -3958,6 +3958,21 @@
  },
  {
   "who": "admin@example.com",
+  "action": "audit.clear",
+  "params": {},
+  "requestId": null,
+  "ok": false,
+  "data": null,
+  "error": {
+   "code": "VALIDATION",
+   "message": "Tên file đã xuất là bắt buộc.",
+   "details": {
+    "field": "fileName"
+   }
+  }
+ },
+ {
+  "who": "admin@example.com",
   "action": "admin.integrity",
   "params": {},
   "requestId": null,

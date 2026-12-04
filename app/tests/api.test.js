@@ -489,3 +489,25 @@ test('Nâng cấp 5 nghiệp vụ: Admin tự duyệt, orgUnits chuẩn, Dashboa
   ok(call(ADMIN, 'task.transfer', { taskId: khdnTask.taskId, newPrimaryUserId: khdnKsv.userId }));
   err(call(ADMIN, 'task.transfer', { taskId: khdnTask.taskId, newPrimaryUserId: tdUser.userId }), 'VALIDATION');
 });
+
+test('audit.clear: chỉ Admin, bắt buộc xuất file trước, xóa cũ và ghi dòng đầu tiên lưu thông tin file', () => {
+  err(call(KSV, 'audit.clear', { fileName: 'a.xlsx', savedAt: '19:00 04/12/2026' }), 'FORBIDDEN');
+  err(call(ADMIN, 'audit.clear', {}), 'VALIDATION');
+  const before = ok(call(ADMIN, 'audit.list')).total;
+  assert.ok(before >= 1);
+  const r = ok(call(ADMIN, 'audit.clear', {
+    fileName: 'QLCV_NhatKyKiemToan_truoc_xoa.xlsx',
+    filePath: 'C:\\Downloads',
+    savedAt: '19:40:00 04/12/2026',
+    exportedCount: before
+  }));
+  assert.equal(r.cleared, true);
+  assert.equal(r.firstRecord.auditId, 'AUD-001');
+  assert.equal(r.firstRecord.action, 'audit.clear');
+  assert.equal(r.firstRecord.entityType, 'AuditExportFile');
+  assert.ok(r.firstRecord.entityId.includes('QLCV_NhatKyKiemToan_truoc_xoa.xlsx'));
+  assert.ok(r.firstRecord.entityId.includes('C:\\Downloads'));
+  const after = ok(call(ADMIN, 'audit.list'));
+  assert.equal(after.total, 1);
+  assert.equal(after.items[0].auditId, 'AUD-001');
+});

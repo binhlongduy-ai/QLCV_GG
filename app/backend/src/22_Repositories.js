@@ -20,6 +20,7 @@
       insert: function (obj) { return S().insert(table, obj); },
       insertMany: function (objs) { return S().insertMany(table, objs); },
       update: function (id, patch) { return S().update(table, id, patch); },
+      clearAll: function () { return S().clearTable(table); },
       nextId: function () { return S().nextId(table); },
       count: function () { return S().count(table); }
     };

@@ -1,7 +1,7 @@
 import { h, mount, load, listLoader, emptyState, pager, kpi, badge, fmtDateTime, formDialog, confirmDialog, toast, L, lbl } from '../ui.js';
 import * as api from '../api.js';
 import { opts, mapOptions } from './shared.js';
-import { fetchAllPages, exportFile, exportMultiXlsx } from '../export.js';
+import { fetchAllPages, exportFile, exportMultiXlsx, saveExportFile } from '../export.js';
 
 const SRC_LABELS = { web: 'Web', pwa: 'PWA', 'android-app': 'Android App', demo: 'Demo' };
 
@@ -221,7 +221,50 @@ export async function adminAuditView(app, root) {
             h('td', { 'data-label': 'Hành động' }, lbl(L.audit, a.action)), h('td', { 'data-label': 'Đối tượng' }, a.entityType), h('td', { 'data-label': 'Mã' }, a.entityId))))),
         pager(res, (p) => { f.page = p; fetchPage(); })) : emptyState('Không có bản ghi nhật ký nào khớp.'));
   const set = (k) => (e) => { f[k] = e.target.value; f.page = 1; fetchPage(); };
-  mount(root, h('div', null, h('div', { class: 'page-h' }, h('h1', null, 'Quản trị'), h('div', { class: 'actions' }, ...exportButtons('audit', () => ({ action: f.action, from: f.from, to: f.to })))), tabs('audit'),
+  const clearAuditLogs = async (btn) => {
+    const okConfirm = await confirmDialog(
+      'Xóa nhật ký kiểm toán',
+      'Hệ thống BẮT BUỘC xuất toàn bộ Nhật ký kiểm toán ra file Excel (.xlsx) trước khi xóa. Sau khi xóa, dòng đầu tiên của Nhật ký mới sẽ ghi lại tên file, nơi lưu và ngày giờ xuất để kiểm soát phiên xóa gần nhất. Bạn có chắc muốn tiếp tục?',
+      'Xuất file & Xóa nhật ký'
+    );
+    if (!okConfirm) return;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Đang xuất file…';
+    try {
+      const ds = DATASETS.audit;
+      const items = await fetchAllPages(api, ds.action, {});
+      const saved = await saveExportFile({
+        filenameBase: 'QLCV_NhatKyKiemToan_truoc_xoa',
+        format: 'xlsx',
+        sheetName: ds.sheetName,
+        headers: ds.headers,
+        rows: items.map(ds.mapRow)
+      });
+      if (saved.cancelled) {
+        toast('Đã hủy xóa nhật ký do chưa lưu file.', 'info');
+        return;
+      }
+      btn.textContent = 'Đang xóa…';
+      await api.call('audit.clear', {
+        fileName: saved.fileName,
+        filePath: saved.filePath,
+        savedAt: saved.savedAt,
+        exportedCount: items.length
+      });
+      toast(`Đã xuất ${items.length} dòng và xóa nhật ký. Đã ghi vết dòng đầu tiên.`, 'ok');
+      f.page = 1;
+      await fetchPage();
+    } catch (e) {
+      toast(e.message || 'Không thể xóa nhật ký', 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  };
+  mount(root, h('div', null, h('div', { class: 'page-h' }, h('h1', null, 'Quản trị'),
+    h('div', { class: 'actions' }, ...exportButtons('audit', () => ({ action: f.action, from: f.from, to: f.to })),
+      h('button', { class: 'btn sm danger', onclick: (e) => clearAuditLogs(e.currentTarget) }, 'Xóa nhật ký'))), tabs('audit'),
     h('p', { class: 'muted sm' }, 'Nhật ký chỉ được ghi thêm; không có thao tác sửa hay xóa. Không chứa dữ liệu khách hàng, token hay mật khẩu.'),
     h('div', { class: 'filters' },
       h('label', { class: 'filter' }, h('span', null, 'Hành động'), h('select', { onchange: set('action') }, [h('option', { value: '' }, 'Tất cả'), ...Object.entries(L.audit).map(([k, v]) => h('option', { value: k }, v))])),

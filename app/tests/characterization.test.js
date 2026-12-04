@@ -140,6 +140,7 @@ const SCENARIO = [
   [ADMIN, 'audit.list', { action: 'task.create', page: 1, pageSize: 3 }],
   [ADMIN, 'audit.list', { entityId: 'TSK-001', from: '2026-01-01', to: '2026-12-31' }],
   [KSV, 'audit.list', {}],
+  [ADMIN, 'audit.clear', {}],
   [ADMIN, 'admin.integrity', {}],
   [KSV, 'admin.integrity', {}],
   [ADMIN, 'admin.reconcile', {}],

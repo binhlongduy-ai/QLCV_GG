@@ -9,7 +9,7 @@ const CFG = () => window.QLCV_CONFIG || {};
 const isLocalHost = () => typeof location !== 'undefined' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1');
 export const isDemoMode = () => !!(CFG().DEMO_MODE || (isLocalHost() && new URLSearchParams(location.search).get('demo') === '1'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const WRITE_RE = /\.(create|update|start|transfer|setCollaborator|archive|remind|record|submit|review|markRead|markAllRead|reconcile|backup|restore)$/;
+const WRITE_RE = /\.(create|update|start|transfer|setCollaborator|archive|remind|record|clear|submit|review|markRead|markAllRead|reconcile|backup|restore)$/;
 const BUSY_WAITS = [800, 1600, 2500];
 
 let metaListener = null;
