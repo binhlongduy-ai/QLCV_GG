@@ -6,9 +6,40 @@ export const opts = (items, value, label, blank) =>
 /** Lựa chọn từ một bảng nhãn {mã: nhãn}, ví dụ L.priority. */
 export const mapOptions = (map, blank) => opts(Object.entries(map).map(([k, v]) => ({ k, v })), 'k', 'v', blank);
 /** Nhãn hiển thị một cán bộ trong danh sách chọn. */
-export const userLabel = (u) => `${u.fullName} (${u.employeeCode})`;
+export const userLabel = (u) => `${u.fullName} (${u.employeeCode}${u.orgUnit ? ' · ' + u.orgUnit : ''})`;
 
-export async function approve(u, done) {
+export async function approve(u, done, app) {
+  if (u.progressPct < 100 && u.task && app && app.can('task.update')) {
+    try {
+      const primaryId = u.task.primary && u.task.primary.userId;
+      const optRes = await api.callCached('user.options', { mode: 'collaborator', primaryUserId: primaryId || '' }, { ttl: 300000 });
+      const collabOpts = (optRes.items || []).filter((x) => !primaryId || x.userId !== primaryId);
+      formDialog({
+        title: 'Duyệt tiến độ',
+        submitLabel: 'Duyệt',
+        intro: `Duyệt báo cáo tiến độ ${u.progressPct}% của ${u.submittedBy.name}? Bạn có thể bổ sung/đổi cán bộ phối hợp (cùng đơn vị hoặc Thẩm Định) nếu cần.`,
+        fields: [
+          {
+            name: 'collaboratorUserId',
+            label: 'Cán bộ phối hợp (tùy chọn)',
+            type: 'select',
+            value: u.task.collaborator ? u.task.collaborator.userId : '',
+            options: opts(collabOpts, 'userId', userLabel, '— Không có —')
+          }
+        ],
+        onSubmit: async (v, { requestId }) => {
+          await api.call('progress.review', {
+            updateId: u.updateId,
+            decision: 'approve',
+            collaboratorUserId: v.collaboratorUserId || null
+          }, { requestId });
+          toast('Đã duyệt tiến độ', 'ok');
+          done(true);
+        }
+      });
+      return;
+    } catch (e) { /* fallback confirm thường nếu không tải được options */ }
+  }
   const msg = `Duyệt báo cáo tiến độ ${u.progressPct}% của ${u.submittedBy.name}?` +
     (u.progressPct === 100 ? ' Công việc sẽ tự động chuyển sang "Đã hoàn thành" và không thể mở lại.' : '');
   if (!(await confirmDialog('Duyệt tiến độ', msg, 'Duyệt'))) return;
@@ -28,7 +59,7 @@ export function reject(u, done) {
 /** Một mục trên dòng thời gian tiến độ. */
 export function updateItem(app, u, done) {
   const canReview = app.can('progress.review') && u.reviewStatus === 'pending';
-  const own = u.submittedBy.userId === app.me.user.userId;
+  const own = app.me.role.code !== 'Admin' && u.submittedBy.userId === app.me.user.userId;
   return h('li', { class: 'tl-item rv-' + u.reviewStatus },
     h('div', { class: 'tl-h' }, h('strong', null, u.progressPct + '%'), reviewBadge(u.reviewStatus),
       h('span', { class: 'muted sm' }, u.submittedBy.name + ' · ' + fmtDateTime(u.submittedAt))),
@@ -37,7 +68,7 @@ export function updateItem(app, u, done) {
       (u.reviewComment ? ' — ' + u.reviewComment : '')),
     canReview && (own
       ? h('div', { class: 'muted sm' }, 'Báo cáo do bạn gửi — cần người khác duyệt.')
-      : h('div', { class: 'actions' }, h('button', { class: 'btn sm primary', onclick: () => approve(u, done) }, 'Duyệt'),
+      : h('div', { class: 'actions' }, h('button', { class: 'btn sm primary', onclick: () => approve(u, done, app) }, 'Duyệt'),
         h('button', { class: 'btn sm danger', onclick: () => reject(u, done) }, 'Từ chối'))));
 }
 

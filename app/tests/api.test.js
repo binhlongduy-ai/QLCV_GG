@@ -90,7 +90,7 @@ test('Tạo việc: kiểm tra đầu vào (hạn quá khứ, người nhận kh
   err(call(KSV, 'task.create', { ...base, dueAt: '2026-02-30' }), 'VALIDATION');
   err(call(KSV, 'task.create', { ...base, title: '   ' }), 'VALIDATION');
   err(call(KSV, 'task.create', { ...base, priority: 'urgent' }), 'VALIDATION');
-  err(call(KSV, 'task.create', { ...base, primaryUserId: 'USR-003' }), 'VALIDATION');     // KSV không phải CBTD
+  err(call(KSV, 'task.create', { ...base, primaryUserId: 'USR-001' }), 'VALIDATION');     // Admin không phải KSV/CBTD
   err(call(KSV, 'task.create', { ...base, primaryUserId: 'USR-007' }), 'VALIDATION');     // inactive
   err(call(KSV, 'task.create', { ...base, collaboratorUserId: 'USR-004' }), 'VALIDATION'); // trùng người chính
   err(call(KSV, 'task.create', { ...base, customerId: 'CUS-999' }), 'VALIDATION');
@@ -251,7 +251,7 @@ test('Xóa mềm khách hàng chỉ Admin và khi không còn việc mở', () =
 /* ---------- Dashboard (R10, R15) ---------- */
 test('Dashboard theo phạm vi; hạn = hôm nay chưa tính quá hạn (AE8)', () => {
   const k = ok(call(C3, 'dashboard.get')).kpis;
-  assert.equal(k.total, 1); assert.equal(k.pendingReviews, undefined);
+  assert.equal(k.total, 4); assert.equal(k.pendingReviews, undefined); // CBTD thấy tương đương KSV trên Tổng quan đơn vị mình
   const all = ok(call(KSV, 'dashboard.get'));
   assert.equal(all.kpis.total, 4); assert.equal(all.kpis.pendingReviews, 1); assert.ok(all.byAssignee.length >= 2);
 
@@ -375,7 +375,7 @@ test('KSV chỉ giao việc, theo dõi, kiểm soát và duyệt CBTD cùng phò
   assert.equal(dash1.kpis.pendingReviews, 1);
 
   // KSV của PHONG-KHAC thấy đúng CBTD/việc/tiến độ phòng mình, duyệt được và không thấy phòng DV-THU-NGHIEM
-  assert.deepEqual(ok(call(KSV2, 'user.options')).items.map((u) => u.userId), [cbtdKhac.userId]);
+  assert.deepEqual(ok(call(KSV2, 'user.options')).items.map((u) => u.userId).sort(), [ksv2.userId, cbtdKhac.userId].sort());
   assert.deepEqual(ok(call(KSV2, 'task.list')).items.map((t) => t.taskId), [otherTask.taskId]);
   assert.deepEqual(ok(call(KSV2, 'progress.pending')).items.map((u) => u.updateId), [otherUpd.updateId]);
   const dash2 = ok(call(KSV2, 'dashboard.get'));
@@ -426,4 +426,66 @@ test('Perf: đệm mẫu đo KPI vào CacheService, tính p95/429/lock và xả 
   assert.equal(flushedCols[0], 'created_at');
   assert.equal(flushedRows.length, res.flushed);
   assert.equal(Q.Perf.report().total, 0);
+});
+
+test('Nâng cấp 5 nghiệp vụ: Admin tự duyệt, orgUnits chuẩn, Dashboard đơn vị + nhắc việc, Thẩm Định phối hợp', () => {
+  // 1. Admin tự duyệt được báo cáo do chính mình gửi; KSV vẫn bị chặn tự duyệt
+  const adminTask = ok(call(ADMIN, 'task.create', {
+    customerId: 'CUS-001', title: 'Việc ưu tiên cao', priority: 'high', dueAt: dueIn(2), primaryUserId: 'USR-004'
+  })).task;
+  const adminSub = ok(call(ADMIN, 'progress.submit', { taskId: adminTask.taskId, progressPct: 40, narrative: 'Admin tự báo cáo' })).update;
+  ok(call(ADMIN, 'progress.review', { updateId: adminSub.updateId, decision: 'approve' }));
+
+  const ksvSub = ok(call(KSV, 'progress.submit', { taskId: 'TSK-001', progressPct: 50, narrative: 'KSV tự gửi' })).update;
+  err(call(KSV, 'progress.review', { updateId: ksvSub.updateId, decision: 'approve' }), 'FORBIDDEN');
+
+  // 2. Danh sách 8 đơn vị chuẩn + lọc Dashboard theo đơn vị + CBTD/KSV xem tương đương theo đơn vị mình
+  const tdUser = ok(call(ADMIN, 'user.create', {
+    email: 'td01@example.com', employeeCode: 'TD-01', fullName: 'Cán bộ Thẩm Định', orgUnit: 'Thẩm Định', roleId: 'ROL-CBTD'
+  })).user;
+  const khdnKsv = ok(call(ADMIN, 'user.create', {
+    email: 'ksv.khdn@example.com', employeeCode: 'KSV-KHDN', fullName: 'KSV KHDN', orgUnit: 'KHDN', roleId: 'ROL-KSV'
+  })).user;
+  const khdnCbtd = ok(call(ADMIN, 'user.create', {
+    email: 'cbtd.khdn@example.com', employeeCode: 'CBTD-KHDN', fullName: 'CBTD KHDN', orgUnit: 'KHDN', roleId: 'ROL-CBTD'
+  })).user;
+
+  const uList = ok(call(ADMIN, 'user.list'));
+  assert.equal(uList.orgUnits.length, 8);
+  assert.ok(uList.orgUnits.includes('Thẩm Định'));
+  assert.ok(uList.orgUnits.includes('Phòng Giao dịch số 05'));
+
+  const khdnTask = ok(call(ADMIN, 'task.create', {
+    customerId: 'CUS-001', title: 'Việc KHDN', priority: 'high', dueAt: dueIn(3), primaryUserId: khdnCbtd.userId
+  })).task;
+  assert.equal(ok(call(ADMIN, 'dashboard.get', { orgUnit: 'KHDN' })).kpis.total, 1);
+  assert.equal(ok(call(BGD, 'dashboard.get', { orgUnit: 'KHDN' })).kpis.total, 1);
+  assert.equal(ok(call(khdnCbtd.email, 'dashboard.get')).kpis.total, 1);
+  assert.equal(ok(call(khdnKsv.email, 'dashboard.get')).kpis.total, 1);
+
+  // 3. Nhắc việc (task.remind) cho Admin/BGD/KSV đối với việc ưu tiên cao hoặc quá hạn
+  const rem = ok(call(khdnKsv.email, 'task.remind', { taskId: khdnTask.taskId, note: 'Xử lý gấp' }));
+  assert.equal(rem.notified, 1);
+  const khdnNotif = ok(call(khdnCbtd.email, 'notification.list'));
+  assert.ok(khdnNotif.items.some((n) => n.eventType === 'task_reminder'));
+
+  // 4. Giao việc cho KSV, CBTD không tự chọn người phối hợp, KSV chọn Thẩm Định khi duyệt, gửi tiến độ báo cho người phối hợp
+  ok(call(BGD, 'task.create', { customerId: 'CUS-001', title: 'Giao cho KSV KHDN', dueAt: dueIn(4), primaryUserId: khdnKsv.userId }));
+  err(call(C1, 'task.create', { customerId: 'CUS-001', title: 'CBTD tự gắn phối hợp', dueAt: dueIn(4), primaryUserId: 'USR-004', collaboratorUserId: 'USR-005' }), 'FORBIDDEN');
+
+  // Người phối hợp được phép từ Thẩm Định
+  const collabOpts = ok(call(khdnKsv.email, 'user.options', { mode: 'collaborator' })).items;
+  assert.ok(collabOpts.some((u) => u.userId === tdUser.userId));
+  const sub2 = ok(call(khdnCbtd.email, 'progress.submit', { taskId: khdnTask.taskId, progressPct: 60, narrative: 'Đang thẩm định' })).update;
+  ok(call(khdnKsv.email, 'progress.review', { updateId: sub2.updateId, decision: 'approve', collaboratorUserId: tdUser.userId }));
+  assert.equal(ok(call(khdnKsv.email, 'task.get', { taskId: khdnTask.taskId })).task.collaborator.userId, tdUser.userId);
+
+  // Gửi tiến độ thông báo đến cả người phối hợp (Thẩm Định)
+  ok(call(khdnCbtd.email, 'progress.submit', { taskId: khdnTask.taskId, progressPct: 80, narrative: 'Báo người phối hợp' }));
+  const tdNotif = ok(call(tdUser.email, 'notification.list'));
+  assert.ok(tdNotif.items.some((n) => n.eventType === 'progress_submitted'));
+
+  // Chuyển giao chỉ trong cùng đơn vị (gồm KSV & CBTD); chuyển sang Thẩm Định bị chặn
+  ok(call(ADMIN, 'task.transfer', { taskId: khdnTask.taskId, newPrimaryUserId: khdnKsv.userId }));
+  err(call(ADMIN, 'task.transfer', { taskId: khdnTask.taskId, newPrimaryUserId: tdUser.userId }), 'VALIDATION');
 });

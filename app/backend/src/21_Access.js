@@ -99,29 +99,50 @@
     return !!a && a === b;
   };
 
-  /** Tập user_id thuộc cùng đơn vị (org_unit) với người gọi. */
-  Policy.unitUserIds = function (ctx) {
+  /** Tập user_id thuộc một đơn vị (org_unit) bất kỳ. */
+  Policy.usersInUnit = function (orgUnit) {
     var ids = {};
     Q.Repo.users.all().forEach(function (u) {
-      if (Policy.sameUnit(u.org_unit, ctx.user.org_unit)) ids[u.user_id] = true;
+      if (Policy.sameUnit(u.org_unit, orgUnit)) ids[u.user_id] = true;
     });
     return ids;
   };
 
-  /** Công việc thuộc phạm vi đơn vị: có ít nhất 1 phân công hiệu lực (primary/collaborator) thuộc cùng org_unit. */
-  Policy.unitTaskIds = function (ctx) {
-    var users = Policy.unitUserIds(ctx), ids = {};
+  /** Tập user_id thuộc cùng đơn vị (org_unit) với người gọi. */
+  Policy.unitUserIds = function (ctx) { return Policy.usersInUnit(ctx.user.org_unit); };
+
+  /** Công việc thuộc một đơn vị: có ít nhất 1 phân công hiệu lực (primary/collaborator) thuộc orgUnit. */
+  Policy.taskIdsForUnit = function (orgUnit) {
+    var users = Policy.usersInUnit(orgUnit), ids = {};
     Q.Repo.assignments.all().forEach(function (a) {
       if (a.active && users[a.user_id]) ids[a.task_id] = true;
     });
     return ids;
   };
 
-  /** Chặn KSV giao việc / chuyển giao / gắn phối hợp cho CBTD khác đơn vị. */
+  /** Công việc thuộc phạm vi đơn vị của người gọi. */
+  Policy.unitTaskIds = function (ctx) { return Policy.taskIdsForUnit(ctx.user.org_unit); };
+
+  /** Chặn KSV giao việc / chuyển giao cho cán bộ khác đơn vị. */
   Policy.assertUserInUnitScope = function (ctx, targetUser, field) {
     if (!Policy.isUnitScoped(ctx)) return;
     if (!targetUser || !Policy.sameUnit(ctx.user.org_unit, targetUser.org_unit)) {
-      U.invalid(field, 'KSV chỉ được giao việc cho cán bộ tín dụng cùng phòng/đơn vị.');
+      U.invalid(field, 'KSV chỉ được giao việc cho cán bộ (KSV/CBTD) cùng phòng/đơn vị.');
+    }
+  };
+
+  /** Quy tắc người phối hợp: cùng đơn vị với người gọi/phụ trách chính HOẶC thuộc đơn vị Thẩm Định. */
+  Policy.isAllowedCollaborator = function (ctx, primaryUser, targetUser) {
+    if (!targetUser) return false;
+    if (Policy.sameUnit(targetUser.org_unit, 'Thẩm Định')) return true;
+    var baseUnit = Policy.isUnitScoped(ctx) ? ctx.user.org_unit : (primaryUser && primaryUser.org_unit);
+    if (!baseUnit) return !Policy.isUnitScoped(ctx);
+    return Policy.sameUnit(targetUser.org_unit, baseUnit);
+  };
+
+  Policy.assertCollaboratorInScope = function (ctx, primaryUser, targetUser, field) {
+    if (!Policy.isAllowedCollaborator(ctx, primaryUser, targetUser)) {
+      U.invalid(field, 'Người phối hợp phải thuộc cùng đơn vị hoặc đơn vị Thẩm Định.');
     }
   };
 

@@ -36,22 +36,44 @@
     var page = U.paginate(rows, p);
     page.items = page.items.map(function (u) { return Q.Presenters.user(u, roles); });
     page.roles = Object.keys(roles).map(function (k) { return { roleId: roles[k].role_id, code: roles[k].code, name: roles[k].name }; });
+    page.orgUnits = Q.Enums.orgUnits.slice();
     page.counts = userCounts(Q.Repo.users.all(), roles);
     return page;
   };
 
-  /** Danh sách chọn người thực hiện: KSV thấy CBTD cùng phòng; Admin/BGD thấy mọi CBTD; CBTD chỉ thấy chính mình (R6). */
-  Users.options = function (ctx) {
-    var cbtdId = Q.Repo.roles.idByCode('CBTD');
-    if (!P.isScoped(ctx) && !(P.has(ctx, 'task.create') || P.has(ctx, 'task.transfer') || P.has(ctx, 'task.update'))) {
+  /** Danh sách chọn người thực hiện: BGD/Admin thấy toàn bộ KSV+CBTD; KSV thấy KSV+CBTD cùng phòng (+ Thẩm Định khi chọn phối hợp); CBTD chỉ thấy chính mình (R6). */
+  Users.options = function (ctx, p) {
+    p = p || {};
+    var cbtdId = Q.Repo.roles.idByCode('CBTD'), ksvId = Q.Repo.roles.idByCode('KSV');
+    if (!P.isScoped(ctx) && !(P.has(ctx, 'task.create') || P.has(ctx, 'task.transfer') || P.has(ctx, 'task.update') || P.has(ctx, 'progress.review'))) {
       U.fail('FORBIDDEN', 'Bạn không có quyền thực hiện thao tác này.');
     }
-    var list = P.isScoped(ctx)
-      ? [ctx.user]
-      : Q.Repo.users.byRole(cbtdId).filter(function (u) {
-          return u.status === 'active' && (!P.isUnitScoped(ctx) || P.sameUnit(u.org_unit, ctx.user.org_unit));
-        });
-    return { items: list.map(function (u) { return { userId: u.user_id, fullName: u.full_name, orgUnit: u.org_unit, employeeCode: u.employee_code }; }) };
+    var isCollab = p.mode === 'collaborator';
+    if (P.isScoped(ctx) && !isCollab) {
+      return { items: [{ userId: ctx.user.user_id, fullName: ctx.user.full_name, orgUnit: ctx.user.org_unit, employeeCode: ctx.user.employee_code, roleCode: 'CBTD' }] };
+    }
+    var roles = roleMap();
+    var allAssignees = Q.Repo.users.byRole(cbtdId).concat(Q.Repo.users.byRole(ksvId)).filter(function (u) { return u.status === 'active'; });
+    var baseUnit = P.isUnitScoped(ctx) ? ctx.user.org_unit : (p.unit || '');
+    if (!baseUnit && p.primaryUserId) {
+      var pu = Q.Repo.users.find(p.primaryUserId);
+      if (pu) baseUnit = pu.org_unit;
+    }
+    var list = allAssignees.filter(function (u) {
+      if (isCollab) {
+        if (P.sameUnit(u.org_unit, 'Thẩm Định')) return true;
+        return baseUnit ? P.sameUnit(u.org_unit, baseUnit) : !P.isUnitScoped(ctx);
+      }
+      if (P.isUnitScoped(ctx)) return P.sameUnit(u.org_unit, ctx.user.org_unit);
+      return baseUnit ? P.sameUnit(u.org_unit, baseUnit) : true;
+    });
+    list = U.sortBy(list, function (u) { return u.org_unit + u.full_name; }, 'asc');
+    return {
+      items: list.map(function (u) {
+        var r = roles[u.role_id];
+        return { userId: u.user_id, fullName: u.full_name, orgUnit: u.org_unit, employeeCode: u.employee_code, roleCode: r ? r.code : '' };
+      })
+    };
   };
 
   Users.create = function (ctx, p, meta) {

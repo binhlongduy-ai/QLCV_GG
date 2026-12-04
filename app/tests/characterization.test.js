@@ -62,6 +62,7 @@ const SCENARIO = [
   [C1, 'task.transfer', { taskId: 'TSK-004', newPrimaryUserId: C1 }],
   [KSV, 'task.archive', { taskId: 'TSK-004', archived: true }],
   [KSV, 'task.archive', { taskId: 'TSK-004', archived: false }],
+  [KSV, 'task.remind', { taskId: 'TSK-001', note: 'Nhắc tiến độ' }],
   [C1, 'progress.submit', { taskId: 'TSK-001', progressPct: 70, narrative: 'Đã hoàn tất đối chiếu hồ sơ mẫu' }],
   [C1, 'progress.submit', { taskId: 'TSK-001', progressPct: 70, narrative: 'Đã hoàn tất đối chiếu hồ sơ mẫu' }, 'rqsubmit-0001'],
   [C1, 'progress.submit', { taskId: 'TSK-001', progressPct: 70, narrative: 'Đã hoàn tất đối chiếu hồ sơ mẫu' }, 'rqsubmit-0001'],

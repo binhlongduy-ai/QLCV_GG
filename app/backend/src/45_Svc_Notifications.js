@@ -13,7 +13,7 @@
   /** Xác định đường dẫn điều hướng từ loại sự kiện và bản ghi gốc (K-06). */
   function targetHashOf(r, canReview) {
     var id = r.source_record_id, ev = r.event_type;
-    if (ev === 'task_completed') return '#/tasks/' + id;
+    if (ev === 'task_completed' || ev === 'task_reminder') return '#/tasks/' + id;
     if (ev === 'task_assigned') {
       var a = Q.Repo.assignments.find(id);
       return a ? '#/tasks/' + a.task_id : '#/tasks';

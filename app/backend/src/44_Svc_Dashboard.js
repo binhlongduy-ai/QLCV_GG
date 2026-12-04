@@ -27,52 +27,73 @@
     };
   };
 
-  /** Số liệu chung trên phạm vi được xem. */
-  Dash.get = function (ctx) {
+  function dashboardTasksFor(ctx, orgUnit) {
+    var unit = (ctx.role === 'KSV' || ctx.role === 'CBTD') ? ctx.user.org_unit : (orgUnit || '');
+    var tasks = Q.Repo.tasks.all().filter(function (t) { return !t.archived_at; });
+    if (unit) {
+      var unitIds = P.taskIdsForUnit(unit);
+      tasks = tasks.filter(function (t) { return !!unitIds[t.task_id]; });
+    }
+    return { tasks: tasks, selectedOrgUnit: unit };
+  }
+
+  /** Số liệu chung trên phạm vi đơn vị (Admin/BGD lọc theo đơn vị hoặc xem tất cả; KSV & CBTD xem tương đương theo đơn vị mình). */
+  Dash.get = function (ctx, p) {
     P.require(ctx, 'dashboard.view');
+    p = p || {};
     var today = U.today();
-    var tasks = P.visibleTasks(ctx).filter(function (t) { return !t.archived_at; });
+    var scoped = dashboardTasksFor(ctx, p.orgUnit);
+    var tasks = scoped.tasks;
     var open = tasks.filter(function (t) { return t.status !== 'completed'; });
     function n(status) { return tasks.filter(function (t) { return t.status === status; }).length; }
     var overdue = open.filter(function (t) { return t.due_at < today; });   // hạn = hôm nay chưa tính quá hạn
+    var custIds = {};
+    tasks.forEach(function (t) { custIds[t.customer_id] = true; });
+    var customerCount = scoped.selectedOrgUnit
+      ? Q.Repo.customers.all().filter(function (c) { return !c.archived_at && custIds[c.customer_id]; }).length
+      : Q.Repo.customers.all().filter(function (c) { return !c.archived_at; }).length;
     var kpis = {
       inProgress: n('in_progress'), notStarted: n('not_started'), completed: n('completed'),
       overdue: overdue.length, total: tasks.length,
       dueToday: open.filter(function (t) { return t.due_at === today; }).length,
       completionRate: tasks.length ? Math.round(n('completed') * 100 / tasks.length) : 0,
-      customers: P.visibleCustomers(ctx).filter(function (c) { return !c.archived_at; }).length
+      customers: customerCount
     };
-    var out = { kpis: kpis, today: today, byStatus: [
-      { status: 'not_started', count: kpis.notStarted }, { status: 'in_progress', count: kpis.inProgress },
-      { status: 'completed', count: kpis.completed }] };
+    var out = {
+      kpis: kpis, today: today,
+      orgUnits: Q.Enums.orgUnits.slice(),
+      selectedOrgUnit: scoped.selectedOrgUnit,
+      byStatus: [
+        { status: 'not_started', count: kpis.notStarted }, { status: 'in_progress', count: kpis.inProgress },
+        { status: 'completed', count: kpis.completed }]
+    };
 
     var visible = {};
     tasks.forEach(function (t) { visible[t.task_id] = true; });
     if (P.has(ctx, 'progress.review')) {
-      var reviewTasks = P.isUnitScoped(ctx) ? tasks : Q.Repo.tasks.all();
-      kpis.pendingReviews = reviewTasks.reduce(function (s, t) { return s + (t.pending_updates || 0); }, 0);
+      kpis.pendingReviews = tasks.reduce(function (s, t) { return s + (t.pending_updates || 0); }, 0);
     }
-    if (!P.isScoped(ctx)) {
-      var rows = {};
-      Q.Repo.assignments.all().forEach(function (a) {
-        if (!a.active || a.assignment_role !== 'primary' || !visible[a.task_id]) return;
-        var t = Q.Repo.tasks.find(a.task_id), u = Q.Repo.users.find(a.user_id);
-        if (t.status === 'completed') return;
-        var r = rows[a.user_id] = rows[a.user_id] || { userId: a.user_id, name: u ? u.full_name : a.user_id, open: 0, overdue: 0 };
-        r.open++; if (t.due_at < today) r.overdue++;
-      });
-      out.byAssignee = Object.keys(rows).map(function (k) { return rows[k]; }).sort(function (a, b) { return b.open - a.open; });
-    }
+    var rows = {};
+    Q.Repo.assignments.all().forEach(function (a) {
+      if (!a.active || a.assignment_role !== 'primary' || !visible[a.task_id]) return;
+      var t = Q.Repo.tasks.find(a.task_id), u = Q.Repo.users.find(a.user_id);
+      if (t.status === 'completed') return;
+      var r = rows[a.user_id] = rows[a.user_id] || { userId: a.user_id, name: u ? u.full_name : a.user_id, open: 0, overdue: 0 };
+      r.open++; if (t.due_at < today) r.overdue++;
+    });
+    out.byAssignee = Object.keys(rows).map(function (k) { return rows[k]; }).sort(function (a, b) { return b.open - a.open; });
     var soon = U.sortBy(open, function (t) { return t.due_at + t.task_code; }, 'asc').slice(0, 5);
     out.upcoming = Q.Presenters.tasks(ctx, soon);
     return out;
   };
 
   /** R15 – công việc ưu tiên cho Giám đốc: (ưu tiên cao HOẶC quá hạn) VÀ chưa hoàn thành. */
-  Dash.director = function (ctx) {
+  Dash.director = function (ctx, p) {
     P.require(ctx, 'dashboard.view_director');
+    p = p || {};
     var today = U.today();
-    var rows = P.visibleTasks(ctx).filter(function (t) {
+    var scoped = dashboardTasksFor(ctx, p.orgUnit);
+    var rows = scoped.tasks.filter(function (t) {
       return D.Task.isOpen(t) && (t.priority === 'high' || D.Task.isLate(t, today));
     });
     rows = U.sortBy(rows, function (t) { return (t.due_at < today ? '0' : '1') + t.due_at + t.task_code; }, 'asc');
@@ -89,10 +110,10 @@
    * Tổng quan trong MỘT request: số liệu chung, và phần của Giám đốc nếu người dùng có quyền.
    * Thay cho hai lời gọi dashboard.get + dashboard.director (mỗi lời gọi phải xác thực và nạp lại dữ liệu).
    */
-  Dash.overview = function (ctx) {
+  Dash.overview = function (ctx, p) {
     return {
-      dashboard: Dash.get(ctx),
-      director: P.has(ctx, 'dashboard.view_director') ? Dash.director(ctx) : null
+      dashboard: Dash.get(ctx, p),
+      director: P.has(ctx, 'dashboard.view_director') ? Dash.director(ctx, p) : null
     };
   };
 

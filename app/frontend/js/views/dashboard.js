@@ -1,10 +1,32 @@
-import { h, mount, load, kpi, emptyState, statusBadge, priorityBadge, fmtDate, lbl, L } from '../ui.js';
+import { h, mount, load, kpi, emptyState, statusBadge, priorityBadge, fmtDate, formDialog, toast, lbl, L } from '../ui.js';
 import * as api from '../api.js';
 
-function taskRow(t) {
-  return h('a', { class: 'row-link', href: '#/tasks/' + t.taskId },
-    h('div', { class: 'rl-main' }, h('div', { class: 'rl-t' }, t.taskCode + ' · ' + t.title), h('div', { class: 'muted sm' }, (t.customer ? t.customer.name : '') + (t.primary ? ' · ' + t.primary.name : ''))),
-    h('div', { class: 'rl-side' }, priorityBadge(t.priority), statusBadge(t.status), h('span', { class: t.overdue ? 'due late' : 'due' }, 'Hạn ' + fmtDate(t.dueAt) + (t.overdue ? ' (quá hạn)' : ''))));
+function remindDialog(t, onDone) {
+  formDialog({
+    title: 'Nhắc việc / Cảnh báo tiến độ',
+    submitLabel: 'Gửi nhắc việc',
+    intro: `Gửi thông báo nhắc việc tới CBTD phụ trách và người phối hợp cho ${t.taskCode}: ${t.title}.`,
+    fields: [{ name: 'note', label: 'Nội dung nhắc nhở (tùy chọn)', type: 'textarea', maxlength: 500 }],
+    onSubmit: async (v, { requestId }) => {
+      const r = await api.call('task.remind', { taskId: t.taskId, note: v.note }, { requestId });
+      toast(r.notified ? `Đã gửi nhắc việc tới ${r.notified} cán bộ` : 'Đã ghi nhận nhắc việc', 'ok');
+      onDone && onDone();
+    }
+  });
+}
+
+function taskRow(t, canRemind, onDone) {
+  const showRemind = canRemind && t.status !== 'completed' && (t.priority === 'high' || t.overdue);
+  return h('div', { class: 'row-link' },
+    h('a', { class: 'rl-main', href: '#/tasks/' + t.taskId },
+      h('div', { class: 'rl-t' }, t.taskCode + ' · ' + t.title),
+      h('div', { class: 'muted sm' }, (t.customer ? t.customer.name : '') + (t.primary ? ' · ' + t.primary.name : '') + (t.collaborator ? ' (Phối hợp: ' + t.collaborator.name + ')' : ''))),
+    h('div', { class: 'rl-side' },
+      priorityBadge(t.priority),
+      statusBadge(t.status),
+      t.status === 'in_progress' && h('span', { class: 'chip' }, `${t.approvedProgress || 0}%`),
+      h('span', { class: t.overdue ? 'due late' : 'due' }, 'Hạn ' + fmtDate(t.dueAt) + (t.overdue ? ' (quá hạn)' : '')),
+      showRemind && h('button', { class: 'btn sm', onclick: () => remindDialog(t, onDone) }, 'Nhắc việc')));
 }
 
 function statusBar(byStatus) {
@@ -17,26 +39,46 @@ function statusBar(byStatus) {
 }
 
 export async function dashboardView(app, root) {
-  const isDirectorView = app.can('dashboard.view_director');
-  await load(root, async () => {
-    // Dùng dữ liệu đã nạp sẵn từ app.bootstrap hoặc cache TTL 45s (QLCV-05/06).
-    const { dashboard: d, director: dir } = await api.callCached('dashboard.overview', {}, { ttl: 45000 });
-    return { d, dir };
-  }, ({ d, dir }) => {
-    const k = d.kpis, scoped = app.me.role.code === 'CBTD';
-    const cards = scoped
-      ? [kpi('Đến hạn hôm nay', k.dueToday, { tone: k.dueToday ? 'warn' : '', href: '#/tasks' }), kpi('Đang thực hiện', k.inProgress, { href: '#/tasks' }),
-        kpi('Quá hạn', k.overdue, { tone: k.overdue ? 'bad' : '', href: '#/tasks' }), kpi('Đã hoàn thành', k.completed)]
-      : [kpi('Tổng công việc', k.total, { href: '#/tasks' }), kpi('Đang thực hiện', k.inProgress), kpi('Quá hạn', k.overdue, { tone: k.overdue ? 'bad' : '' }),
-        kpi('Tỷ lệ hoàn thành', k.completionRate + '%', { hint: k.completed + '/' + k.total }),
-        k.pendingReviews !== undefined && kpi('Chờ duyệt', k.pendingReviews, { tone: k.pendingReviews ? 'warn' : '', href: '#/reviews' }),
-        kpi('Khách hàng', k.customers, { href: '#/customers' })];
+  const role = app.me.role.code;
+  const canFilterUnit = role === 'Admin' || role === 'BGD';
+  const canRemind = role === 'Admin' || role === 'BGD' || role === 'KSV';
+  let orgUnit = canFilterUnit ? '' : (app.me.user.orgUnit || '');
 
-    const body = [h('h1', null, 'Tổng quan'), h('div', { class: 'kpis' }, cards)];
-    if (!k.total) body.push(emptyState('Không có công việc nào trong phạm vi bạn được xem.',
-      scoped ? 'Bạn chưa được phân công. Hãy liên hệ KSV, hoặc tạo công việc nếu bạn là người phụ trách chính.' : 'Hãy tạo công việc đầu tiên.',
-      app.can('task.create') && h('a', { class: 'btn primary', href: '#/tasks/new' }, 'Tạo công việc')));
-    else {
+  const render = () => load(root, async () => {
+    const params = orgUnit ? { orgUnit } : {};
+    const { dashboard: d, director: dir } = await api.callCached('dashboard.overview', params, { ttl: 45000 });
+    return { d, dir };
+  }, ({ d, dir }, reload) => {
+    const k = d.kpis;
+    // KSV và CBTD hiển thị tương đương tại Tổng quan theo đơn vị; Admin/BGD xem toàn bộ hoặc lọc theo đơn vị.
+    const cards = [
+      kpi('Tổng công việc', k.total, { href: '#/tasks' }),
+      kpi('Đang thực hiện', k.inProgress),
+      kpi('Quá hạn', k.overdue, { tone: k.overdue ? 'bad' : '' }),
+      kpi('Tỷ lệ hoàn thành', k.completionRate + '%', { hint: k.completed + '/' + k.total }),
+      k.pendingReviews !== undefined && kpi('Chờ duyệt', k.pendingReviews, { tone: k.pendingReviews ? 'warn' : '', href: '#/reviews' }),
+      kpi('Khách hàng', k.customers, { href: '#/customers' })
+    ].filter(Boolean);
+
+    const units = d.orgUnits || [];
+    const headerSide = canFilterUnit
+      ? h('label', { class: 'filter' }, h('span', null, 'Đơn vị'),
+          h('select', {
+            value: orgUnit,
+            onchange: (e) => { orgUnit = e.target.value; render(); }
+          }, [h('option', { value: '' }, 'Tất cả đơn vị'), ...units.map((u) => h('option', { value: u }, u))]))
+      : h('span', { class: 'chip' }, 'Đơn vị: ' + (d.selectedOrgUnit || app.me.user.orgUnit || 'Chưa phân đơn vị'));
+
+    const body = [
+      h('div', { class: 'page-h' }, h('h1', null, 'Tổng quan'), headerSide),
+      h('div', { class: 'kpis' }, cards)
+    ];
+
+    if (!k.total) {
+      body.push(emptyState('Không có công việc nào trong phạm vi đơn vị.',
+        'Hãy tạo công việc mới hoặc chọn đơn vị khác.',
+        app.can('task.create') && h('a', { class: 'btn primary', href: '#/tasks/new' }, 'Tạo công việc')));
+    } else {
       const grid = h('div', { class: 'grid2' }, statusBar(d.byStatus));
       if (d.byAssignee && d.byAssignee.length) {
         grid.appendChild(h('div', { class: 'card' }, h('h3', null, 'Khối lượng theo cán bộ phụ trách (việc đang mở)'),
@@ -49,11 +91,13 @@ export async function dashboardView(app, root) {
         body.push(h('section', { class: 'card' },
           h('h3', null, 'Công việc ưu tiên cần chỉ đạo'),
           h('p', { class: 'muted sm' }, `Mức ưu tiên cao hoặc quá hạn, chưa hoàn thành — ${dir.total} việc (${dir.highOpen} ưu tiên cao, ${dir.overdue} quá hạn).`),
-          dir.items.length ? h('div', { class: 'list' }, dir.items.map(taskRow)) : emptyState('Không có công việc ưu tiên hoặc quá hạn.', 'Mọi việc đang theo kế hoạch.')));
+          dir.items.length ? h('div', { class: 'list' }, dir.items.map((t) => taskRow(t, canRemind, reload))) : emptyState('Không có công việc ưu tiên hoặc quá hạn.', 'Mọi việc đang theo kế hoạch.')));
       }
       body.push(h('section', { class: 'card' }, h('h3', null, 'Sắp đến hạn'),
-        d.upcoming.length ? h('div', { class: 'list' }, d.upcoming.map(taskRow)) : emptyState('Không có việc đang mở.')));
+        d.upcoming.length ? h('div', { class: 'list' }, d.upcoming.map((t) => taskRow(t, canRemind, reload))) : emptyState('Không có việc đang mở.')));
     }
     return h('div', null, body);
   }, { loading: { variant: 'kpis', rows: 6 } });
+
+  await render();
 }

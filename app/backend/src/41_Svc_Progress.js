@@ -32,9 +32,18 @@
     });
     Q.Derived.onSubmitted(task.task_id);
     Q.Audit.log(ctx, 'progress.submit', 'TaskUpdate', u.update_id, key);
+    var notified = {};
     Q.Assignments.reviewersFor(ctx.user).forEach(function (r) {
+      notified[r.user_id] = true;
       Q.Notify.send(r.user_id, 'progress_submitted', u.update_id,
         'Có cập nhật tiến độ mới cần duyệt cho ' + task.task_code + ' (' + pct + '%)');
+    });
+    // Thông báo đến cả người phụ trách chính & cán bộ phối hợp (trừ chính người gửi).
+    Q.Assignments.activeOf(task.task_id).forEach(function (a) {
+      if (a.user_id === ctx.user.user_id || notified[a.user_id]) return;
+      notified[a.user_id] = true;
+      Q.Notify.send(a.user_id, 'progress_submitted', u.update_id,
+        'Công việc ' + task.task_code + ' có báo cáo tiến độ mới (' + pct + '%).');
     });
     return { update: Q.Presenters.updates([u])[0], replayed: false };
   };
@@ -71,7 +80,7 @@
     var upd = Q.Repo.updates.find(p.updateId);
     if (!upd) U.fail('NOT_FOUND', 'Không tìm thấy báo cáo tiến độ.');
     P.taskOrFail(ctx, upd.task_id);
-    D.Progress.assertNotSelfReview(upd, ctx.user.user_id);
+    D.Progress.assertNotSelfReview(upd, ctx.user.user_id, ctx.role === 'Admin');
     var want = D.Progress.statusOf(decision);
 
     if (upd.review_status !== 'pending') {
@@ -87,6 +96,24 @@
     });
     Q.Derived.onReviewed(done.task_id, want, done.progress_pct);
     ensureReviewEffects(ctx, done);
+    // KSV/Admin có thể thêm hoặc đổi cán bộ phối hợp ngay khi phê duyệt (nếu việc chưa hoàn thành).
+    if (decision === 'approve' && p.collaboratorUserId !== undefined) {
+      var curTask = Q.Repo.tasks.find(done.task_id);
+      if (curTask && curTask.status !== 'completed') {
+        var active = Q.Assignments.activeOf(curTask.task_id);
+        var primary = D.Assignment.primaryOf(active);
+        var primaryUser = primary && Q.Repo.users.find(primary.user_id);
+        var oldC = D.Assignment.collaboratorOf(active);
+        var nextC = null;
+        if (p.collaboratorUserId) {
+          nextC = Q.Assignments.assigneeOrFail(p.collaboratorUserId, 'collaboratorUserId');
+          P.assertCollaboratorInScope(ctx, primaryUser, nextC, 'collaboratorUserId');
+          D.Assignment.assertCollaboratorDiffers(primary, nextC.user_id);
+        }
+        if (oldC && (!nextC || oldC.user_id !== nextC.user_id)) Q.Assignments.deactivate(oldC);
+        if (nextC && (!oldC || oldC.user_id !== nextC.user_id)) Q.Assignments.addAssignment(ctx, curTask, nextC, 'collaborator');
+      }
+    }
     return { update: Q.Presenters.updates([Q.Repo.updates.find(upd.update_id)])[0], task: Q.Presenters.tasks(ctx, [Q.Repo.tasks.find(upd.task_id)])[0], replayed: false };
   };
 
@@ -102,8 +129,12 @@
     Q.Repo.tasks.all().forEach(function (t) { tasks[t.task_id] = t; });
     var items = Q.Presenters.updates(U.sortBy(list, function (u) { return u.submitted_at + u.update_id; }, 'asc')).map(function (d) {
       var t = tasks[d.taskId];
-      d.task = t ? { taskId: t.task_id, taskCode: t.task_code, title: t.title, dueAt: t.due_at } : null;
-      d.ownSubmission = d.submittedBy.userId === ctx.user.user_id;
+      var tdto = t ? Q.Presenters.tasks(ctx, [t])[0] : null;
+      d.task = tdto ? {
+        taskId: tdto.taskId, taskCode: tdto.taskCode, title: tdto.title, dueAt: tdto.dueAt,
+        primary: tdto.primary, collaborator: tdto.collaborator
+      } : null;
+      d.ownSubmission = ctx.role === 'Admin' ? false : (d.submittedBy.userId === ctx.user.user_id);
       return d;
     });
     return U.paginate(items, p);

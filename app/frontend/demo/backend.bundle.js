@@ -41,7 +41,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     reviewStatus: ['pending', 'approved', 'rejected'],
     assignmentRole: ['primary', 'collaborator'],
     userStatus: ['active', 'inactive'],
-    roleCodes: ['Admin', 'BGD', 'KSV', 'CBTD']
+    roleCodes: ['Admin', 'BGD', 'KSV', 'CBTD'],
+    orgUnits: ['BGD', 'KHDN', 'KHCN', 'Thẩm Định', 'Phòng Giao dịch số 01', 'Phòng Giao dịch số 02', 'Phòng Giao dịch số 03', 'Phòng Giao dịch số 05']
   };
 
   var REVIEW_FIELDS = ['review_status', 'reviewed_by_user_id', 'reviewed_by_email_snapshot', 'reviewed_at', 'review_comment'];
@@ -1078,9 +1079,9 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     completesTask: function (upd, task) {
       return upd.review_status === 'approved' && upd.progress_pct === 100 && task.status !== 'completed';
     },
-    /** R10: người lập không được tự duyệt báo cáo của mình. */
-    assertNotSelfReview: function (upd, userId) {
-      if (upd.submitted_by_user_id === userId) {
+    /** R10: người lập không được tự duyệt báo cáo của mình (trừ Admin). */
+    assertNotSelfReview: function (upd, userId, allowSelf) {
+      if (!allowSelf && upd.submitted_by_user_id === userId) {
         U.fail('FORBIDDEN', 'Không thể tự duyệt báo cáo do chính mình gửi.', { reason: 'SELF_REVIEW' });
       }
     }
@@ -1226,29 +1227,50 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     return !!a && a === b;
   };
 
-  /** Tập user_id thuộc cùng đơn vị (org_unit) với người gọi. */
-  Policy.unitUserIds = function (ctx) {
+  /** Tập user_id thuộc một đơn vị (org_unit) bất kỳ. */
+  Policy.usersInUnit = function (orgUnit) {
     var ids = {};
     Q.Repo.users.all().forEach(function (u) {
-      if (Policy.sameUnit(u.org_unit, ctx.user.org_unit)) ids[u.user_id] = true;
+      if (Policy.sameUnit(u.org_unit, orgUnit)) ids[u.user_id] = true;
     });
     return ids;
   };
 
-  /** Công việc thuộc phạm vi đơn vị: có ít nhất 1 phân công hiệu lực (primary/collaborator) thuộc cùng org_unit. */
-  Policy.unitTaskIds = function (ctx) {
-    var users = Policy.unitUserIds(ctx), ids = {};
+  /** Tập user_id thuộc cùng đơn vị (org_unit) với người gọi. */
+  Policy.unitUserIds = function (ctx) { return Policy.usersInUnit(ctx.user.org_unit); };
+
+  /** Công việc thuộc một đơn vị: có ít nhất 1 phân công hiệu lực (primary/collaborator) thuộc orgUnit. */
+  Policy.taskIdsForUnit = function (orgUnit) {
+    var users = Policy.usersInUnit(orgUnit), ids = {};
     Q.Repo.assignments.all().forEach(function (a) {
       if (a.active && users[a.user_id]) ids[a.task_id] = true;
     });
     return ids;
   };
 
-  /** Chặn KSV giao việc / chuyển giao / gắn phối hợp cho CBTD khác đơn vị. */
+  /** Công việc thuộc phạm vi đơn vị của người gọi. */
+  Policy.unitTaskIds = function (ctx) { return Policy.taskIdsForUnit(ctx.user.org_unit); };
+
+  /** Chặn KSV giao việc / chuyển giao cho cán bộ khác đơn vị. */
   Policy.assertUserInUnitScope = function (ctx, targetUser, field) {
     if (!Policy.isUnitScoped(ctx)) return;
     if (!targetUser || !Policy.sameUnit(ctx.user.org_unit, targetUser.org_unit)) {
-      U.invalid(field, 'KSV chỉ được giao việc cho cán bộ tín dụng cùng phòng/đơn vị.');
+      U.invalid(field, 'KSV chỉ được giao việc cho cán bộ (KSV/CBTD) cùng phòng/đơn vị.');
+    }
+  };
+
+  /** Quy tắc người phối hợp: cùng đơn vị với người gọi/phụ trách chính HOẶC thuộc đơn vị Thẩm Định. */
+  Policy.isAllowedCollaborator = function (ctx, primaryUser, targetUser) {
+    if (!targetUser) return false;
+    if (Policy.sameUnit(targetUser.org_unit, 'Thẩm Định')) return true;
+    var baseUnit = Policy.isUnitScoped(ctx) ? ctx.user.org_unit : (primaryUser && primaryUser.org_unit);
+    if (!baseUnit) return !Policy.isUnitScoped(ctx);
+    return Policy.sameUnit(targetUser.org_unit, baseUnit);
+  };
+
+  Policy.assertCollaboratorInScope = function (ctx, primaryUser, targetUser, field) {
+    if (!Policy.isAllowedCollaborator(ctx, primaryUser, targetUser)) {
+      U.invalid(field, 'Người phối hợp phải thuộc cùng đơn vị hoặc đơn vị Thẩm Định.');
     }
   };
 
@@ -1568,12 +1590,12 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
     activeOf: function (taskId) { return Q.Repo.assignments.activeForTask(taskId); },
 
-    /** Người dùng CBTD đang hoạt động hợp lệ để phân công; sai thì báo lỗi VALIDATION tại trường field. */
+    /** Người dùng KSV hoặc CBTD đang hoạt động hợp lệ để phân công; sai thì báo lỗi VALIDATION tại trường field. */
     assigneeOrFail: function (userId, field) {
       var u = Q.Repo.users.find(userId);
       var role = u && Q.Repo.roles.find(u.role_id);
-      if (!u || u.status !== 'active' || !role || role.code !== 'CBTD') {
-        U.invalid(field, 'Người được giao phải là cán bộ tín dụng (CBTD) đang hoạt động.');
+      if (!u || u.status !== 'active' || !role || (role.code !== 'CBTD' && role.code !== 'KSV')) {
+        U.invalid(field, 'Người được giao phải là KSV hoặc CBTD đang hoạt động.');
       }
       return u;
     },
@@ -1751,7 +1773,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         edit: open && P.has(ctx, 'task.update'),
         transfer: open && P.has(ctx, 'task.transfer'),
         archive: !t.archived_at && P.has(ctx, 'task.update'),
-        review: P.has(ctx, 'progress.review')
+        review: P.has(ctx, 'progress.review'),
+        remind: open && ['Admin', 'BGD', 'KSV'].indexOf(ctx.role) >= 0 && (t.priority === 'high' || D.Task.isLate(t, U.today()))
       }
     };
   };
@@ -1780,9 +1803,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     P.assertUserInUnitScope(ctx, primary, 'primaryUserId');
     var collab = null;
     if (p.collaboratorUserId) {
+      if (P.isScoped(ctx)) U.fail('FORBIDDEN', 'CBTD không tự chọn cán bộ phối hợp; do KSV đơn vị phân công.');
       if (p.collaboratorUserId === p.primaryUserId) U.invalid('collaboratorUserId', 'Người phối hợp phải khác người phụ trách chính.');
       collab = Q.Assignments.assigneeOrFail(p.collaboratorUserId, 'collaboratorUserId');
-      P.assertUserInUnitScope(ctx, collab, 'collaboratorUserId');
+      P.assertCollaboratorInScope(ctx, primary, collab, 'collaboratorUserId');
     }
 
     var id = Q.Repo.tasks.nextId(), now = U.isoNow();
@@ -1844,6 +1868,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     P.assertUserInUnitScope(ctx, next, 'newPrimaryUserId');
     var active = Q.Assignments.activeOf(task.task_id);
     var cur = D.Assignment.primaryOf(active);
+    var curUser = cur && Q.Repo.users.find(cur.user_id);
+    if (curUser && !P.sameUnit(curUser.org_unit, next.org_unit)) {
+      U.invalid('newPrimaryUserId', 'Chỉ được chuyển giao cho cán bộ (KSV/CBTD) trong cùng đơn vị.');
+    }
     if (cur && cur.user_id === next.user_id) U.invalid('newPrimaryUserId', 'Người này đang là người phụ trách chính.');
     var key = 'evt-task.transfer-' + meta.requestId;
     if (Q.Audit.has(key)) return { task: dtoOf(ctx, task.task_id), replayed: true };
@@ -1867,9 +1895,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var primary = D.Assignment.primaryOf(active);
     var oldC = D.Assignment.collaboratorOf(active);
     var next = null;
+    var primaryUser = primary && Q.Repo.users.find(primary.user_id);
     if (p.userId) {
       next = Q.Assignments.assigneeOrFail(p.userId, 'userId');
-      P.assertUserInUnitScope(ctx, next, 'userId');
+      P.assertCollaboratorInScope(ctx, primaryUser, next, 'userId');
       D.Assignment.assertCollaboratorDiffers(primary, next.user_id);
       if (oldC && oldC.user_id === next.user_id) return { task: dtoOf(ctx, task.task_id) };
     }
@@ -1889,6 +1918,33 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     Q.Repo.tasks.update(task.task_id, { archived_at: archive ? U.isoNow() : '', updated_at: U.isoNow() });
     Q.Audit.log(ctx, archive ? 'task.archive' : 'task.restore', 'Task', task.task_id, 'evt-task.archive-' + meta.requestId);
     return { task: dtoOf(ctx, task.task_id) };
+  };
+
+  /** Nhắc việc / cảnh báo đến CBTD và người phối hợp đối với việc ưu tiên cao hoặc quá hạn (Admin/BGD/KSV). */
+  T.remind = function (ctx, p, meta) {
+    if (['Admin', 'BGD', 'KSV'].indexOf(ctx.role) < 0) {
+      U.fail('FORBIDDEN', 'Bạn không có quyền gửi nhắc việc.');
+    }
+    var task = P.taskOrFail(ctx, p && p.taskId);
+    D.Task.assertEditable(task);
+    var late = D.Task.isLate(task, U.today());
+    if (task.priority !== 'high' && !late) {
+      U.fail('CONFLICT', 'Chỉ gửi nhắc việc đối với công việc ưu tiên cao hoặc quá hạn.');
+    }
+    var key = 'evt-task.remind-' + meta.requestId;
+    if (Q.Audit.has(key)) return { notified: 0, replayed: true };
+    var note = U.str(p && p.note, { field: 'note', label: 'Ghi chú nhắc việc', max: 500 });
+    var active = Q.Assignments.activeOf(task.task_id), sent = 0, seen = {};
+    var tag = late ? 'Quá hạn' : 'Ưu tiên cao';
+    var msg = 'Nhắc việc [' + tag + '] ' + task.task_code + ': ' + task.title + ' (hạn ' + task.due_at + ')' + (note ? ' — ' + note : '');
+    active.forEach(function (a) {
+      if (a.user_id === ctx.user.user_id || seen[a.user_id]) return;
+      seen[a.user_id] = true;
+      Q.Notify.send(a.user_id, 'task_reminder', task.task_id, msg);
+      sent++;
+    });
+    Q.Audit.log(ctx, 'task.remind', 'Task', task.task_id, key);
+    return { notified: sent, replayed: false };
   };
 })(QLCV);
 
@@ -1927,9 +1983,18 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     });
     Q.Derived.onSubmitted(task.task_id);
     Q.Audit.log(ctx, 'progress.submit', 'TaskUpdate', u.update_id, key);
+    var notified = {};
     Q.Assignments.reviewersFor(ctx.user).forEach(function (r) {
+      notified[r.user_id] = true;
       Q.Notify.send(r.user_id, 'progress_submitted', u.update_id,
         'Có cập nhật tiến độ mới cần duyệt cho ' + task.task_code + ' (' + pct + '%)');
+    });
+    // Thông báo đến cả người phụ trách chính & cán bộ phối hợp (trừ chính người gửi).
+    Q.Assignments.activeOf(task.task_id).forEach(function (a) {
+      if (a.user_id === ctx.user.user_id || notified[a.user_id]) return;
+      notified[a.user_id] = true;
+      Q.Notify.send(a.user_id, 'progress_submitted', u.update_id,
+        'Công việc ' + task.task_code + ' có báo cáo tiến độ mới (' + pct + '%).');
     });
     return { update: Q.Presenters.updates([u])[0], replayed: false };
   };
@@ -1966,7 +2031,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var upd = Q.Repo.updates.find(p.updateId);
     if (!upd) U.fail('NOT_FOUND', 'Không tìm thấy báo cáo tiến độ.');
     P.taskOrFail(ctx, upd.task_id);
-    D.Progress.assertNotSelfReview(upd, ctx.user.user_id);
+    D.Progress.assertNotSelfReview(upd, ctx.user.user_id, ctx.role === 'Admin');
     var want = D.Progress.statusOf(decision);
 
     if (upd.review_status !== 'pending') {
@@ -1982,6 +2047,24 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     });
     Q.Derived.onReviewed(done.task_id, want, done.progress_pct);
     ensureReviewEffects(ctx, done);
+    // KSV/Admin có thể thêm hoặc đổi cán bộ phối hợp ngay khi phê duyệt (nếu việc chưa hoàn thành).
+    if (decision === 'approve' && p.collaboratorUserId !== undefined) {
+      var curTask = Q.Repo.tasks.find(done.task_id);
+      if (curTask && curTask.status !== 'completed') {
+        var active = Q.Assignments.activeOf(curTask.task_id);
+        var primary = D.Assignment.primaryOf(active);
+        var primaryUser = primary && Q.Repo.users.find(primary.user_id);
+        var oldC = D.Assignment.collaboratorOf(active);
+        var nextC = null;
+        if (p.collaboratorUserId) {
+          nextC = Q.Assignments.assigneeOrFail(p.collaboratorUserId, 'collaboratorUserId');
+          P.assertCollaboratorInScope(ctx, primaryUser, nextC, 'collaboratorUserId');
+          D.Assignment.assertCollaboratorDiffers(primary, nextC.user_id);
+        }
+        if (oldC && (!nextC || oldC.user_id !== nextC.user_id)) Q.Assignments.deactivate(oldC);
+        if (nextC && (!oldC || oldC.user_id !== nextC.user_id)) Q.Assignments.addAssignment(ctx, curTask, nextC, 'collaborator');
+      }
+    }
     return { update: Q.Presenters.updates([Q.Repo.updates.find(upd.update_id)])[0], task: Q.Presenters.tasks(ctx, [Q.Repo.tasks.find(upd.task_id)])[0], replayed: false };
   };
 
@@ -1997,8 +2080,12 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     Q.Repo.tasks.all().forEach(function (t) { tasks[t.task_id] = t; });
     var items = Q.Presenters.updates(U.sortBy(list, function (u) { return u.submitted_at + u.update_id; }, 'asc')).map(function (d) {
       var t = tasks[d.taskId];
-      d.task = t ? { taskId: t.task_id, taskCode: t.task_code, title: t.title, dueAt: t.due_at } : null;
-      d.ownSubmission = d.submittedBy.userId === ctx.user.user_id;
+      var tdto = t ? Q.Presenters.tasks(ctx, [t])[0] : null;
+      d.task = tdto ? {
+        taskId: tdto.taskId, taskCode: tdto.taskCode, title: tdto.title, dueAt: tdto.dueAt,
+        primary: tdto.primary, collaborator: tdto.collaborator
+      } : null;
+      d.ownSubmission = ctx.role === 'Admin' ? false : (d.submittedBy.userId === ctx.user.user_id);
       return d;
     });
     return U.paginate(items, p);
@@ -2151,22 +2238,44 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var page = U.paginate(rows, p);
     page.items = page.items.map(function (u) { return Q.Presenters.user(u, roles); });
     page.roles = Object.keys(roles).map(function (k) { return { roleId: roles[k].role_id, code: roles[k].code, name: roles[k].name }; });
+    page.orgUnits = Q.Enums.orgUnits.slice();
     page.counts = userCounts(Q.Repo.users.all(), roles);
     return page;
   };
 
-  /** Danh sách chọn người thực hiện: KSV thấy CBTD cùng phòng; Admin/BGD thấy mọi CBTD; CBTD chỉ thấy chính mình (R6). */
-  Users.options = function (ctx) {
-    var cbtdId = Q.Repo.roles.idByCode('CBTD');
-    if (!P.isScoped(ctx) && !(P.has(ctx, 'task.create') || P.has(ctx, 'task.transfer') || P.has(ctx, 'task.update'))) {
+  /** Danh sách chọn người thực hiện: BGD/Admin thấy toàn bộ KSV+CBTD; KSV thấy KSV+CBTD cùng phòng (+ Thẩm Định khi chọn phối hợp); CBTD chỉ thấy chính mình (R6). */
+  Users.options = function (ctx, p) {
+    p = p || {};
+    var cbtdId = Q.Repo.roles.idByCode('CBTD'), ksvId = Q.Repo.roles.idByCode('KSV');
+    if (!P.isScoped(ctx) && !(P.has(ctx, 'task.create') || P.has(ctx, 'task.transfer') || P.has(ctx, 'task.update') || P.has(ctx, 'progress.review'))) {
       U.fail('FORBIDDEN', 'Bạn không có quyền thực hiện thao tác này.');
     }
-    var list = P.isScoped(ctx)
-      ? [ctx.user]
-      : Q.Repo.users.byRole(cbtdId).filter(function (u) {
-          return u.status === 'active' && (!P.isUnitScoped(ctx) || P.sameUnit(u.org_unit, ctx.user.org_unit));
-        });
-    return { items: list.map(function (u) { return { userId: u.user_id, fullName: u.full_name, orgUnit: u.org_unit, employeeCode: u.employee_code }; }) };
+    var isCollab = p.mode === 'collaborator';
+    if (P.isScoped(ctx) && !isCollab) {
+      return { items: [{ userId: ctx.user.user_id, fullName: ctx.user.full_name, orgUnit: ctx.user.org_unit, employeeCode: ctx.user.employee_code, roleCode: 'CBTD' }] };
+    }
+    var roles = roleMap();
+    var allAssignees = Q.Repo.users.byRole(cbtdId).concat(Q.Repo.users.byRole(ksvId)).filter(function (u) { return u.status === 'active'; });
+    var baseUnit = P.isUnitScoped(ctx) ? ctx.user.org_unit : (p.unit || '');
+    if (!baseUnit && p.primaryUserId) {
+      var pu = Q.Repo.users.find(p.primaryUserId);
+      if (pu) baseUnit = pu.org_unit;
+    }
+    var list = allAssignees.filter(function (u) {
+      if (isCollab) {
+        if (P.sameUnit(u.org_unit, 'Thẩm Định')) return true;
+        return baseUnit ? P.sameUnit(u.org_unit, baseUnit) : !P.isUnitScoped(ctx);
+      }
+      if (P.isUnitScoped(ctx)) return P.sameUnit(u.org_unit, ctx.user.org_unit);
+      return baseUnit ? P.sameUnit(u.org_unit, baseUnit) : true;
+    });
+    list = U.sortBy(list, function (u) { return u.org_unit + u.full_name; }, 'asc');
+    return {
+      items: list.map(function (u) {
+        var r = roles[u.role_id];
+        return { userId: u.user_id, fullName: u.full_name, orgUnit: u.org_unit, employeeCode: u.employee_code, roleCode: r ? r.code : '' };
+      })
+    };
   };
 
   Users.create = function (ctx, p, meta) {
@@ -2249,52 +2358,73 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     };
   };
 
-  /** Số liệu chung trên phạm vi được xem. */
-  Dash.get = function (ctx) {
+  function dashboardTasksFor(ctx, orgUnit) {
+    var unit = (ctx.role === 'KSV' || ctx.role === 'CBTD') ? ctx.user.org_unit : (orgUnit || '');
+    var tasks = Q.Repo.tasks.all().filter(function (t) { return !t.archived_at; });
+    if (unit) {
+      var unitIds = P.taskIdsForUnit(unit);
+      tasks = tasks.filter(function (t) { return !!unitIds[t.task_id]; });
+    }
+    return { tasks: tasks, selectedOrgUnit: unit };
+  }
+
+  /** Số liệu chung trên phạm vi đơn vị (Admin/BGD lọc theo đơn vị hoặc xem tất cả; KSV & CBTD xem tương đương theo đơn vị mình). */
+  Dash.get = function (ctx, p) {
     P.require(ctx, 'dashboard.view');
+    p = p || {};
     var today = U.today();
-    var tasks = P.visibleTasks(ctx).filter(function (t) { return !t.archived_at; });
+    var scoped = dashboardTasksFor(ctx, p.orgUnit);
+    var tasks = scoped.tasks;
     var open = tasks.filter(function (t) { return t.status !== 'completed'; });
     function n(status) { return tasks.filter(function (t) { return t.status === status; }).length; }
     var overdue = open.filter(function (t) { return t.due_at < today; });   // hạn = hôm nay chưa tính quá hạn
+    var custIds = {};
+    tasks.forEach(function (t) { custIds[t.customer_id] = true; });
+    var customerCount = scoped.selectedOrgUnit
+      ? Q.Repo.customers.all().filter(function (c) { return !c.archived_at && custIds[c.customer_id]; }).length
+      : Q.Repo.customers.all().filter(function (c) { return !c.archived_at; }).length;
     var kpis = {
       inProgress: n('in_progress'), notStarted: n('not_started'), completed: n('completed'),
       overdue: overdue.length, total: tasks.length,
       dueToday: open.filter(function (t) { return t.due_at === today; }).length,
       completionRate: tasks.length ? Math.round(n('completed') * 100 / tasks.length) : 0,
-      customers: P.visibleCustomers(ctx).filter(function (c) { return !c.archived_at; }).length
+      customers: customerCount
     };
-    var out = { kpis: kpis, today: today, byStatus: [
-      { status: 'not_started', count: kpis.notStarted }, { status: 'in_progress', count: kpis.inProgress },
-      { status: 'completed', count: kpis.completed }] };
+    var out = {
+      kpis: kpis, today: today,
+      orgUnits: Q.Enums.orgUnits.slice(),
+      selectedOrgUnit: scoped.selectedOrgUnit,
+      byStatus: [
+        { status: 'not_started', count: kpis.notStarted }, { status: 'in_progress', count: kpis.inProgress },
+        { status: 'completed', count: kpis.completed }]
+    };
 
     var visible = {};
     tasks.forEach(function (t) { visible[t.task_id] = true; });
     if (P.has(ctx, 'progress.review')) {
-      var reviewTasks = P.isUnitScoped(ctx) ? tasks : Q.Repo.tasks.all();
-      kpis.pendingReviews = reviewTasks.reduce(function (s, t) { return s + (t.pending_updates || 0); }, 0);
+      kpis.pendingReviews = tasks.reduce(function (s, t) { return s + (t.pending_updates || 0); }, 0);
     }
-    if (!P.isScoped(ctx)) {
-      var rows = {};
-      Q.Repo.assignments.all().forEach(function (a) {
-        if (!a.active || a.assignment_role !== 'primary' || !visible[a.task_id]) return;
-        var t = Q.Repo.tasks.find(a.task_id), u = Q.Repo.users.find(a.user_id);
-        if (t.status === 'completed') return;
-        var r = rows[a.user_id] = rows[a.user_id] || { userId: a.user_id, name: u ? u.full_name : a.user_id, open: 0, overdue: 0 };
-        r.open++; if (t.due_at < today) r.overdue++;
-      });
-      out.byAssignee = Object.keys(rows).map(function (k) { return rows[k]; }).sort(function (a, b) { return b.open - a.open; });
-    }
+    var rows = {};
+    Q.Repo.assignments.all().forEach(function (a) {
+      if (!a.active || a.assignment_role !== 'primary' || !visible[a.task_id]) return;
+      var t = Q.Repo.tasks.find(a.task_id), u = Q.Repo.users.find(a.user_id);
+      if (t.status === 'completed') return;
+      var r = rows[a.user_id] = rows[a.user_id] || { userId: a.user_id, name: u ? u.full_name : a.user_id, open: 0, overdue: 0 };
+      r.open++; if (t.due_at < today) r.overdue++;
+    });
+    out.byAssignee = Object.keys(rows).map(function (k) { return rows[k]; }).sort(function (a, b) { return b.open - a.open; });
     var soon = U.sortBy(open, function (t) { return t.due_at + t.task_code; }, 'asc').slice(0, 5);
     out.upcoming = Q.Presenters.tasks(ctx, soon);
     return out;
   };
 
   /** R15 – công việc ưu tiên cho Giám đốc: (ưu tiên cao HOẶC quá hạn) VÀ chưa hoàn thành. */
-  Dash.director = function (ctx) {
+  Dash.director = function (ctx, p) {
     P.require(ctx, 'dashboard.view_director');
+    p = p || {};
     var today = U.today();
-    var rows = P.visibleTasks(ctx).filter(function (t) {
+    var scoped = dashboardTasksFor(ctx, p.orgUnit);
+    var rows = scoped.tasks.filter(function (t) {
       return D.Task.isOpen(t) && (t.priority === 'high' || D.Task.isLate(t, today));
     });
     rows = U.sortBy(rows, function (t) { return (t.due_at < today ? '0' : '1') + t.due_at + t.task_code; }, 'asc');
@@ -2311,10 +2441,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
    * Tổng quan trong MỘT request: số liệu chung, và phần của Giám đốc nếu người dùng có quyền.
    * Thay cho hai lời gọi dashboard.get + dashboard.director (mỗi lời gọi phải xác thực và nạp lại dữ liệu).
    */
-  Dash.overview = function (ctx) {
+  Dash.overview = function (ctx, p) {
     return {
-      dashboard: Dash.get(ctx),
-      director: P.has(ctx, 'dashboard.view_director') ? Dash.director(ctx) : null
+      dashboard: Dash.get(ctx, p),
+      director: P.has(ctx, 'dashboard.view_director') ? Dash.director(ctx, p) : null
     };
   };
 
@@ -2353,7 +2483,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   /** Xác định đường dẫn điều hướng từ loại sự kiện và bản ghi gốc (K-06). */
   function targetHashOf(r, canReview) {
     var id = r.source_record_id, ev = r.event_type;
-    if (ev === 'task_completed') return '#/tasks/' + id;
+    if (ev === 'task_completed' || ev === 'task_reminder') return '#/tasks/' + id;
     if (ev === 'task_assigned') {
       var a = Q.Repo.assignments.find(id);
       return a ? '#/tasks/' + a.task_id : '#/tasks';
@@ -2799,6 +2929,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     'task.transfer': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'AuditLogs'], fn: Q.TaskService.transfer },
     'task.setCollaborator': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'AuditLogs'], fn: Q.TaskService.setCollaborator },
     'task.archive': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'AuditLogs'], fn: Q.TaskService.archive },
+    'task.remind': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'Notifications', 'AuditLogs'], fn: Q.TaskService.remind },
 
     'progress.submit': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'AuditLogs'], fn: Q.ProgressService.submit },
     'progress.review': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'AuditLogs'], fn: Q.ProgressService.review },

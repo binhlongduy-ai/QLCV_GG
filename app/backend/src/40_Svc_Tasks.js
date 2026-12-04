@@ -70,7 +70,8 @@
         edit: open && P.has(ctx, 'task.update'),
         transfer: open && P.has(ctx, 'task.transfer'),
         archive: !t.archived_at && P.has(ctx, 'task.update'),
-        review: P.has(ctx, 'progress.review')
+        review: P.has(ctx, 'progress.review'),
+        remind: open && ['Admin', 'BGD', 'KSV'].indexOf(ctx.role) >= 0 && (t.priority === 'high' || D.Task.isLate(t, U.today()))
       }
     };
   };
@@ -99,9 +100,10 @@
     P.assertUserInUnitScope(ctx, primary, 'primaryUserId');
     var collab = null;
     if (p.collaboratorUserId) {
+      if (P.isScoped(ctx)) U.fail('FORBIDDEN', 'CBTD không tự chọn cán bộ phối hợp; do KSV đơn vị phân công.');
       if (p.collaboratorUserId === p.primaryUserId) U.invalid('collaboratorUserId', 'Người phối hợp phải khác người phụ trách chính.');
       collab = Q.Assignments.assigneeOrFail(p.collaboratorUserId, 'collaboratorUserId');
-      P.assertUserInUnitScope(ctx, collab, 'collaboratorUserId');
+      P.assertCollaboratorInScope(ctx, primary, collab, 'collaboratorUserId');
     }
 
     var id = Q.Repo.tasks.nextId(), now = U.isoNow();
@@ -163,6 +165,10 @@
     P.assertUserInUnitScope(ctx, next, 'newPrimaryUserId');
     var active = Q.Assignments.activeOf(task.task_id);
     var cur = D.Assignment.primaryOf(active);
+    var curUser = cur && Q.Repo.users.find(cur.user_id);
+    if (curUser && !P.sameUnit(curUser.org_unit, next.org_unit)) {
+      U.invalid('newPrimaryUserId', 'Chỉ được chuyển giao cho cán bộ (KSV/CBTD) trong cùng đơn vị.');
+    }
     if (cur && cur.user_id === next.user_id) U.invalid('newPrimaryUserId', 'Người này đang là người phụ trách chính.');
     var key = 'evt-task.transfer-' + meta.requestId;
     if (Q.Audit.has(key)) return { task: dtoOf(ctx, task.task_id), replayed: true };
@@ -186,9 +192,10 @@
     var primary = D.Assignment.primaryOf(active);
     var oldC = D.Assignment.collaboratorOf(active);
     var next = null;
+    var primaryUser = primary && Q.Repo.users.find(primary.user_id);
     if (p.userId) {
       next = Q.Assignments.assigneeOrFail(p.userId, 'userId');
-      P.assertUserInUnitScope(ctx, next, 'userId');
+      P.assertCollaboratorInScope(ctx, primaryUser, next, 'userId');
       D.Assignment.assertCollaboratorDiffers(primary, next.user_id);
       if (oldC && oldC.user_id === next.user_id) return { task: dtoOf(ctx, task.task_id) };
     }
@@ -208,5 +215,32 @@
     Q.Repo.tasks.update(task.task_id, { archived_at: archive ? U.isoNow() : '', updated_at: U.isoNow() });
     Q.Audit.log(ctx, archive ? 'task.archive' : 'task.restore', 'Task', task.task_id, 'evt-task.archive-' + meta.requestId);
     return { task: dtoOf(ctx, task.task_id) };
+  };
+
+  /** Nhắc việc / cảnh báo đến CBTD và người phối hợp đối với việc ưu tiên cao hoặc quá hạn (Admin/BGD/KSV). */
+  T.remind = function (ctx, p, meta) {
+    if (['Admin', 'BGD', 'KSV'].indexOf(ctx.role) < 0) {
+      U.fail('FORBIDDEN', 'Bạn không có quyền gửi nhắc việc.');
+    }
+    var task = P.taskOrFail(ctx, p && p.taskId);
+    D.Task.assertEditable(task);
+    var late = D.Task.isLate(task, U.today());
+    if (task.priority !== 'high' && !late) {
+      U.fail('CONFLICT', 'Chỉ gửi nhắc việc đối với công việc ưu tiên cao hoặc quá hạn.');
+    }
+    var key = 'evt-task.remind-' + meta.requestId;
+    if (Q.Audit.has(key)) return { notified: 0, replayed: true };
+    var note = U.str(p && p.note, { field: 'note', label: 'Ghi chú nhắc việc', max: 500 });
+    var active = Q.Assignments.activeOf(task.task_id), sent = 0, seen = {};
+    var tag = late ? 'Quá hạn' : 'Ưu tiên cao';
+    var msg = 'Nhắc việc [' + tag + '] ' + task.task_code + ': ' + task.title + ' (hạn ' + task.due_at + ')' + (note ? ' — ' + note : '');
+    active.forEach(function (a) {
+      if (a.user_id === ctx.user.user_id || seen[a.user_id]) return;
+      seen[a.user_id] = true;
+      Q.Notify.send(a.user_id, 'task_reminder', task.task_id, msg);
+      sent++;
+    });
+    Q.Audit.log(ctx, 'task.remind', 'Task', task.task_id, key);
+    return { notified: sent, replayed: false };
   };
 })(QLCV);

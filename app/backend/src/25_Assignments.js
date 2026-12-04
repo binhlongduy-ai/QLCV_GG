@@ -24,12 +24,12 @@
 
     activeOf: function (taskId) { return Q.Repo.assignments.activeForTask(taskId); },
 
-    /** Người dùng CBTD đang hoạt động hợp lệ để phân công; sai thì báo lỗi VALIDATION tại trường field. */
+    /** Người dùng KSV hoặc CBTD đang hoạt động hợp lệ để phân công; sai thì báo lỗi VALIDATION tại trường field. */
     assigneeOrFail: function (userId, field) {
       var u = Q.Repo.users.find(userId);
       var role = u && Q.Repo.roles.find(u.role_id);
-      if (!u || u.status !== 'active' || !role || role.code !== 'CBTD') {
-        U.invalid(field, 'Người được giao phải là cán bộ tín dụng (CBTD) đang hoạt động.');
+      if (!u || u.status !== 'active' || !role || (role.code !== 'CBTD' && role.code !== 'KSV')) {
+        U.invalid(field, 'Người được giao phải là KSV hoặc CBTD đang hoạt động.');
       }
       return u;
     },

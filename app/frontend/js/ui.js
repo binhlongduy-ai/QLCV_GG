@@ -24,7 +24,7 @@ export const L = {
     'user.create': 'Tạo người dùng', 'user.update': 'Sửa người dùng', 'customer.create': 'Tạo khách hàng',
     'customer.update': 'Sửa khách hàng', 'customer.archive': 'Lưu trữ khách hàng', 'customer.restore': 'Khôi phục khách hàng',
     'task.create': 'Tạo công việc', 'task.assign': 'Phân công', 'task.transfer': 'Chuyển giao', 'task.update': 'Sửa công việc',
-    'task.start': 'Bắt đầu công việc', 'task.archive': 'Lưu trữ công việc', 'task.restore': 'Khôi phục công việc',
+    'task.start': 'Bắt đầu công việc', 'task.archive': 'Lưu trữ công việc', 'task.restore': 'Khôi phục công việc', 'task.remind': 'Nhắc việc',
     'progress.submit': 'Gửi tiến độ', 'progress.approve': 'Duyệt tiến độ', 'progress.reject': 'Từ chối tiến độ',
     'task.auto_complete': 'Tự động hoàn thành', 'admin.backup': 'Sao lưu', 'admin.reconcile': 'Vá dữ liệu'
   }

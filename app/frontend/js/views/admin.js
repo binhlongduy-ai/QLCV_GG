@@ -152,26 +152,47 @@ export async function adminHomeView(app, root) {
 export async function adminUsersView(app, root) {
   let page = 1, q = '', timer;
   const results = h('div');
-  let roles = [];
-  const form = (u, done) => formDialog({
-    title: u ? 'Sửa người dùng' : 'Thêm người dùng', submitLabel: u ? 'Lưu' : 'Thêm',
-    intro: u ? 'Email không đổi được vì được lưu làm bằng chứng trong lịch sử. Không xóa người dùng; chỉ vô hiệu hóa.' : 'Email phải là tài khoản Google đăng nhập của cán bộ.',
-    fields: [
-      { name: 'email', label: 'Email Google', type: 'email', required: true, value: u && u.email, maxlength: 254, ...(u ? { readonly: true } : {}) },
-      { name: 'employeeCode', label: 'Mã cán bộ', type: 'text', required: true, value: u && u.employeeCode, maxlength: 30 },
-      { name: 'fullName', label: 'Họ tên', type: 'text', required: true, value: u && u.fullName, maxlength: 200 },
-      { name: 'orgUnit', label: 'Đơn vị', type: 'text', required: true, value: u && u.orgUnit, maxlength: 100 },
-      { name: 'roleId', label: 'Vai trò', type: 'select', required: true, value: u && u.roleId, options: opts(roles, 'roleId', (r) => lbl(L.role, r.code), '— Chọn vai trò —') },
-      u && { name: 'status', label: 'Trạng thái', type: 'select', value: u.status, options: mapOptions(L.ustatus) }
-    ].filter(Boolean),
-    onSubmit: async (v, { requestId }) => {
-      if (u) await api.call('user.update', { userId: u.userId, employeeCode: v.employeeCode, fullName: v.fullName, orgUnit: v.orgUnit, roleId: v.roleId, status: v.status }, { requestId });
-      else await api.call('user.create', { email: v.email, employeeCode: v.employeeCode, fullName: v.fullName, orgUnit: v.orgUnit, roleId: v.roleId }, { requestId });
-      toast('Đã lưu', 'ok'); done();
+  let roles = [], orgUnits = ['BGD', 'KHDN', 'KHCN', 'Thẩm Định', 'Phòng Giao dịch số 01', 'Phòng Giao dịch số 02', 'Phòng Giao dịch số 03', 'Phòng Giao dịch số 05'];
+  const form = (u, done) => {
+    const unitOpts = (cur) => {
+      const base = orgUnits.map((x) => ({ value: x, label: x }));
+      if (cur && !orgUnits.includes(cur)) base.unshift({ value: cur, label: cur + ' (cũ)' });
+      return [{ value: '', label: '— Chọn đơn vị —' }, ...base];
+    };
+    const dlg = formDialog({
+      title: u ? 'Sửa người dùng' : 'Thêm người dùng', submitLabel: u ? 'Lưu' : 'Thêm',
+      intro: u ? 'Email không đổi được vì được lưu làm bằng chứng trong lịch sử. Không xóa người dùng; chỉ vô hiệu hóa.' : 'Email phải là tài khoản Google đăng nhập của cán bộ.',
+      fields: [
+        { name: 'email', label: 'Email Google', type: 'email', required: true, value: u && u.email, maxlength: 254, ...(u ? { readonly: true } : {}) },
+        { name: 'employeeCode', label: 'Mã cán bộ', type: 'text', required: true, value: u && u.employeeCode, maxlength: 30 },
+        { name: 'fullName', label: 'Họ tên', type: 'text', required: true, value: u && u.fullName, maxlength: 200 },
+        { name: 'roleId', label: 'Vai trò', type: 'select', required: true, value: u && u.roleId, options: opts(roles, 'roleId', (r) => lbl(L.role, r.code), '— Chọn vai trò —') },
+        { name: 'orgUnit', label: 'Đơn vị', type: 'select', required: true, value: u && u.orgUnit, options: unitOpts(u && u.orgUnit) },
+        u && { name: 'status', label: 'Trạng thái', type: 'select', value: u.status, options: mapOptions(L.ustatus) }
+      ].filter(Boolean),
+      onSubmit: async (v, { requestId }) => {
+        if (u) await api.call('user.update', { userId: u.userId, employeeCode: v.employeeCode, fullName: v.fullName, orgUnit: v.orgUnit, roleId: v.roleId, status: v.status }, { requestId });
+        else await api.call('user.create', { email: v.email, employeeCode: v.employeeCode, fullName: v.fullName, orgUnit: v.orgUnit, roleId: v.roleId }, { requestId });
+        toast('Đã lưu', 'ok'); done();
+      }
+    });
+    const roleSel = dlg.el.querySelector('select[name="roleId"]');
+    const unitSel = dlg.el.querySelector('select[name="orgUnit"]');
+    if (roleSel && unitSel) {
+      const syncAdminUnit = () => {
+        const r = roles.find((x) => x.roleId === roleSel.value);
+        const isAdm = r && r.code === 'Admin';
+        if (isAdm && !Array.from(unitSel.options).some((o) => o.value === 'Hội sở')) {
+          unitSel.insertBefore(h('option', { value: 'Hội sở' }, 'Hội sở (Admin)'), unitSel.options[1] || null);
+        }
+      };
+      roleSel.addEventListener('change', syncAdminUnit);
+      syncAdminUnit();
     }
-  });
+  };
   const fetchPage = listLoader(results, () => api.callCached('user.list', { q, page, pageSize: 20 }, { ttl: 60000 }), (res) => {
     roles = res.roles;
+    if (res.orgUnits && res.orgUnits.length) orgUnits = res.orgUnits;
     return res.total ? h('div', null,
         h('table', { class: 'tbl rwd' }, h('thead', null, h('tr', null, ['Mã', 'Họ tên', 'Email', 'Vai trò', 'Đơn vị', 'Trạng thái', ''].map((x) => h('th', null, x)))),
           h('tbody', null, res.items.map((u) => h('tr', { class: u.status === 'inactive' ? 'muted' : '' },
@@ -254,7 +275,7 @@ export async function adminSystemView(app, root) {
         !integ.ok && h('ul', { class: 'plain' }, integ.issues.map((i) => h('li', null, `${i.table} ${i.id}: ${i.message}`))),
         h('p', { class: 'muted sm' }, 'Kiểm tra lúc ' + fmtDateTime(integ.checkedAt)),
         h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: reload }, 'Kiểm tra lại'),
-          !integ.ok && h('button', { class: 'btn', onclick: () => run('admin.reconcile', (r) => `Đã vá ${r.fixed.length} báo cáo`, { title: 'Vá hệ quả duyệt', text: 'Hoàn tất các công việc đã được duyệt 100% nhưng chưa chuyển sang hoàn thành. An toàn khi chạy lại.' }) }, 'Vá hệ quả duyệt dở'))),
+          h('button', { class: 'btn', onclick: () => run('admin.reconcile', (r) => r.fixed.length ? `Đã vá ${r.fixed.length} báo cáo` : 'Không có dữ liệu duyệt dở cần vá', { title: 'Vá hệ quả duyệt dở', text: 'Hoàn tất các công việc đã được duyệt 100% nhưng chưa chuyển sang hoàn thành. An toàn khi chạy lại.' }) }, 'Vá hệ quả duyệt dở'))),
       h('div', { class: 'card' }, h('h3', null, 'Sao lưu & khôi phục'),
         h('p', { class: 'muted' }, 'Hệ thống tự sao lưu hằng ngày (nếu đã cài trigger). Bạn có thể sao lưu thủ công ngay bây giờ.'),
         h('div', { class: 'actions' },

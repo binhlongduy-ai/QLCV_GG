@@ -50,9 +50,9 @@
     completesTask: function (upd, task) {
       return upd.review_status === 'approved' && upd.progress_pct === 100 && task.status !== 'completed';
     },
-    /** R10: người lập không được tự duyệt báo cáo của mình. */
-    assertNotSelfReview: function (upd, userId) {
-      if (upd.submitted_by_user_id === userId) {
+    /** R10: người lập không được tự duyệt báo cáo của mình (trừ Admin). */
+    assertNotSelfReview: function (upd, userId, allowSelf) {
+      if (!allowSelf && upd.submitted_by_user_id === userId) {
         U.fail('FORBIDDEN', 'Không thể tự duyệt báo cáo do chính mình gửi.', { reason: 'SELF_REVIEW' });
       }
     }

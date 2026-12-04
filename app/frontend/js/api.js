@@ -9,7 +9,7 @@ const CFG = () => window.QLCV_CONFIG || {};
 const isLocalHost = () => typeof location !== 'undefined' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1');
 export const isDemoMode = () => !!(CFG().DEMO_MODE || (isLocalHost() && new URLSearchParams(location.search).get('demo') === '1'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const WRITE_RE = /\.(create|update|start|transfer|setCollaborator|archive|submit|review|markRead|markAllRead|reconcile|backup|restore)$/;
+const WRITE_RE = /\.(create|update|start|transfer|setCollaborator|archive|remind|record|submit|review|markRead|markAllRead|reconcile|backup|restore)$/;
 const BUSY_WAITS = [800, 1600, 2500];
 
 let metaListener = null;
@@ -27,19 +27,28 @@ export class ApiError extends Error {
 }
 
 /* ---------- Chế độ demo: chạy lõi backend trong trình duyệt ---------- */
-const DEMO_KEY = 'qlcv_demo_db_v1';
+const DEMO_KEY = 'qlcv_demo_db_v2';
 let demoReady = null;
 
 export function loadDemo() {
   if (!demoReady) {
     demoReady = new Promise((resolve, reject) => {
       const s = document.createElement('script');
-      s.src = 'demo/backend.bundle.js';
+      s.src = 'demo/backend.bundle.js?v=' + Date.now();
       s.onload = () => {
         const Q = window.QLCV;
-        Q.Dev.seedProps({ DIRECTOR_EMAILS: 'bgd@example.com' });
-        try { const snap = JSON.parse(localStorage.getItem(DEMO_KEY) || 'null'); if (snap) Q.Dev.load(snap); } catch (e) { /* dùng dữ liệu mẫu */ }
-        Q.Dev.onFlush(() => { try { localStorage.setItem(DEMO_KEY, JSON.stringify(Q.Dev.dump())); } catch (e) { /* đầy bộ nhớ */ } });
+        const directors = Q.SeedData.demo.Users
+          .filter((u) => u.role_id === 'ROL-BGD' && u.status === 'active')
+          .map((u) => u.email).join(',');
+        Q.Dev.seedProps({ DIRECTOR_EMAILS: directors || 'bgd@example.com' });
+        const sig = [Q.SeedData.demo.Users.length, Q.SeedData.demo.Customers.length, Q.SeedData.demo.Tasks.length].join(':');
+        try {
+          const saved = JSON.parse(localStorage.getItem(DEMO_KEY) || 'null');
+          if (saved && saved.sig === sig && saved.snap) Q.Dev.load(saved.snap);
+        } catch (e) { /* dùng dữ liệu mới trong bundle */ }
+        Q.Dev.onFlush(() => {
+          try { localStorage.setItem(DEMO_KEY, JSON.stringify({ sig, snap: Q.Dev.dump() })); } catch (e) { /* đầy bộ nhớ */ }
+        });
         resolve(Q);
       };
       s.onerror = () => reject(new ApiError({ code: 'NETWORK', message: 'Không tải được backend demo. Hãy chạy "node tools/build.js demo".' }));
@@ -55,7 +64,7 @@ export async function demoUsers() {
   // Giám đốc xác định bằng DIRECTOR_EMAILS (cùng quy tắc với máy chủ), không ghi cứng email trong giao diện.
   const directors = String(Q.Env.prop('DIRECTOR_EMAILS') || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
   return Q.SeedData.demo.Users.filter((u) => u.status === 'active').map((u) => ({
-    email: u.email, name: u.full_name, role: roles[u.role_id],
+    email: u.email, name: u.full_name, role: roles[u.role_id], orgUnit: u.org_unit,
     isDirector: roles[u.role_id] === 'BGD' && directors.indexOf(u.email) >= 0
   }));
 }

@@ -39,7 +39,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     reviewStatus: ['pending', 'approved', 'rejected'],
     assignmentRole: ['primary', 'collaborator'],
     userStatus: ['active', 'inactive'],
-    roleCodes: ['Admin', 'BGD', 'KSV', 'CBTD']
+    roleCodes: ['Admin', 'BGD', 'KSV', 'CBTD'],
+    orgUnits: ['BGD', 'KHDN', 'KHCN', 'Thẩm Định', 'Phòng Giao dịch số 01', 'Phòng Giao dịch số 02', 'Phòng Giao dịch số 03', 'Phòng Giao dịch số 05']
   };
 
   var REVIEW_FIELDS = ['review_status', 'reviewed_by_user_id', 'reviewed_by_email_snapshot', 'reviewed_at', 'review_comment'];

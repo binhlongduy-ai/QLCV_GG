@@ -1,9 +1,10 @@
-import { h, mount, load, emptyState, pager, fmtDate, fmtDateTime, badge } from '../ui.js';
+import { h, mount, load, emptyState, pager, fmtDate, fmtDateTime, badge, confirmDialog, toast } from '../ui.js';
 import * as api from '../api.js';
 import { approve, reject } from './shared.js';
 
 export async function reviewsView(app, root) {
   let page = 1;
+  const isAdmin = app.me.role.code === 'Admin';
   const run = () => load(root, () => api.callCached('progress.pending', { page, pageSize: 20 }, { ttl: 45000 }), (res, reload) => {
     const done = (u) => (ok) => {
       if (!ok) { reload(); return; }
@@ -12,9 +13,19 @@ export async function reviewsView(app, root) {
       if (!res.items.length && res.total > 0) reload();
       else mount(root, renderList());
     };
+    const reconcile = async () => {
+      if (!(await confirmDialog('Vá hệ quả duyệt dở', 'Hoàn tất các công việc đã được duyệt 100% nhưng chưa chuyển sang trạng thái Hoàn thành?', 'Thực hiện'))) return;
+      try {
+        const r = await api.call('admin.reconcile');
+        toast(r.fixed.length ? `Đã vá ${r.fixed.length} báo cáo` : 'Không có dữ liệu duyệt dở cần vá', 'ok');
+        reload();
+      } catch (e) { toast(e.message, 'error'); }
+    };
     function renderList() {
       return h('div', null,
-        h('div', { class: 'page-h' }, h('h1', null, 'Báo cáo tiến độ chờ duyệt'), h('span', { class: 'muted' }, res.total + ' báo cáo')),
+        h('div', { class: 'page-h' }, h('h1', null, 'Báo cáo tiến độ chờ duyệt'),
+          h('div', { class: 'actions' }, h('span', { class: 'muted' }, res.total + ' báo cáo'),
+            isAdmin && h('button', { class: 'btn sm', onclick: reconcile }, 'Vá hệ quả duyệt dở'))),
         res.items.length
           ? h('div', { class: 'cards' }, res.items.map((u) => h('article', { class: 'card review' },
             h('div', { class: 'rv-h' },
@@ -25,7 +36,7 @@ export async function reviewsView(app, root) {
             u.ownSubmission
               ? h('div', { class: 'muted sm' }, 'Báo cáo do bạn gửi — cần người khác duyệt.')
               : h('div', { class: 'actions' },
-                h('button', { class: 'btn primary', onclick: () => approve(u, done(u)) }, 'Duyệt'),
+                h('button', { class: 'btn primary', onclick: () => approve(u, done(u), app) }, 'Duyệt'),
                 h('button', { class: 'btn danger', onclick: () => reject(u, done(u)) }, 'Từ chối')))))
           : emptyState('Không có báo cáo nào đang chờ duyệt.', 'Khi cán bộ gửi tiến độ mới, báo cáo sẽ xuất hiện ở đây và bạn sẽ nhận thông báo.'),
         pager(res, (p) => { page = p; run(); }));

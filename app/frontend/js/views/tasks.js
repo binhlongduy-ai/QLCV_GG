@@ -56,20 +56,21 @@ export async function taskListView(app, root, _p, query, afterRender) {
 
 /* ---------- Tạo mới (mở hộp thoại trên nền danh sách) ---------- */
 export async function taskNewView(app, root, p, query) {
+  const scoped = app.me.role.code === 'CBTD';
   // Dùng cache 5 phút cho user.options và 2 phút cho customer.list (QLCV-06).
   const lookups = Promise.all([
     api.callCached('customer.list', { pageSize: 100 }, { ttl: 120000 }),
-    api.callCached('user.options', {}, { ttl: 300000 })
+    api.callCached('user.options', {}, { ttl: 300000 }),
+    scoped ? Promise.resolve({ items: [] }) : api.callCached('user.options', { mode: 'collaborator' }, { ttl: 300000 })
   ]);
   lookups.catch(() => {});
   await taskListView(app, root, p, query, async () => {
     try {
-      const [cust, users] = await lookups;
-      const scoped = app.me.role.code === 'CBTD';
+      const [cust, users, collabs] = await lookups;
       if (!cust.items.length) { toast('Chưa có khách hàng nào để gắn công việc. Hãy nhờ KSV tạo khách hàng trước.', 'error'); app.go('#/tasks'); return; }
       const d = formDialog({
         title: 'Tạo công việc', submitLabel: 'Tạo công việc', draftKey: 'task_new',
-        intro: scoped ? 'Bạn sẽ là người phụ trách chính của công việc này.' : null,
+        intro: scoped ? 'Bạn sẽ là người phụ trách chính của công việc này. Cán bộ phối hợp sẽ do KSV đơn vị phân công khi phê duyệt.' : null,
         fields: [
           { name: 'customerId', label: 'Khách hàng', type: 'select', required: true, options: opts(cust.items, 'customerId', (c) => `${c.name} (${c.customerCode})`, '— Chọn khách hàng —'),
             hint: cust.total > cust.items.length ? `Đang hiển thị ${cust.items.length}/${cust.total} khách hàng đầu; dùng ô tìm bên trên nếu cần tìm thêm.` : null },
@@ -79,15 +80,32 @@ export async function taskNewView(app, root, p, query) {
           { name: 'dueAt', label: 'Hạn xử lý', type: 'date', required: true, min: todayYmd() },
           { name: 'primaryUserId', label: 'Cán bộ phụ trách chính', type: 'select', required: true, value: scoped ? app.me.user.userId : '',
             options: opts(users.items, 'userId', userLabel, scoped ? undefined : '— Chọn cán bộ —') },
-          !scoped && { name: 'collaboratorUserId', label: 'Cán bộ phối hợp (tùy chọn)', type: 'select', options: opts(users.items, 'userId', userLabel, '— Không —') }
-        ].filter(Boolean),
+          { name: 'collaboratorUserId', label: 'Cán bộ phối hợp (tùy chọn)', type: 'select',
+            readonly: scoped,
+            hint: scoped ? 'CBTD không tự chọn người phối hợp; do KSV đơn vị bổ sung khi phê duyệt.' : 'Gồm KSV/CBTD cùng đơn vị + toàn bộ cán bộ Thẩm Định.',
+            options: opts(collabs.items, 'userId', userLabel, '— Không —') }
+        ],
         onSubmit: async (v, { requestId }) => {
           const r = await api.call('task.create', { customerId: v.customerId, title: v.title, description: v.description, priority: v.priority,
-            dueAt: v.dueAt, primaryUserId: v.primaryUserId || undefined, collaboratorUserId: v.collaboratorUserId || undefined }, { requestId });
+            dueAt: v.dueAt, primaryUserId: v.primaryUserId || undefined, collaboratorUserId: scoped ? undefined : (v.collaboratorUserId || undefined) }, { requestId });
           toast('Đã tạo công việc ' + r.task.taskCode, 'ok');
           app.go('#/tasks/' + r.task.taskId);
         }
       });
+      // Khi Admin/BGD đổi cán bộ phụ trách chính, cập nhật lại danh sách người phối hợp theo đúng đơn vị + Thẩm Định.
+      if (!scoped) {
+        const pSel = d.el.querySelector('select[name="primaryUserId"]');
+        const cSel = d.el.querySelector('select[name="collaboratorUserId"]');
+        if (pSel && cSel) {
+          pSel.addEventListener('change', async () => {
+            const pUser = users.items.find((u) => u.userId === pSel.value);
+            const r = await api.callCached('user.options', { mode: 'collaborator', unit: pUser ? pUser.orgUnit : '' }, { ttl: 300000 });
+            const list = (r.items || []).filter((u) => u.userId !== pSel.value);
+            cSel.textContent = '';
+            opts(list, 'userId', userLabel, '— Không —').forEach((o) => cSel.appendChild(h('option', { value: o.value }, o.label)));
+          });
+        }
+      }
       // QLCV-25: Nếu có > 100 khách hàng, thêm ô tìm kiếm phía máy chủ để chọn được mọi khách hàng.
       if (cust.total > cust.items.length) {
         const formEl = d.el.querySelector('form.form');
@@ -152,6 +170,7 @@ export async function taskDetailView(app, root, [taskId]) {
         can.edit && h('button', { class: 'btn', onclick: () => editTask(t, patchTask) }, 'Sửa'),
         can.transfer && h('button', { class: 'btn', onclick: () => transfer(t, reload) }, 'Chuyển giao người chính'),
         can.edit && h('button', { class: 'btn', onclick: () => collaborator(t, reload) }, 'Người phối hợp'),
+        can.remind && h('button', { class: 'btn', onclick: () => remindTask(t, reload) }, 'Nhắc việc'),
         can.archive && h('button', { class: 'btn', onclick: async () => { if (await confirmDialog(t.archived ? 'Khôi phục công việc' : 'Lưu trữ công việc',
           t.archived ? 'Khôi phục công việc này?' : 'Công việc sẽ ẩn khỏi danh sách mặc định nhưng lịch sử vẫn được giữ.', 'Đồng ý')) act(() => api.call('task.archive', { taskId, archived: !t.archived }), t.archived ? 'Đã khôi phục' : 'Đã lưu trữ', patchTask); } }, t.archived ? 'Khôi phục' : 'Lưu trữ')
       ].filter(Boolean);
@@ -208,22 +227,38 @@ export async function taskDetailView(app, root, [taskId]) {
     });
   }
 
-  async function pickUsers() { return (await api.callCached('user.options', {}, { ttl: 300000 })).items; }
+  async function pickUsers(params = {}) { return (await api.callCached('user.options', params, { ttl: 300000 })).items; }
+
+  function remindTask(t, reload) {
+    formDialog({
+      title: 'Nhắc việc / Cảnh báo tiến độ', submitLabel: 'Gửi nhắc việc',
+      intro: `Gửi thông báo nhắc việc tới CBTD phụ trách và người phối hợp cho ${t.taskCode}.`,
+      fields: [{ name: 'note', label: 'Nội dung nhắc nhở (tùy chọn)', type: 'textarea', maxlength: 500 }],
+      onSubmit: async (v, { requestId }) => {
+        const r = await api.call('task.remind', { taskId: t.taskId, note: v.note }, { requestId });
+        toast(r.notified ? `Đã gửi nhắc việc tới ${r.notified} cán bộ` : 'Đã ghi nhận nhắc việc', 'ok');
+        reload();
+      }
+    });
+  }
 
   async function transfer(t, reload) {
-    const users = (await pickUsers()).filter((u) => !t.primary || u.userId !== t.primary.userId);
+    const primaryId = t.primary && t.primary.userId;
+    const users = (await pickUsers({ primaryUserId: primaryId || '' })).filter((u) => !primaryId || u.userId !== primaryId);
     formDialog({
       title: 'Chuyển giao người phụ trách chính', submitLabel: 'Chuyển giao',
-      intro: 'Người mới sẽ nhận thông báo. Nếu người đó đang phối hợp, họ sẽ chuyển thành người chính.',
+      intro: 'Chỉ chuyển giao cho KSV hoặc CBTD trong cùng đơn vị. Nếu người đó đang phối hợp, họ sẽ chuyển thành người chính.',
       fields: [{ name: 'newPrimaryUserId', label: 'Cán bộ nhận việc', type: 'select', required: true, options: opts(users, 'userId', userLabel, '— Chọn cán bộ —') }],
       onSubmit: async (v, { requestId }) => { await api.call('task.transfer', { taskId: t.taskId, newPrimaryUserId: v.newPrimaryUserId }, { requestId }); toast('Đã chuyển giao', 'ok'); reload(); }
     });
   }
 
   async function collaborator(t, reload) {
-    const users = (await pickUsers()).filter((u) => !t.primary || u.userId !== t.primary.userId);
+    const primaryId = t.primary && t.primary.userId;
+    const users = (await pickUsers({ mode: 'collaborator', primaryUserId: primaryId || '' })).filter((u) => !primaryId || u.userId !== primaryId);
     formDialog({
       title: 'Người phối hợp',
+      intro: 'Danh sách gồm KSV/CBTD cùng đơn vị và toàn bộ cán bộ Thẩm Định.',
       fields: [{ name: 'userId', label: 'Cán bộ phối hợp', type: 'select', value: t.collaborator ? t.collaborator.userId : '', options: opts(users, 'userId', userLabel, '— Không có —') }],
       onSubmit: async (v, { requestId }) => { await api.call('task.setCollaborator', { taskId: t.taskId, userId: v.userId || null }, { requestId }); toast('Đã cập nhật', 'ok'); reload(); }
     });

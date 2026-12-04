@@ -3,57 +3,47 @@ import { h, mount, lbl, L } from '../ui.js';
 const ROLE_GUIDES = {
   CBTD: {
     title: 'Cán bộ tín dụng (CBTD)',
-    summary: 'Nhận việc được giao, tự tạo việc do mình phụ trách chính, bắt đầu xử lý và gửi báo cáo tiến độ lũy kế 0–100%.',
+    summary: 'Nhận việc được giao và hợp công, tự tạo việc do mình phụ trách chính, xem tiến độ chung tại Tổng quan đơn vị và gửi báo cáo tiến độ lũy kế 0–100%.',
     startView: 'Công việc của tôi (#/tasks)',
     steps: [
-      ['1. Xem công việc được giao', 'Mở mục "Công việc". Bạn chỉ thấy các công việc mình là Phụ trách chính hoặc Người phối hợp (bảo mật phạm vi dữ liệu). Có thể lọc theo Trạng thái, Mức ưu tiên, Quá hạn hoặc tìm kiếm không dấu theo mã/tên/khách hàng.'],
-      ['2. Bắt đầu thực hiện', 'Mở chi tiết công việc ở trạng thái "Chưa làm" → bấm "Bắt đầu thực hiện" để chuyển sang "Đang thực hiện".'],
-      ['3. Tự tạo công việc (nếu cần)', 'Bấm "+ Tạo công việc". Với vai trò CBTD, bạn bắt buộc là Người phụ trách chính của công việc do mình tự tạo.'],
-      ['4. Gửi báo cáo tiến độ lũy kế', 'Trong chi tiết công việc → bấm "Gửi tiến độ" → kéo thanh phần trăm lũy kế (0–100%) và nhập diễn giải kết quả (tối thiểu 5 ký tự). Lưu ý: báo cáo đã gửi không thể sửa; nếu cần bổ sung hãy gửi báo cáo mới.'],
-      ['5. Hoàn thành công việc', 'Bạn không tự đặt trạng thái "Đã hoàn thành". Khi gửi tiến độ 100% và được KSV/Admin duyệt, công việc sẽ tự động chuyển sang "Đã hoàn thành" (trạng thái cuối, khóa chỉnh sửa).'],
-      ['6. Theo dõi thông báo', 'Biểu tượng số đỏ ở mục "Thông báo" báo số thông báo chưa đọc (khi được giao việc mới, được duyệt hoặc bị từ chối tiến độ kèm lý do).']
+      ['1. Xem công việc được giao & hợp công', 'Mở mục "Công việc". Bạn chỉ thấy các công việc mình là Phụ trách chính hoặc Cán bộ phối hợp (hợp công) và khách hàng gắn với các công việc đó.'],
+      ['2. Theo dõi Tổng quan đơn vị', 'Mở mục "Tổng quan". Tại màn hình này, CBTD xem được đầy đủ KPI, biểu đồ trạng thái, % hoàn thành của các việc đang thực hiện và bảng khối lượng trong đơn vị mình (hiển thị tương đương KSV).'],
+      ['3. Bắt đầu thực hiện', 'Mở chi tiết công việc ở trạng thái "Chưa làm" → bấm "Bắt đầu thực hiện" để chuyển sang "Đang thực hiện".'],
+      ['4. Tự tạo công việc (nếu cần)', 'Bấm "+ Tạo công việc". CBTD bắt buộc là Người phụ trách chính; ô "Cán bộ phối hợp" sẽ được làm mờ (khóa) — việc thêm/đổi người phối hợp do KSV đơn vị thực hiện khi phê duyệt hoặc chỉnh phân công.'],
+      ['5. Gửi báo cáo tiến độ lũy kế', 'Trong chi tiết công việc → bấm "Gửi tiến độ" → chọn % lũy kế (0–100%) và nhập diễn giải kết quả. Hệ thống sẽ gửi thông báo tới KSV đơn vị và cả Cán bộ phối hợp (hoặc Người phụ trách chính nếu bạn là người phối hợp).'],
+      ['6. Hoàn thành & nhận nhắc việc', 'Khi gửi tiến độ 100% và được KSV/Admin duyệt, công việc tự động chuyển sang "Đã hoàn thành" (khóa chỉnh sửa). Biểu tượng số đỏ ở mục "Thông báo" báo tin giao việc, kết quả duyệt, tiến độ mới từ người hợp công và nhắc việc ưu tiên cao/quá hạn.']
     ]
   },
   KSV: {
     title: 'Kiểm soát viên (KSV)',
-    summary: 'Giao việc cho CBTD, theo dõi tiến độ toàn phòng, duyệt hoặc từ chối báo cáo tiến độ, và quản lý danh mục khách hàng.',
+    summary: 'Giao việc, điều phối hợp công (gồm cả đơn vị Thẩm Định), theo dõi, nhắc việc và duyệt tiến độ cho toàn bộ KSV khác và CBTD trong cùng đơn vị.',
     startView: 'Duyệt tiến độ (#/reviews)',
     steps: [
-      ['1. Duyệt báo cáo tiến độ', 'Màn hình mặc định là "Duyệt tiến độ", hiển thị các báo cáo đang chờ duyệt (cũ nhất lên trước). Bấm "Duyệt" để ghi nhận tiến độ, hoặc "Từ chối" (bắt buộc nhập lý do tối thiểu 3 ký tự để CBTD sửa và gửi lại).'],
-      ['2. Nguyên tắc tách người lập – người duyệt', 'Hệ thống không cho phép tự duyệt báo cáo do chính mình gửi; các báo cáo đó cần KSV khác hoặc Admin duyệt.'],
-      ['3. Giao việc & phân công', 'Vào "Công việc" → "+ Tạo công việc" → chọn Khách hàng, Hạn xử lý, Cán bộ phụ trách chính (CBTD) và Cán bộ phối hợp (nếu có). Khi mở chi tiết việc đang mở, KSV có thể Sửa, đổi Người phối hợp, Lưu trữ hoặc "Chuyển giao người chính".'],
-      ['4. Quản lý Khách hàng', 'Vào "Khách hàng" → "+ Thêm khách hàng" hoặc mở chi tiết để Sửa. Nếu loại khách hàng là "Doanh nghiệp", có thể nhập thêm trường "Người đại diện công ty".'],
-      ['5. Theo dõi Tổng quan', 'Vào "Tổng quan" để xem KPI công việc toàn phạm vi, số lượng chờ duyệt và bảng khối lượng đang mở/quá hạn theo từng cán bộ.']
+      ['1. Phạm vi theo dõi cùng đơn vị', 'KSV chỉ giao việc, theo dõi, kiểm soát, nhắc việc và duyệt báo cáo đối với các công việc thuộc đơn vị (phòng) của mình.'],
+      ['2. Duyệt tiến độ & gắn Cán bộ phối hợp', 'Mở "Duyệt tiến độ": bấm "Duyệt" để ghi nhận tiến độ, hoặc "Từ chối" (nhập lý do tối thiểu 3 ký tự). Khi duyệt báo cáo < 100%, KSV có thể thêm hoặc đổi luôn "Cán bộ phối hợp" ngay trong hộp thoại duyệt. KSV không tự duyệt báo cáo do chính mình gửi.'],
+      ['3. Giao việc & chọn Người phối hợp', 'Vào "Công việc" → "+ Tạo công việc": KSV giao được cho KSV khác hoặc CBTD cùng đơn vị. Danh sách "Cán bộ phối hợp" gồm toàn bộ KSV/CBTD cùng đơn vị cộng thêm toàn bộ cán bộ đơn vị Thẩm Định.'],
+      ['4. Chuyển giao người chính', 'Trong chi tiết công việc đang mở, KSV chỉ được chuyển giao người phụ trách chính cho KSV hoặc CBTD thuộc cùng đơn vị mình.'],
+      ['5. Tổng quan đơn vị & Nhắc việc', 'Vào "Tổng quan" để xem KPI đơn vị, % hoàn thành việc đang thực hiện và bảng khối lượng cán bộ. Với các việc "Ưu tiên cao" hoặc "Quá hạn", bấm nút "Nhắc việc" để gửi cảnh báo ngay tới CBTD phụ trách và người phối hợp.'],
+      ['6. Quản lý Khách hàng', 'Vào "Khách hàng" → "+ Thêm khách hàng" hoặc Sửa. Với khách hàng "Doanh nghiệp", có thể cập nhật thêm trường "Người đại diện công ty".']
     ]
   },
   BGD: {
     title: 'Ban Giám đốc (BGD / Giám đốc)',
-    summary: 'Giám sát KPI tổng thể, theo dõi khối lượng cán bộ và chỉ đạo các công việc ưu tiên cao hoặc quá hạn.',
+    summary: 'Giám sát KPI toàn chi nhánh hoặc lọc theo từng đơn vị, chỉ đạo – nhắc việc ưu tiên cao/quá hạn và giao việc cho toàn bộ KSV/CBTD.',
     startView: 'Tổng quan (#/dashboard)',
     steps: [
-      ['1. Theo dõi Dashboard Tổng quan', 'Xem ngay tỷ lệ hoàn thành, số việc đang thực hiện, quá hạn, số báo cáo chờ duyệt và bảng phân bổ khối lượng đang mở/quá hạn theo từng cán bộ phụ trách.'],
-      ['2. Khối "Công việc ưu tiên cần chỉ đạo" (Giám đốc)', 'Nếu tài khoản được cấu hình là Giám đốc, Dashboard hiển thị danh sách riêng các công việc chưa hoàn thành có mức ưu tiên Cao hoặc đang Quá hạn để chỉ đạo kịp thời.'],
-      ['3. Giao việc & Chuyển giao', 'Có thể bấm "+ Tạo công việc" để giao việc cho CBTD. Tài khoản Giám đốc có thêm nút "Chuyển giao người chính" trong chi tiết công việc đang mở.'],
-      ['4. Tra cứu công việc & khách hàng', 'Xem toàn bộ danh sách Công việc, chi tiết lịch sử tiến độ và thông tin Khách hàng (chỉ đọc đối với danh mục khách hàng).']
-    ]
-  },
-  Admin: {
-    title: 'Quản trị viên (Admin)',
-    summary: 'Quản trị tài khoản người dùng, phân vai trò, tra cứu nhật ký kiểm toán và kiểm tra toàn vẹn / sao lưu dữ liệu.',
-    startView: 'Quản trị (#/admin)',
-    steps: [
-      ['1. Quản trị Người dùng', 'Vào "Quản trị" → tab "Người dùng" để Thêm người dùng (dùng đúng Gmail đăng nhập của cán bộ), đổi Vai trò (Admin/BGD/KSV/CBTD), hoặc Vô hiệu hóa tài khoản khi cán bộ chuyển công tác (không xóa cứng để giữ lịch sử). Hệ thống chặn tự vô hiệu hóa mình hoặc bỏ Admin cuối cùng.'],
-      ['2. Nhật ký kiểm toán (AuditLogs)', 'Vào tab "Nhật ký kiểm toán" để tra cứu theo Hành động hoặc Khoảng ngày. Nhật ký là chỉ-ghi-thêm (không sửa/xóa) và không lưu thông tin nhạy cảm/token.'],
-      ['3. Kiểm tra toàn vẹn & Vá dữ liệu', 'Vào tab "Hệ thống" → "Kiểm tra lại" để quét đối soát khóa ngoại, phân công và số liệu dẫn xuất. Nếu có báo cáo 100% bị đứt giữa chừng, dùng "Vá hệ quả duyệt dở" để đồng bộ an toàn.'],
-      ['4. Sao lưu dữ liệu', 'Bấm "Sao lưu ngay" để tạo bản sao Google Sheets vào thư mục sao lưu đã cấu hình (ngoài lịch sao lưu tự động hằng ngày).']
+      ['1. Lọc Dashboard Tổng quan theo Đơn vị', 'Tại "Tổng quan", BGD có thể xem toàn bộ chi nhánh hoặc chọn lọc theo từng đơn vị (BGD, KHDN, KHCN, Thẩm Định, PGD 01/02/03/05). Các việc Đang thực hiện hiển thị kèm % hoàn thành bên cạnh.'],
+      ['2. Chỉ đạo & Nhắc việc', 'Tại khối "Công việc ưu tiên cần chỉ đạo" (hoặc "Sắp đến hạn" / chi tiết công việc), bấm "Nhắc việc" trên các việc Mức ưu tiên Cao hoặc Quá hạn để gửi thông báo cảnh báo trực tiếp tới CBTD phụ trách và người phối hợp.'],
+      ['3. Giao việc toàn hệ thống', 'Có thể bấm "+ Tạo công việc" để giao việc cho toàn bộ KSV và CBTD ở mọi đơn vị. Danh sách Người phối hợp gồm KSV/CBTD cùng đơn vị với người phụ trách chính + toàn bộ cán bộ Thẩm Định.'],
+      ['4. Chuyển giao & Tra cứu', 'Giám đốc có quyền "Chuyển giao người chính" trong chi tiết công việc (chỉ chuyển giao cho KSV/CBTD cùng đơn vị với người phụ trách hiện tại), và tra cứu toàn bộ Công việc, lịch sử tiến độ, Khách hàng.']
     ]
   }
 };
 
-const ROLE_ORDER = ['CBTD', 'KSV', 'BGD', 'Admin'];
+const ROLE_ORDER = ['CBTD', 'KSV', 'BGD'];
 
 function renderRoleSection(roleKey, currentRole, isDirector) {
-  const g = ROLE_GUIDES[roleKey];
+  const g = ROLE_GUIDES[roleKey] || ROLE_GUIDES.BGD;
   const isMine = roleKey === currentRole;
   return h('div', { class: 'card' },
     h('div', { class: 'page-h' },
@@ -76,7 +66,7 @@ function renderMobileInstallSection() {
         h('li', { class: 'tl-item' }, h('div', { class: 'tl-h' }, h('strong', null, 'Bước 2: Thêm vào màn hình chính')),
           h('p', { class: 'tl-n' }, 'Bấm biểu tượng ⋮ (góc trên bên phải) → chọn "Thêm vào màn hình chính" (hoặc "Cài đặt ứng dụng") → bấm "Cài đặt".')),
         h('li', { class: 'tl-item' }, h('div', { class: 'tl-h' }, h('strong', null, 'Bước 3: Mở từ icon như App riêng')),
-          h('p', { class: 'tl-n' }, 'Mở QLCV CBTD từ màn hình chính và đăng nhập bằng Gmail đã được Admin cấp quyền.')))),
+          h('p', { class: 'tl-n' }, 'Mở QLCV CBTD từ màn hình chính và đăng nhập bằng tài khoản Google đã được Admin cấp quyền.')))),
     h('div', { class: 'card' },
       h('h3', null, 'Cài đặt trên iPhone / iPad (iOS)'),
       h('ol', { class: 'timeline' },
@@ -90,10 +80,26 @@ function renderMobileInstallSection() {
 
 function renderFaqSection() {
   const faqs = [
-    ['Vì sao không thấy nút tự chuyển công việc sang "Đã hoàn thành"?', 'Theo quy trình kiểm soát, CBTD phải gửi báo cáo tiến độ 100% và được KSV/Admin duyệt thì công việc mới tự động chuyển sang "Đã hoàn thành".'],
-    ['Vì sao CBTD không thấy toàn bộ danh sách công việc/khách hàng?', 'Để bảo mật thông tin, CBTD chỉ thấy các công việc mình được phân công (phụ trách chính hoặc phối hợp) và các khách hàng gắn với các công việc đó.'],
-    ['Có được nhập dư nợ, nhóm nợ hay số tài khoản khách hàng vào mô tả không?', 'Không. Hệ thống chỉ dùng để theo dõi tiến độ công việc; tuyệt đối không nhập thông tin tín dụng nhạy cảm (dư nợ, nhóm nợ, CCCD, số tài khoản).'],
-    ['Lần đầu mở app trên điện thoại hơi chậm (10–25 giây)?', 'Nếu máy chủ tĩnh Render vừa ở trạng thái nghỉ, lần gọi đầu tiên sẽ mất vài giây khởi động lại; các thao tác tiếp theo dùng bộ nhớ đệm sẽ nhanh hơn rõ rệt.']
+    ['1. Phân quyền xem dữ liệu giữa "Tổng quan" và "Công việc" khác nhau thế nào?',
+      '• Ban Giám đốc (BGD): xem toàn chi nhánh và lọc được theo từng đơn vị ở màn hình Tổng quan; xem toàn bộ Công việc & Khách hàng.\n• Kiểm soát viên (KSV): chỉ giao việc, theo dõi, kiểm soát, nhắc việc và duyệt báo cáo của các KSV/CBTD cùng đơn vị mình.\n• CBTD: ở màn hình "Tổng quan" được xem số liệu chung của đơn vị mình (tương đương KSV) để nắm tiến độ phòng; ở màn hình "Công việc" và "Khách hàng" chỉ xem các công việc mình là Phụ trách chính hoặc Cán bộ phối hợp (hợp công).'],
+    ['2. Ai có thể được giao việc và chuyển giao công việc?',
+      '• BGD và Admin có quyền giao việc cho toàn bộ KSV và CBTD trên toàn hệ thống.\n• KSV chỉ được giao việc cho KSV khác hoặc CBTD thuộc cùng đơn vị mình.\n• CBTD khi tự tạo việc chỉ được tạo cho chính mình làm Phụ trách chính.\n• Chuyển giao người phụ trách chính: chỉ được chuyển giao cho KSV hoặc CBTD trong cùng đơn vị với người phụ trách hiện tại.'],
+    ['3. Vì sao ô "Cán bộ phối hợp" bị mờ khi CBTD tự tạo công việc?',
+      'Theo quy trình kiểm soát, CBTD không tự chọn người phối hợp khi tạo việc. KSV của đơn vị sẽ quyết định có bổ sung hoặc thay đổi "Cán bộ phối hợp" hay không ngay trong lúc phê duyệt báo cáo tiến độ (< 100%) hoặc qua nút "Người phối hợp" ở chi tiết công việc.'],
+    ['4. Danh sách "Cán bộ phối hợp" gồm những ai?',
+      'Ngoài KSV và CBTD trong cùng đơn vị, người phụ trách có thể phối hợp với cán bộ đơn vị "Thẩm Định". Do đó danh sách Người phối hợp luôn gồm: toàn bộ KSV/CBTD cùng đơn vị + toàn bộ cán bộ thuộc đơn vị Thẩm Định.'],
+    ['5. Khi gửi tiến độ thì những ai nhận được thông báo?',
+      'Hệ thống tự động gửi thông báo tới KSV cùng đơn vị (để duyệt), Admin, và đồng thời gửi tới cả Cán bộ phối hợp / Người phụ trách chính còn lại của công việc (trừ chính người gửi).'],
+    ['6. Chức năng "Nhắc việc" hoạt động như thế nào?',
+      'Admin, BGD và KSV có nút "Nhắc việc" tại Dashboard Tổng quan và Chi tiết công việc đối với các việc đang mở có Mức ưu tiên Cao hoặc đang Quá hạn. Khi bấm gửi nhắc việc, hệ thống đẩy thông báo cảnh báo trực tiếp tới cả CBTD phụ trách chính và Cán bộ phối hợp.'],
+    ['7. Vì sao không thấy nút tự chuyển công việc sang "Đã hoàn thành"?',
+      'Để đảm bảo kiểm soát chất lượng, trạng thái "Đã hoàn thành" không đặt thủ công: CBTD phải gửi báo cáo tiến độ 100% và được KSV/Admin bấm Duyệt thì hệ thống mới tự động chuyển sang "Đã hoàn thành" (trạng thái cuối, khóa chỉnh sửa).'],
+    ['8. Nguyên tắc tách người lập – người duyệt (ai được tự duyệt)?',
+      'KSV không thể tự duyệt báo cáo tiến độ do chính mình gửi (cần KSV khác hoặc Admin duyệt). Riêng vai trò Admin được phép duyệt cả báo cáo do chính mình thực hiện và gửi.'],
+    ['9. Có được nhập dư nợ, nhóm nợ hay số tài khoản khách hàng vào mô tả không?',
+      'Không. Hệ thống chỉ dùng để theo dõi tiến độ công việc; tuyệt đối không nhập thông tin tín dụng nhạy cảm (dư nợ, nhóm nợ, CCCD, số tài khoản).'],
+    ['10. Lần đầu mở app trên điện thoại hơi chậm (10–25 giây) hoặc cần đăng nhập lại?',
+      'Nếu máy chủ tĩnh Render vừa ở trạng thái nghỉ, lần mở đầu tiên mất vài giây khởi động lại; các thao tác tiếp theo dùng bộ nhớ đệm sẽ nhanh hơn rõ rệt.']
   ];
   return h('div', { class: 'card' },
     h('h3', null, 'Quy tắc nghiệp vụ & Câu hỏi thường gặp'),
@@ -105,7 +111,7 @@ function renderFaqSection() {
 
 export async function helpView(app, root) {
   const myRole = app.me.role.code;
-  let activeTab = ROLE_ORDER.includes(myRole) ? myRole : 'CBTD';
+  let activeTab = ROLE_ORDER.includes(myRole) ? myRole : 'BGD';
 
   function draw() {
     const tabList = [

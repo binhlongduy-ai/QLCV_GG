@@ -692,7 +692,8 @@
     "edit": false,
     "transfer": false,
     "archive": false,
-    "review": false
+    "review": false,
+    "remind": false
    }
   },
   "error": null
@@ -768,7 +769,8 @@
     "edit": true,
     "transfer": true,
     "archive": true,
-    "review": true
+    "review": true,
+    "remind": false
    }
   },
   "error": null
@@ -899,7 +901,7 @@
   "data": null,
   "error": {
    "code": "VALIDATION",
-   "message": "Người được giao phải là cán bộ tín dụng (CBTD) đang hoạt động.",
+   "message": "Người được giao phải là KSV hoặc CBTD đang hoạt động.",
    "details": {
     "field": "primaryUserId"
    }
@@ -960,7 +962,7 @@
   "data": null,
   "error": {
    "code": "VALIDATION",
-   "message": "Người được giao phải là cán bộ tín dụng (CBTD) đang hoạt động.",
+   "message": "Người được giao phải là KSV hoặc CBTD đang hoạt động.",
    "details": {
     "field": "primaryUserId"
    }
@@ -1001,7 +1003,7 @@
   "data": null,
   "error": {
    "code": "VALIDATION",
-   "message": "Người được giao phải là cán bộ tín dụng (CBTD) đang hoạt động.",
+   "message": "Người được giao phải là KSV hoặc CBTD đang hoạt động.",
    "details": {
     "field": "primaryUserId"
    }
@@ -1190,7 +1192,7 @@
   "data": null,
   "error": {
    "code": "VALIDATION",
-   "message": "Người được giao phải là cán bộ tín dụng (CBTD) đang hoạt động.",
+   "message": "Người được giao phải là KSV hoặc CBTD đang hoạt động.",
    "details": {
     "field": "userId"
    }
@@ -1208,7 +1210,7 @@
   "data": null,
   "error": {
    "code": "VALIDATION",
-   "message": "Người được giao phải là cán bộ tín dụng (CBTD) đang hoạt động.",
+   "message": "Người được giao phải là KSV hoặc CBTD đang hoạt động.",
    "details": {
     "field": "userId"
    }
@@ -1268,7 +1270,7 @@
   "data": null,
   "error": {
    "code": "VALIDATION",
-   "message": "Người được giao phải là cán bộ tín dụng (CBTD) đang hoạt động.",
+   "message": "Người được giao phải là KSV hoặc CBTD đang hoạt động.",
    "details": {
     "field": "newPrimaryUserId"
    }
@@ -1286,7 +1288,7 @@
   "data": null,
   "error": {
    "code": "VALIDATION",
-   "message": "Người được giao phải là cán bộ tín dụng (CBTD) đang hoạt động.",
+   "message": "Người được giao phải là KSV hoặc CBTD đang hoạt động.",
    "details": {
     "field": "newPrimaryUserId"
    }
@@ -1393,6 +1395,21 @@
     "approvedProgress": 0,
     "pendingUpdates": 0
    }
+  },
+  "error": null
+ },
+ {
+  "who": "ksv01@example.com",
+  "action": "task.remind",
+  "params": {
+   "taskId": "TSK-001",
+   "note": "Nhắc tiến độ"
+  },
+  "requestId": null,
+  "ok": true,
+  "data": {
+   "notified": 2,
+   "replayed": false
   },
   "error": null
  },
@@ -1584,7 +1601,15 @@
       "taskId": "TSK-001",
       "taskCode": "CV-TEST-001",
       "title": "Thẩm định hồ sơ mẫu A",
-      "dueAt": "2026-10-20"
+      "dueAt": "2026-10-20",
+      "primary": {
+       "userId": "USR-004",
+       "name": "CBTD mẫu 01"
+      },
+      "collaborator": {
+       "userId": "USR-005",
+       "name": "CBTD mẫu 02"
+      }
      },
      "ownSubmission": false
     },
@@ -1606,7 +1631,15 @@
       "taskId": "TSK-001",
       "taskCode": "CV-TEST-001",
       "title": "Thẩm định hồ sơ mẫu A",
-      "dueAt": "2026-10-20"
+      "dueAt": "2026-10-20",
+      "primary": {
+       "userId": "USR-004",
+       "name": "CBTD mẫu 01"
+      },
+      "collaborator": {
+       "userId": "USR-005",
+       "name": "CBTD mẫu 02"
+      }
      },
      "ownSubmission": false
     },
@@ -1628,7 +1661,15 @@
       "taskId": "TSK-001",
       "taskCode": "CV-TEST-001",
       "title": "Thẩm định hồ sơ mẫu A",
-      "dueAt": "2026-10-20"
+      "dueAt": "2026-10-20",
+      "primary": {
+       "userId": "USR-004",
+       "name": "CBTD mẫu 01"
+      },
+      "collaborator": {
+       "userId": "USR-005",
+       "name": "CBTD mẫu 02"
+      }
      },
      "ownSubmission": false
     }
@@ -1668,7 +1709,15 @@
       "taskId": "TSK-001",
       "taskCode": "CV-TEST-001",
       "title": "Thẩm định hồ sơ mẫu A",
-      "dueAt": "2026-10-20"
+      "dueAt": "2026-10-20",
+      "primary": {
+       "userId": "USR-004",
+       "name": "CBTD mẫu 01"
+      },
+      "collaborator": {
+       "userId": "USR-005",
+       "name": "CBTD mẫu 02"
+      }
      },
      "ownSubmission": false
     }
@@ -2646,7 +2695,7 @@
   "requestId": null,
   "ok": true,
   "data": {
-   "unread": 4
+   "unread": 5
   },
   "error": null
  },
@@ -2659,7 +2708,7 @@
   "data": {
    "items": [
     {
-     "notificationId": "NTF-010",
+     "notificationId": "NTF-014",
      "eventType": "progress_rejected",
      "sourceRecordId": "UPD-006",
      "targetHash": "#/tasks/TSK-001",
@@ -2668,11 +2717,20 @@
      "readAt": null
     },
     {
-     "notificationId": "NTF-009",
+     "notificationId": "NTF-013",
      "eventType": "progress_approved",
      "sourceRecordId": "UPD-005",
      "targetHash": "#/tasks/TSK-001",
      "message": "Cập nhật tiến độ của bạn cho CV-TEST-001 đã được duyệt.",
+     "createdAt": "2026-10-13T12:00:00Z",
+     "readAt": null
+    },
+    {
+     "notificationId": "NTF-005",
+     "eventType": "task_reminder",
+     "sourceRecordId": "TSK-001",
+     "targetHash": "#/tasks/TSK-001",
+     "message": "Nhắc việc [Ưu tiên cao] CV-TEST-001: Thẩm định hồ sơ mẫu A (hạn 2026-10-20) — Nhắc tiến độ",
      "createdAt": "2026-10-13T12:00:00Z",
      "readAt": null
     },
@@ -2706,8 +2764,8 @@
    ],
    "page": 1,
    "pageSize": 20,
-   "total": 5,
-   "unread": 4
+   "total": 6,
+   "unread": 5
   },
   "error": null
  },
@@ -2724,7 +2782,7 @@
   "data": {
    "items": [
     {
-     "notificationId": "NTF-010",
+     "notificationId": "NTF-014",
      "eventType": "progress_rejected",
      "sourceRecordId": "UPD-006",
      "targetHash": "#/tasks/TSK-001",
@@ -2733,7 +2791,7 @@
      "readAt": null
     },
     {
-     "notificationId": "NTF-009",
+     "notificationId": "NTF-013",
      "eventType": "progress_approved",
      "sourceRecordId": "UPD-005",
      "targetHash": "#/tasks/TSK-001",
@@ -2744,8 +2802,8 @@
    ],
    "page": 1,
    "pageSize": 2,
-   "total": 4,
-   "unread": 4
+   "total": 5,
+   "unread": 5
   },
   "error": null
  },
@@ -2758,7 +2816,7 @@
   "data": {
    "items": [
     {
-     "notificationId": "NTF-007",
+     "notificationId": "NTF-010",
      "eventType": "progress_submitted",
      "sourceRecordId": "UPD-006",
      "targetHash": "#/reviews",
@@ -2767,7 +2825,7 @@
      "readAt": null
     },
     {
-     "notificationId": "NTF-005",
+     "notificationId": "NTF-007",
      "eventType": "progress_submitted",
      "sourceRecordId": "UPD-005",
      "targetHash": "#/reviews",
@@ -2806,7 +2864,7 @@
   "ok": true,
   "data": {
    "updated": 1,
-   "unread": 3
+   "unread": 4
   },
   "error": null
  },
@@ -2833,7 +2891,7 @@
   "requestId": null,
   "ok": true,
   "data": {
-   "updated": 3,
+   "updated": 4,
    "unread": 0
   },
   "error": null
@@ -2861,19 +2919,29 @@
      "userId": "USR-004",
      "fullName": "CBTD mẫu 01",
      "orgUnit": "DV-THU-NGHIEM",
-     "employeeCode": "NV-TEST-004"
+     "employeeCode": "NV-TEST-004",
+     "roleCode": "CBTD"
     },
     {
      "userId": "USR-005",
      "fullName": "CBTD mẫu 02",
      "orgUnit": "DV-THU-NGHIEM",
-     "employeeCode": "NV-TEST-005"
+     "employeeCode": "NV-TEST-005",
+     "roleCode": "CBTD"
     },
     {
      "userId": "USR-006",
      "fullName": "CBTD mẫu 03",
      "orgUnit": "DV-THU-NGHIEM",
-     "employeeCode": "NV-TEST-006"
+     "employeeCode": "NV-TEST-006",
+     "roleCode": "CBTD"
+    },
+    {
+     "userId": "USR-003",
+     "fullName": "KSV mẫu 01",
+     "orgUnit": "DV-THU-NGHIEM",
+     "employeeCode": "NV-TEST-003",
+     "roleCode": "KSV"
     }
    ]
   },
@@ -2891,7 +2959,8 @@
      "userId": "USR-004",
      "fullName": "CBTD mẫu 01",
      "orgUnit": "DV-THU-NGHIEM",
-     "employeeCode": "NV-TEST-004"
+     "employeeCode": "NV-TEST-004",
+     "roleCode": "CBTD"
     }
    ]
   },
@@ -2909,19 +2978,29 @@
      "userId": "USR-004",
      "fullName": "CBTD mẫu 01",
      "orgUnit": "DV-THU-NGHIEM",
-     "employeeCode": "NV-TEST-004"
+     "employeeCode": "NV-TEST-004",
+     "roleCode": "CBTD"
     },
     {
      "userId": "USR-005",
      "fullName": "CBTD mẫu 02",
      "orgUnit": "DV-THU-NGHIEM",
-     "employeeCode": "NV-TEST-005"
+     "employeeCode": "NV-TEST-005",
+     "roleCode": "CBTD"
     },
     {
      "userId": "USR-006",
      "fullName": "CBTD mẫu 03",
      "orgUnit": "DV-THU-NGHIEM",
-     "employeeCode": "NV-TEST-006"
+     "employeeCode": "NV-TEST-006",
+     "roleCode": "CBTD"
+    },
+    {
+     "userId": "USR-003",
+     "fullName": "KSV mẫu 01",
+     "orgUnit": "DV-THU-NGHIEM",
+     "employeeCode": "NV-TEST-003",
+     "roleCode": "KSV"
     }
    ]
   },
@@ -2939,19 +3018,29 @@
      "userId": "USR-004",
      "fullName": "CBTD mẫu 01",
      "orgUnit": "DV-THU-NGHIEM",
-     "employeeCode": "NV-TEST-004"
+     "employeeCode": "NV-TEST-004",
+     "roleCode": "CBTD"
     },
     {
      "userId": "USR-005",
      "fullName": "CBTD mẫu 02",
      "orgUnit": "DV-THU-NGHIEM",
-     "employeeCode": "NV-TEST-005"
+     "employeeCode": "NV-TEST-005",
+     "roleCode": "CBTD"
     },
     {
      "userId": "USR-006",
      "fullName": "CBTD mẫu 03",
      "orgUnit": "DV-THU-NGHIEM",
-     "employeeCode": "NV-TEST-006"
+     "employeeCode": "NV-TEST-006",
+     "roleCode": "CBTD"
+    },
+    {
+     "userId": "USR-003",
+     "fullName": "KSV mẫu 01",
+     "orgUnit": "DV-THU-NGHIEM",
+     "employeeCode": "NV-TEST-003",
+     "roleCode": "KSV"
     }
    ]
   },
@@ -3075,6 +3164,16 @@
      "name": "Cán bộ tín dụng"
     }
    ],
+   "orgUnits": [
+    "BGD",
+    "KHDN",
+    "KHCN",
+    "Thẩm Định",
+    "Phòng Giao dịch số 01",
+    "Phòng Giao dịch số 02",
+    "Phòng Giao dịch số 03",
+    "Phòng Giao dịch số 05"
+   ],
    "counts": {
     "active": 6,
     "byRole": {
@@ -3134,6 +3233,16 @@
      "code": "CBTD",
      "name": "Cán bộ tín dụng"
     }
+   ],
+   "orgUnits": [
+    "BGD",
+    "KHDN",
+    "KHCN",
+    "Thẩm Định",
+    "Phòng Giao dịch số 01",
+    "Phòng Giao dịch số 02",
+    "Phòng Giao dịch số 03",
+    "Phòng Giao dịch số 05"
    ],
    "counts": {
     "active": 6,
@@ -3209,6 +3318,16 @@
      "code": "CBTD",
      "name": "Cán bộ tín dụng"
     }
+   ],
+   "orgUnits": [
+    "BGD",
+    "KHDN",
+    "KHCN",
+    "Thẩm Định",
+    "Phòng Giao dịch số 01",
+    "Phòng Giao dịch số 02",
+    "Phòng Giao dịch số 03",
+    "Phòng Giao dịch số 05"
    ],
    "counts": {
     "active": 6,
@@ -3562,7 +3681,7 @@
   "data": {
    "items": [
     {
-     "auditId": "AUD-028",
+     "auditId": "AUD-029",
      "actorUserId": "USR-001",
      "actorEmail": "admin@example.com",
      "action": "user.update",
@@ -3571,7 +3690,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-027",
+     "auditId": "AUD-028",
      "actorUserId": "USR-001",
      "actorEmail": "admin@example.com",
      "action": "user.create",
@@ -3580,12 +3699,21 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-026",
+     "auditId": "AUD-027",
      "actorUserId": "USR-001",
      "actorEmail": "admin@example.com",
      "action": "user.create",
      "entityType": "User",
      "entityId": "USR-008",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "auditId": "AUD-026",
+     "actorUserId": "USR-003",
+     "actorEmail": "ksv01@example.com",
+     "action": "customer.update",
+     "entityType": "Customer",
+     "entityId": "CUS-001",
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
@@ -3603,20 +3731,11 @@
      "actorEmail": "ksv01@example.com",
      "action": "customer.update",
      "entityType": "Customer",
-     "entityId": "CUS-001",
-     "createdAt": "2026-10-13T12:00:00Z"
-    },
-    {
-     "auditId": "AUD-023",
-     "actorUserId": "USR-003",
-     "actorEmail": "ksv01@example.com",
-     "action": "customer.update",
-     "entityType": "Customer",
      "entityId": "CUS-002",
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-022",
+     "auditId": "AUD-023",
      "actorUserId": "USR-003",
      "actorEmail": "ksv01@example.com",
      "action": "customer.create",
@@ -3625,7 +3744,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-021",
+     "auditId": "AUD-022",
      "actorUserId": "USR-003",
      "actorEmail": "ksv01@example.com",
      "action": "customer.create",
@@ -3634,7 +3753,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-020",
+     "auditId": "AUD-021",
      "actorUserId": "USR-001",
      "actorEmail": "admin@example.com",
      "action": "progress.approve",
@@ -3643,7 +3762,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-019",
+     "auditId": "AUD-020",
      "actorUserId": "USR-003",
      "actorEmail": "ksv01@example.com",
      "action": "progress.reject",
@@ -3652,7 +3771,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-018",
+     "auditId": "AUD-019",
      "actorUserId": "USR-003",
      "actorEmail": "ksv01@example.com",
      "action": "progress.approve",
@@ -3661,7 +3780,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-017",
+     "auditId": "AUD-018",
      "actorUserId": "USR-004",
      "actorEmail": "cbtd01@example.com",
      "action": "progress.submit",
@@ -3670,12 +3789,21 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-016",
+     "auditId": "AUD-017",
      "actorUserId": "USR-004",
      "actorEmail": "cbtd01@example.com",
      "action": "progress.submit",
      "entityType": "TaskUpdate",
      "entityId": "UPD-005",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "auditId": "AUD-016",
+     "actorUserId": "USR-003",
+     "actorEmail": "ksv01@example.com",
+     "action": "task.remind",
+     "entityType": "Task",
+     "entityId": "TSK-001",
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
@@ -3731,20 +3859,11 @@
      "entityType": "TaskAssignee",
      "entityId": "ASG-007",
      "createdAt": "2026-10-13T12:00:00Z"
-    },
-    {
-     "auditId": "AUD-009",
-     "actorUserId": "USR-004",
-     "actorEmail": "cbtd01@example.com",
-     "action": "task.create",
-     "entityType": "Task",
-     "entityId": "TSK-005",
-     "createdAt": "2026-10-13T12:00:00Z"
     }
    ],
    "page": 1,
    "pageSize": 20,
-   "total": 28
+   "total": 29
   },
   "error": null
  },
@@ -3798,6 +3917,15 @@
   "data": {
    "items": [
     {
+     "auditId": "AUD-016",
+     "actorUserId": "USR-003",
+     "actorEmail": "ksv01@example.com",
+     "action": "task.remind",
+     "entityType": "Task",
+     "entityId": "TSK-001",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
      "auditId": "AUD-003",
      "actorUserId": "USR-003",
      "actorEmail": "ksv01@example.com",
@@ -3809,7 +3937,7 @@
    ],
    "page": 1,
    "pageSize": 20,
-   "total": 1
+   "total": 2
   },
   "error": null
  },
@@ -3847,8 +3975,8 @@
     "Tasks": 5,
     "TaskAssignees": 7,
     "TaskUpdates": 6,
-    "Notifications": 11,
-    "AuditLogs": 28,
+    "Notifications": 15,
+    "AuditLogs": 29,
     "LoginLogs": 0
    },
    "warnings": [],
@@ -3950,10 +4078,21 @@
     "total": 2,
     "dueToday": 0,
     "completionRate": 0,
-    "customers": 5,
+    "customers": 1,
     "pendingReviews": 0
    },
    "today": "2026-10-13",
+   "orgUnits": [
+    "BGD",
+    "KHDN",
+    "KHCN",
+    "Thẩm Định",
+    "Phòng Giao dịch số 01",
+    "Phòng Giao dịch số 02",
+    "Phòng Giao dịch số 03",
+    "Phòng Giao dịch số 05"
+   ],
+   "selectedOrgUnit": "DV-THU-NGHIEM",
    "byStatus": [
     {
      "status": "not_started",
@@ -4068,6 +4207,17 @@
     "customers": 5
    },
    "today": "2026-10-13",
+   "orgUnits": [
+    "BGD",
+    "KHDN",
+    "KHCN",
+    "Thẩm Định",
+    "Phòng Giao dịch số 01",
+    "Phòng Giao dịch số 02",
+    "Phòng Giao dịch số 03",
+    "Phòng Giao dịch số 05"
+   ],
+   "selectedOrgUnit": "",
    "byStatus": [
     {
      "status": "not_started",
@@ -4270,10 +4420,21 @@
      "total": 2,
      "dueToday": 0,
      "completionRate": 0,
-     "customers": 5,
+     "customers": 1,
      "pendingReviews": 0
     },
     "today": "2026-10-13",
+    "orgUnits": [
+     "BGD",
+     "KHDN",
+     "KHCN",
+     "Thẩm Định",
+     "Phòng Giao dịch số 01",
+     "Phòng Giao dịch số 02",
+     "Phòng Giao dịch số 03",
+     "Phòng Giao dịch số 05"
+    ],
+    "selectedOrgUnit": "DV-THU-NGHIEM",
     "byStatus": [
      {
       "status": "not_started",
@@ -4391,6 +4552,17 @@
      "customers": 5
     },
     "today": "2026-10-13",
+    "orgUnits": [
+     "BGD",
+     "KHDN",
+     "KHCN",
+     "Thẩm Định",
+     "Phòng Giao dịch số 01",
+     "Phòng Giao dịch số 02",
+     "Phòng Giao dịch số 03",
+     "Phòng Giao dịch số 05"
+    ],
+    "selectedOrgUnit": "",
     "byStatus": [
      {
       "status": "not_started",
@@ -4568,6 +4740,17 @@
      "customers": 3
     },
     "today": "2026-10-13",
+    "orgUnits": [
+     "BGD",
+     "KHDN",
+     "KHCN",
+     "Thẩm Định",
+     "Phòng Giao dịch số 01",
+     "Phòng Giao dịch số 02",
+     "Phòng Giao dịch số 03",
+     "Phòng Giao dịch số 05"
+    ],
+    "selectedOrgUnit": "DV-MOI",
     "byStatus": [
      {
       "status": "not_started",
@@ -4580,6 +4763,14 @@
      {
       "status": "completed",
       "count": 1
+     }
+    ],
+    "byAssignee": [
+     {
+      "userId": "USR-004",
+      "name": "CBTD mẫu 01 (đã sửa)",
+      "open": 3,
+      "overdue": 0
      }
     ],
     "upcoming": [
@@ -4690,16 +4881,27 @@
   "ok": true,
   "data": {
    "kpis": {
-    "inProgress": 0,
+    "inProgress": 1,
     "notStarted": 1,
     "completed": 0,
     "overdue": 0,
-    "total": 1,
+    "total": 2,
     "dueToday": 0,
     "completionRate": 0,
     "customers": 1
    },
    "today": "2026-10-13",
+   "orgUnits": [
+    "BGD",
+    "KHDN",
+    "KHCN",
+    "Thẩm Định",
+    "Phòng Giao dịch số 01",
+    "Phòng Giao dịch số 02",
+    "Phòng Giao dịch số 03",
+    "Phòng Giao dịch số 05"
+   ],
+   "selectedOrgUnit": "DV-THU-NGHIEM",
    "byStatus": [
     {
      "status": "not_started",
@@ -4707,14 +4909,61 @@
     },
     {
      "status": "in_progress",
-     "count": 0
+     "count": 1
     },
     {
      "status": "completed",
      "count": 0
     }
    ],
+   "byAssignee": [
+    {
+     "userId": "USR-004",
+     "name": "CBTD mẫu 01 (đã sửa)",
+     "open": 1,
+     "overdue": 0
+    },
+    {
+     "userId": "USR-006",
+     "name": "CBTD mẫu 03",
+     "open": 1,
+     "overdue": 0
+    }
+   ],
    "upcoming": [
+    {
+     "taskId": "TSK-001",
+     "taskCode": "CV-TEST-001",
+     "title": "Thẩm định hồ sơ mẫu A",
+     "description": "Thu thập và kiểm tra hồ sơ mẫu",
+     "status": "in_progress",
+     "priority": "high",
+     "dueAt": "2026-10-20",
+     "overdue": false,
+     "archived": false,
+     "customer": {
+      "customerId": "CUS-001",
+      "code": "KH-TEST-001",
+      "name": "Khách hàng mẫu A"
+     },
+     "primary": {
+      "userId": "USR-004",
+      "name": "CBTD mẫu 01 (đã sửa)"
+     },
+     "collaborator": {
+      "userId": "USR-005",
+      "name": "CBTD mẫu 02"
+     },
+     "createdBy": {
+      "userId": "USR-003",
+      "name": "KSV mẫu 01"
+     },
+     "createdAt": "2026-10-13T08:10:00Z",
+     "updatedAt": "2026-10-13T09:30:00Z",
+     "completedAt": null,
+     "approvedProgress": 70,
+     "pendingUpdates": 0
+    },
     {
      "taskId": "TSK-004",
      "taskCode": "CV-TEST-004",
@@ -4768,6 +5017,17 @@
     "pendingReviews": 0
    },
    "today": "2026-10-13",
+   "orgUnits": [
+    "BGD",
+    "KHDN",
+    "KHCN",
+    "Thẩm Định",
+    "Phòng Giao dịch số 01",
+    "Phòng Giao dịch số 02",
+    "Phòng Giao dịch số 03",
+    "Phòng Giao dịch số 05"
+   ],
+   "selectedOrgUnit": "",
    "byStatus": [
     {
      "status": "not_started",
@@ -5190,6 +5450,16 @@
        "name": "Cán bộ tín dụng"
       }
      ],
+     "orgUnits": [
+      "BGD",
+      "KHDN",
+      "KHCN",
+      "Thẩm Định",
+      "Phòng Giao dịch số 01",
+      "Phòng Giao dịch số 02",
+      "Phòng Giao dịch số 03",
+      "Phòng Giao dịch số 05"
+     ],
      "counts": {
       "active": 8,
       "byRole": {
@@ -5255,6 +5525,17 @@
        "customers": 5
       },
       "today": "2026-10-13",
+      "orgUnits": [
+       "BGD",
+       "KHDN",
+       "KHCN",
+       "Thẩm Định",
+       "Phòng Giao dịch số 01",
+       "Phòng Giao dịch số 02",
+       "Phòng Giao dịch số 03",
+       "Phòng Giao dịch số 05"
+      ],
+      "selectedOrgUnit": "",
       "byStatus": [
        {
         "status": "not_started",

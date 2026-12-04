@@ -158,7 +158,7 @@ async function showLogin(message) {
       const users = await api.demoUsers();
       mount(box, h('p', { class: 'muted' }, 'Chọn một tài khoản mẫu để xem giao diện theo từng vai trò:'),
         h('div', { class: 'demo-users' }, users.map((u) => h('button', { class: 'demo-user', onclick: () => { auth.signInDemo(u.email); start(); } },
-          h('span', { class: 'du-n' }, u.name), h('span', { class: 'du-r' }, lbl(L.role, u.role) + (u.isDirector ? ' · Giám đốc' : ''))))));
+          h('span', { class: 'du-n' }, u.name), h('span', { class: 'du-r' }, lbl(L.role, u.role) + (u.orgUnit ? ' · ' + u.orgUnit : '') + (u.isDirector ? ' · Giám đốc' : ''))))));
     } catch (e) { mount(box, errorState(e, () => showLogin())); }
     return;
   }
@@ -185,7 +185,22 @@ function seedInitialCache(initial) {
   if (initial.adminUsers) cache.set('user.list', { pageSize: 1 }, initial.adminUsers);
 }
 
+let autoDemoTried = false;
 async function start() {
+  if (api.isDemoMode()) {
+    try {
+      const users = await api.demoUsers();
+      const cur = auth.getSession();
+      const valid = cur && users.some((u) => u.email.toLowerCase() === String(cur.email || '').toLowerCase());
+      if (!valid && !autoDemoTried) {
+        autoDemoTried = true;
+        const adm = users.find((u) => u.email.toLowerCase() === 'binhlongduy@gmail.com') || users.find((u) => u.role === 'Admin') || users[0];
+        if (adm) auth.signInDemo(adm.email);
+      } else if (cur && !valid) {
+        auth.signOut();
+      }
+    } catch (e) { /* bỏ qua, để showLogin xử lý */ }
+  }
   if (!auth.getSession()) return showLogin();
   mount($app, spinner('Đang khởi tạo phiên làm việc…'));
   // Tải trước module view song song với app.bootstrap để render tức thì sau khi có dữ liệu.
