@@ -176,17 +176,31 @@
     return t;
   };
 
+  function unitCustomerIds(ctx) {
+    var unitTaskIds = Policy.unitTaskIds(ctx), ids = {};
+    Q.Repo.tasks.all().forEach(function (t) {
+      if (unitTaskIds[t.task_id]) ids[t.customer_id] = true;
+    });
+    return ids;
+  }
+
+  function canSeeUnitCustomer(ctx, c, fallbackTaskCustomerIds) {
+    if (c.org_unit) return Policy.sameUnit(c.org_unit, ctx.user.org_unit);
+    return !!(fallbackTaskCustomerIds && fallbackTaskCustomerIds[c.customer_id]);
+  }
+
   Policy.visibleCustomers = function (ctx) {
     var all = Q.Repo.customers.all();
-    if (!Policy.isScoped(ctx)) return all;
-    var ids = {};
-    Policy.visibleTasks(ctx).forEach(function (t) { ids[t.customer_id] = true; });
-    return all.filter(function (c) { return ids[c.customer_id]; });
+    if (ctx.role === 'Admin' || ctx.role === 'BGD') return all;
+    var byTask = unitCustomerIds(ctx);
+    return all.filter(function (c) { return canSeeUnitCustomer(ctx, c, byTask); });
   };
 
   Policy.canSeeCustomer = function (ctx, id) {
-    if (!Policy.isScoped(ctx)) return true;
-    return Policy.visibleTasks(ctx).some(function (t) { return t.customer_id === id; });
+    if (ctx.role === 'Admin' || ctx.role === 'BGD') return true;
+    var c = Q.Repo.customers.find(id);
+    if (!c) return false;
+    return canSeeUnitCustomer(ctx, c, unitCustomerIds(ctx));
   };
 
   Policy.customerOrFail = function (ctx, id) {

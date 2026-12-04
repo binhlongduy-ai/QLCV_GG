@@ -236,7 +236,8 @@ export async function taskDetailView(app, root, [taskId]) {
       fields: [{ name: 'note', label: 'Nội dung nhắc nhở (tùy chọn)', type: 'textarea', maxlength: 500 }],
       onSubmit: async (v, { requestId }) => {
         const r = await api.call('task.remind', { taskId: t.taskId, note: v.note }, { requestId });
-        toast(r.notified ? `Đã gửi nhắc việc tới ${r.notified} cán bộ` : 'Đã ghi nhận nhắc việc', 'ok');
+        const smsTxt = r.smsSent ? `, ${r.smsSent} SMS` : '';
+        toast(`Đã nhắc việc (${r.notified || 0} thông báo app, ${r.emailsSent || 0} email${smsTxt})`, 'ok');
         reload();
       }
     });

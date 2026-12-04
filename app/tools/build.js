@@ -37,8 +37,15 @@ function buildSeed() {
   const reference = {}, demo = {};
   ['Roles', 'Permissions', 'RolePermissions'].forEach((t) => { reference[t] = read(t); });
   ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'AuditLogs'].forEach((t) => { demo[t] = read(t); });
-  // Cột mở rộng (R17): một khách hàng doanh nghiệp mẫu có người đại diện.
-  demo.Customers.forEach((c) => { c.archived_at = ''; c.company_representative = c.customer_id === 'CUS-002' ? 'Người đại diện mẫu B' : ''; });
+  // Cột mở rộng: Users.phone, Customers (archived_at, company_representative, email, tax_code, org_unit).
+  demo.Users.forEach((u) => { u.phone = u.phone || ''; });
+  demo.Customers.forEach((c) => {
+    c.archived_at = '';
+    c.company_representative = c.customer_id === 'CUS-002' ? 'Người đại diện mẫu B' : '';
+    c.email = '';
+    c.tax_code = c.customer_id === 'CUS-002' ? '0100123456' : '';
+    c.org_unit = '';
+  });
   demo.Tasks.forEach((t) => { t.archived_at = ''; });
   const body = '/* TỆP SINH TỰ ĐỘNG bởi tools/build.js từ data/appsheet-synthetic/*.csv – KHÔNG sửa tay.\n' +
     ' * Chỉ chứa dữ liệu tham chiếu (vai trò, quyền) và dữ liệu TỔNG HỢP (R13). Không có dữ liệu thật. */\n' +

@@ -32,6 +32,20 @@
       try { json = JSON.parse(r.getContentText()); } catch (e) { /* để json = null */ }
       return { status: r.getResponseCode(), json: json };
     },
+    postJson: function (url, payload, headers) {
+      var r = UrlFetchApp.fetch(url, {
+        method: 'post', contentType: 'application/json',
+        headers: headers || {}, payload: JSON.stringify(payload || {}), muteHttpExceptions: true
+      });
+      var json = null;
+      try { json = JSON.parse(r.getContentText()); } catch (e) { /* để json = null */ }
+      return { status: r.getResponseCode(), json: json, text: r.getContentText() };
+    },
+    sendEmail: function (to, subject, body, htmlBody) {
+      if (typeof MailApp === 'undefined') return false;
+      MailApp.sendEmail({ to: to, subject: subject, body: body, htmlBody: htmlBody || undefined });
+      return true;
+    },
     uuid: function () { return Utilities.getUuid(); },
     sleep: function (ms) { Utilities.sleep(ms); },
     log: function (o) { console.log(JSON.stringify(o)); },

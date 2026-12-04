@@ -16,7 +16,7 @@ export const L = {
   priority: { high: 'Cao', normal: 'Bình thường', low: 'Thấp' },
   review: { pending: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Bị từ chối' },
   ctype: { personal: 'Cá nhân', business: 'Doanh nghiệp' },
-  cstatus: { new: 'Mới', managed: 'Đang quản lý' },
+  cstatus: { new: 'Mới', managed: 'Đang quản lý', debt_recovery: 'Xử lý nợ' },
   ustatus: { active: 'Hoạt động', inactive: 'Vô hiệu hóa' },
   role: { Admin: 'Quản trị', BGD: 'Ban Giám đốc', KSV: 'Kiểm soát viên', CBTD: 'Cán bộ tín dụng' },
   assign: { primary: 'Phụ trách chính', collaborator: 'Phối hợp' },

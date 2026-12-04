@@ -229,18 +229,68 @@
       U.fail('CONFLICT', 'Chỉ gửi nhắc việc đối với công việc ưu tiên cao hoặc quá hạn.');
     }
     var key = 'evt-task.remind-' + meta.requestId;
-    if (Q.Audit.has(key)) return { notified: 0, replayed: true };
+    if (Q.Audit.has(key)) return { notified: 0, emailsSent: 0, smsSent: 0, smsStatus: 'replayed', replayed: true };
     var note = U.str(p && p.note, { field: 'note', label: 'Ghi chú nhắc việc', max: 500 });
     var active = Q.Assignments.activeOf(task.task_id), sent = 0, seen = {};
     var tag = late ? 'Quá hạn' : 'Ưu tiên cao';
     var msg = 'Nhắc việc [' + tag + '] ' + task.task_code + ': ' + task.title + ' (hạn ' + task.due_at + ')' + (note ? ' — ' + note : '');
+
+    var primaryA = D.Assignment.primaryOf(active), collabA = D.Assignment.collaboratorOf(active);
+    var primaryUser = primaryA ? Q.Repo.users.find(primaryA.user_id) : null;
+    var collabUser = collabA ? Q.Repo.users.find(collabA.user_id) : null;
+    var unit = (primaryUser && primaryUser.org_unit) || ctx.user.org_unit || '';
+
+    var emailRecipients = [], smsRecipients = [];
     active.forEach(function (a) {
+      var u = Q.Repo.users.find(a.user_id);
+      if (u && u.status === 'active') {
+        emailRecipients.push(u.email);
+        smsRecipients.push(u);
+      }
       if (a.user_id === ctx.user.user_id || seen[a.user_id]) return;
       seen[a.user_id] = true;
       Q.Notify.send(a.user_id, 'task_reminder', task.task_id, msg);
       sent++;
     });
+
+    // Bổ sung toàn bộ KSV đang hoạt động trong Đơn vị vào danh sách nhận Email nhắc việc.
+    var ksvRoleId = Q.Repo.roles.idByCode('KSV');
+    if (unit && ksvRoleId) {
+      Q.Repo.users.byRole(ksvRoleId).forEach(function (ku) {
+        if (ku.status !== 'active' || !P.sameUnit(ku.org_unit, unit)) return;
+        emailRecipients.push(ku.email);
+        if (ku.user_id !== ctx.user.user_id && !seen[ku.user_id]) {
+          seen[ku.user_id] = true;
+          Q.Notify.send(ku.user_id, 'task_reminder', task.task_id, msg);
+          sent++;
+        }
+      });
+    }
+
+    var extRes = { emailsSent: 0, smsSent: 0, smsStatus: 'not_configured' };
+    if (Q.NotifyExternal && Q.NotifyExternal.sendTaskReminders) {
+      extRes = Q.NotifyExternal.sendTaskReminders({
+        task: task,
+        customer: Q.Repo.customers.find(task.customer_id),
+        primary: primaryUser,
+        collaborator: collabUser,
+        actor: ctx.user,
+        unit: unit,
+        late: late,
+        note: note,
+        appUrl: Q.Env.prop('APP_URL') || '',
+        emailRecipients: emailRecipients,
+        smsRecipients: smsRecipients
+      });
+    }
+
     Q.Audit.log(ctx, 'task.remind', 'Task', task.task_id, key);
-    return { notified: sent, replayed: false };
+    return {
+      notified: sent,
+      emailsSent: extRes.emailsSent,
+      smsSent: extRes.smsSent,
+      smsStatus: extRes.smsStatus,
+      replayed: false
+    };
   };
 })(QLCV);

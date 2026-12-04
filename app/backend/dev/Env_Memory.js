@@ -6,7 +6,7 @@
   'use strict';
   if (typeof SpreadsheetApp !== 'undefined') return;   // đang ở Apps Script: bỏ qua
 
-  var props = {}, cache = {}, fixed = null, tables = {}, clock = 0, flushHook = null;
+  var props = {}, cache = {}, fixed = null, tables = {}, clock = 0, flushHook = null, outbox = { emails: [], sms: [] };
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
@@ -24,6 +24,8 @@
     cacheRemove: function (k) { delete cache[k]; },
     sha256: function (s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return 'h' + (h >>> 0).toString(16); },
     fetchJson: function () { return { status: 503, json: null }; },
+    postJson: function (url, payload) { outbox.sms.push({ url: url, payload: payload }); return { status: 200, json: { ok: true } }; },
+    sendEmail: function (to, subject, body, htmlBody) { outbox.emails.push({ to: to, subject: subject, body: body, htmlBody: htmlBody }); return true; },
     uuid: function () { return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }); },
     log: function () {},
     logError: function (o) { if (Q.Env.verbose) console.error(JSON.stringify(o)); },
@@ -42,7 +44,7 @@
   Q.Dev = {
     /** Nạp lại dữ liệu mẫu (đồng bộ với tab trong Google Sheets). */
     reset: function () {
-      tables = {}; cache = {};
+      tables = {}; cache = {}; outbox = { emails: [], sms: [] };
       Q.Schema.names.forEach(function (t) { tables[t] = []; });
       var R = Q.SeedData.reference, D = Q.SeedData.demo;
       Object.keys(R).forEach(function (t) { tables[t] = clone(R[t]); });
@@ -54,6 +56,7 @@
     dump: function () { return clone(tables); },
     load: function (snapshot) { tables = clone(snapshot); cache = {}; Q.Store.reset(); Q.Derived.recomputeAll(); Q.Store.reset(); },
     onFlush: function (fn) { flushHook = fn; },
+    outbox: function () { return clone(outbox); },
     seedProps: function (o) { Object.keys(o).forEach(function (k) { props[k] = o[k]; }); }
   };
   Q.Dev.reset();

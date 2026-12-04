@@ -1409,6 +1409,9 @@
   "ok": true,
   "data": {
    "notified": 2,
+   "emailsSent": 3,
+   "smsSent": 0,
+   "smsStatus": "missing_phone",
    "replayed": false
   },
   "error": null
@@ -2106,6 +2109,9 @@
      "name": "Công ty mẫu B",
      "type": "business",
      "phone": "0900000002",
+     "email": "",
+     "taxCode": "0100123456",
+     "orgUnit": "",
      "status": "new",
      "companyRepresentative": "Người đại diện mẫu B",
      "archived": false,
@@ -2118,6 +2124,9 @@
      "name": "Khách hàng mẫu A",
      "type": "personal",
      "phone": "0900000001",
+     "email": "",
+     "taxCode": "",
+     "orgUnit": "",
      "status": "managed",
      "companyRepresentative": "",
      "archived": false,
@@ -2130,6 +2139,9 @@
      "name": "Khách hàng mẫu C",
      "type": "personal",
      "phone": "0900000003",
+     "email": "",
+     "taxCode": "",
+     "orgUnit": "",
      "status": "managed",
      "companyRepresentative": "",
      "archived": false,
@@ -2162,6 +2174,9 @@
      "name": "Công ty mẫu B",
      "type": "business",
      "phone": "0900000002",
+     "email": "",
+     "taxCode": "0100123456",
+     "orgUnit": "",
      "status": "new",
      "companyRepresentative": "Người đại diện mẫu B",
      "archived": false,
@@ -2184,11 +2199,44 @@
   "data": {
    "items": [
     {
+     "customerId": "CUS-002",
+     "customerCode": "KH-TEST-002",
+     "name": "Công ty mẫu B",
+     "type": "business",
+     "phone": "0900000002",
+     "email": "",
+     "taxCode": "0100123456",
+     "orgUnit": "",
+     "status": "new",
+     "companyRepresentative": "Người đại diện mẫu B",
+     "archived": false,
+     "createdAt": "2026-10-13T07:52:00Z",
+     "updatedAt": "2026-10-13T07:52:00Z"
+    },
+    {
      "customerId": "CUS-001",
      "customerCode": "KH-TEST-001",
      "name": "Khách hàng mẫu A",
      "type": "personal",
      "phone": "0900000001",
+     "email": "",
+     "taxCode": "",
+     "orgUnit": "",
+     "status": "managed",
+     "companyRepresentative": "",
+     "archived": false,
+     "createdAt": "2026-10-13T07:52:00Z",
+     "updatedAt": "2026-10-13T07:52:00Z"
+    },
+    {
+     "customerId": "CUS-003",
+     "customerCode": "KH-TEST-003",
+     "name": "Khách hàng mẫu C",
+     "type": "personal",
+     "phone": "0900000003",
+     "email": "",
+     "taxCode": "",
+     "orgUnit": "",
      "status": "managed",
      "companyRepresentative": "",
      "archived": false,
@@ -2198,7 +2246,7 @@
    ],
    "page": 1,
    "pageSize": 20,
-   "total": 1
+   "total": 3
   },
   "error": null
  },
@@ -2209,13 +2257,26 @@
    "customerId": "CUS-003"
   },
   "requestId": null,
-  "ok": false,
-  "data": null,
-  "error": {
-   "code": "NOT_FOUND",
-   "message": "Không tìm thấy khách hàng.",
-   "details": null
-  }
+  "ok": true,
+  "data": {
+   "customer": {
+    "customerId": "CUS-003",
+    "customerCode": "KH-TEST-003",
+    "name": "Khách hàng mẫu C",
+    "type": "personal",
+    "phone": "0900000003",
+    "email": "",
+    "taxCode": "",
+    "orgUnit": "",
+    "status": "managed",
+    "companyRepresentative": "",
+    "archived": false,
+    "createdAt": "2026-10-13T07:52:00Z",
+    "updatedAt": "2026-10-13T07:52:00Z"
+   },
+   "tasks": []
+  },
+  "error": null
  },
  {
   "who": "cbtd01@example.com",
@@ -2232,6 +2293,9 @@
     "name": "Khách hàng mẫu A",
     "type": "personal",
     "phone": "0900000001",
+    "email": "",
+    "taxCode": "",
+    "orgUnit": "",
     "status": "managed",
     "companyRepresentative": "",
     "archived": false,
@@ -2324,6 +2388,9 @@
     "name": "Khách hàng mới",
     "type": "personal",
     "phone": "0901112233",
+    "email": "",
+    "taxCode": "",
+    "orgUnit": "DV-THU-NGHIEM",
     "status": "new",
     "companyRepresentative": "",
     "archived": false,
@@ -2353,6 +2420,9 @@
     "name": "Công ty mới",
     "type": "business",
     "phone": "0901112244",
+    "email": "",
+    "taxCode": "",
+    "orgUnit": "DV-THU-NGHIEM",
     "status": "new",
     "companyRepresentative": "Người đại diện",
     "archived": false,
@@ -2382,6 +2452,9 @@
     "name": "Công ty mới",
     "type": "business",
     "phone": "0901112244",
+    "email": "",
+    "taxCode": "",
+    "orgUnit": "DV-THU-NGHIEM",
     "status": "new",
     "companyRepresentative": "Người đại diện",
     "archived": false,
@@ -2487,6 +2560,9 @@
     "name": "Công ty mẫu B",
     "type": "business",
     "phone": "0909998877",
+    "email": "",
+    "taxCode": "0100123456",
+    "orgUnit": "",
     "status": "new",
     "companyRepresentative": "Người đại diện đổi",
     "archived": false,
@@ -2513,6 +2589,9 @@
     "name": "Khách hàng mẫu A",
     "type": "business",
     "phone": "0900000001",
+    "email": "",
+    "taxCode": "",
+    "orgUnit": "",
     "status": "managed",
     "companyRepresentative": "Đại diện A",
     "archived": false,
@@ -2538,6 +2617,9 @@
     "name": "Khách hàng mẫu A",
     "type": "personal",
     "phone": "0900000001",
+    "email": "",
+    "taxCode": "",
+    "orgUnit": "",
     "status": "managed",
     "companyRepresentative": "",
     "archived": false,
@@ -2664,6 +2746,9 @@
     "name": "Công ty mẫu B",
     "type": "business",
     "phone": "0909998877",
+    "email": "",
+    "taxCode": "0100123456",
+    "orgUnit": "",
     "status": "new",
     "companyRepresentative": "Người đại diện đổi",
     "archived": false,
@@ -2920,28 +3005,32 @@
      "fullName": "CBTD mẫu 01",
      "orgUnit": "DV-THU-NGHIEM",
      "employeeCode": "NV-TEST-004",
-     "roleCode": "CBTD"
+     "roleCode": "CBTD",
+     "phone": ""
     },
     {
      "userId": "USR-005",
      "fullName": "CBTD mẫu 02",
      "orgUnit": "DV-THU-NGHIEM",
      "employeeCode": "NV-TEST-005",
-     "roleCode": "CBTD"
+     "roleCode": "CBTD",
+     "phone": ""
     },
     {
      "userId": "USR-006",
      "fullName": "CBTD mẫu 03",
      "orgUnit": "DV-THU-NGHIEM",
      "employeeCode": "NV-TEST-006",
-     "roleCode": "CBTD"
+     "roleCode": "CBTD",
+     "phone": ""
     },
     {
      "userId": "USR-003",
      "fullName": "KSV mẫu 01",
      "orgUnit": "DV-THU-NGHIEM",
      "employeeCode": "NV-TEST-003",
-     "roleCode": "KSV"
+     "roleCode": "KSV",
+     "phone": ""
     }
    ]
   },
@@ -2979,28 +3068,32 @@
      "fullName": "CBTD mẫu 01",
      "orgUnit": "DV-THU-NGHIEM",
      "employeeCode": "NV-TEST-004",
-     "roleCode": "CBTD"
+     "roleCode": "CBTD",
+     "phone": ""
     },
     {
      "userId": "USR-005",
      "fullName": "CBTD mẫu 02",
      "orgUnit": "DV-THU-NGHIEM",
      "employeeCode": "NV-TEST-005",
-     "roleCode": "CBTD"
+     "roleCode": "CBTD",
+     "phone": ""
     },
     {
      "userId": "USR-006",
      "fullName": "CBTD mẫu 03",
      "orgUnit": "DV-THU-NGHIEM",
      "employeeCode": "NV-TEST-006",
-     "roleCode": "CBTD"
+     "roleCode": "CBTD",
+     "phone": ""
     },
     {
      "userId": "USR-003",
      "fullName": "KSV mẫu 01",
      "orgUnit": "DV-THU-NGHIEM",
      "employeeCode": "NV-TEST-003",
-     "roleCode": "KSV"
+     "roleCode": "KSV",
+     "phone": ""
     }
    ]
   },
@@ -3019,28 +3112,32 @@
      "fullName": "CBTD mẫu 01",
      "orgUnit": "DV-THU-NGHIEM",
      "employeeCode": "NV-TEST-004",
-     "roleCode": "CBTD"
+     "roleCode": "CBTD",
+     "phone": ""
     },
     {
      "userId": "USR-005",
      "fullName": "CBTD mẫu 02",
      "orgUnit": "DV-THU-NGHIEM",
      "employeeCode": "NV-TEST-005",
-     "roleCode": "CBTD"
+     "roleCode": "CBTD",
+     "phone": ""
     },
     {
      "userId": "USR-006",
      "fullName": "CBTD mẫu 03",
      "orgUnit": "DV-THU-NGHIEM",
      "employeeCode": "NV-TEST-006",
-     "roleCode": "CBTD"
+     "roleCode": "CBTD",
+     "phone": ""
     },
     {
      "userId": "USR-003",
      "fullName": "KSV mẫu 01",
      "orgUnit": "DV-THU-NGHIEM",
      "employeeCode": "NV-TEST-003",
-     "roleCode": "KSV"
+     "roleCode": "KSV",
+     "phone": ""
     }
    ]
   },
@@ -3059,6 +3156,7 @@
      "email": "admin@example.com",
      "employeeCode": "NV-TEST-001",
      "fullName": "Quản trị mẫu",
+     "phone": "",
      "roleId": "ROL-ADMIN",
      "roleCode": "Admin",
      "orgUnit": "DV-THU-NGHIEM",
@@ -3071,6 +3169,7 @@
      "email": "bgd@example.com",
      "employeeCode": "NV-TEST-002",
      "fullName": "Ban giám đốc mẫu",
+     "phone": "",
      "roleId": "ROL-BGD",
      "roleCode": "BGD",
      "orgUnit": "DV-THU-NGHIEM",
@@ -3083,6 +3182,7 @@
      "email": "ksv01@example.com",
      "employeeCode": "NV-TEST-003",
      "fullName": "KSV mẫu 01",
+     "phone": "",
      "roleId": "ROL-KSV",
      "roleCode": "KSV",
      "orgUnit": "DV-THU-NGHIEM",
@@ -3095,6 +3195,7 @@
      "email": "cbtd01@example.com",
      "employeeCode": "NV-TEST-004",
      "fullName": "CBTD mẫu 01",
+     "phone": "",
      "roleId": "ROL-CBTD",
      "roleCode": "CBTD",
      "orgUnit": "DV-THU-NGHIEM",
@@ -3107,6 +3208,7 @@
      "email": "cbtd02@example.com",
      "employeeCode": "NV-TEST-005",
      "fullName": "CBTD mẫu 02",
+     "phone": "",
      "roleId": "ROL-CBTD",
      "roleCode": "CBTD",
      "orgUnit": "DV-THU-NGHIEM",
@@ -3119,6 +3221,7 @@
      "email": "cbtd03@example.com",
      "employeeCode": "NV-TEST-006",
      "fullName": "CBTD mẫu 03",
+     "phone": "",
      "roleId": "ROL-CBTD",
      "roleCode": "CBTD",
      "orgUnit": "DV-THU-NGHIEM",
@@ -3131,6 +3234,7 @@
      "email": "cbtd-inactive@example.com",
      "employeeCode": "NV-TEST-007",
      "fullName": "CBTD không hoạt động mẫu",
+     "phone": "",
      "roleId": "ROL-CBTD",
      "roleCode": "CBTD",
      "orgUnit": "DV-THU-NGHIEM",
@@ -3201,6 +3305,7 @@
      "email": "cbtd-inactive@example.com",
      "employeeCode": "NV-TEST-007",
      "fullName": "CBTD không hoạt động mẫu",
+     "phone": "",
      "roleId": "ROL-CBTD",
      "roleCode": "CBTD",
      "orgUnit": "DV-THU-NGHIEM",
@@ -3274,6 +3379,7 @@
      "email": "cbtd01@example.com",
      "employeeCode": "NV-TEST-004",
      "fullName": "CBTD mẫu 01",
+     "phone": "",
      "roleId": "ROL-CBTD",
      "roleCode": "CBTD",
      "orgUnit": "DV-THU-NGHIEM",
@@ -3286,6 +3392,7 @@
      "email": "cbtd02@example.com",
      "employeeCode": "NV-TEST-005",
      "fullName": "CBTD mẫu 02",
+     "phone": "",
      "roleId": "ROL-CBTD",
      "roleCode": "CBTD",
      "orgUnit": "DV-THU-NGHIEM",
@@ -3374,6 +3481,7 @@
     "email": "moi.nguoi@example.com",
     "employeeCode": "NV-TEST-010",
     "fullName": "Người mới",
+    "phone": "",
     "roleId": "ROL-CBTD",
     "roleCode": "CBTD",
     "orgUnit": "DV-THU-NGHIEM",
@@ -3466,6 +3574,7 @@
     "email": "rq@example.com",
     "employeeCode": "NV-TEST-014",
     "fullName": "Có requestId",
+    "phone": "",
     "roleId": "ROL-KSV",
     "roleCode": "KSV",
     "orgUnit": "X",
@@ -3495,6 +3604,7 @@
     "email": "rq@example.com",
     "employeeCode": "NV-TEST-014",
     "fullName": "Có requestId",
+    "phone": "",
     "roleId": "ROL-KSV",
     "roleCode": "KSV",
     "orgUnit": "X",
@@ -3543,6 +3653,7 @@
     "email": "cbtd01@example.com",
     "employeeCode": "NV-TEST-004",
     "fullName": "CBTD mẫu 01 (đã sửa)",
+    "phone": "",
     "roleId": "ROL-CBTD",
     "roleCode": "CBTD",
     "orgUnit": "DV-MOI",
@@ -5432,6 +5543,7 @@
        "email": "admin@example.com",
        "employeeCode": "NV-TEST-001",
        "fullName": "Quản trị mẫu",
+       "phone": "",
        "roleId": "ROL-ADMIN",
        "roleCode": "Admin",
        "orgUnit": "DV-THU-NGHIEM",

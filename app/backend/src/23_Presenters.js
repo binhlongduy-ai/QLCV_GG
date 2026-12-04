@@ -56,6 +56,7 @@
   Presenters.customer = function (c) {
     return {
       customerId: c.customer_id, customerCode: c.customer_code, name: c.name, type: c.type, phone: c.phone,
+      email: c.email || '', taxCode: c.tax_code || '', orgUnit: c.org_unit || '',
       status: c.status, companyRepresentative: c.company_representative || '',
       archived: !!c.archived_at, createdAt: c.created_at, updatedAt: c.updated_at
     };
@@ -65,6 +66,7 @@
     var r = roles ? roles[u.role_id] : null;
     return {
       userId: u.user_id, email: u.email, employeeCode: u.employee_code, fullName: u.full_name,
+      phone: u.phone || '',
       roleId: u.role_id, roleCode: r ? r.code : '', orgUnit: u.org_unit, status: u.status,
       createdAt: u.created_at, updatedAt: u.updated_at
     };

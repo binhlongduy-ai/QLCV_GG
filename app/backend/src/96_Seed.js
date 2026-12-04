@@ -339,7 +339,8 @@ QLCV.SeedData = {
     "org_unit": "DV-THU-NGHIEM",
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
-    "updated_at": "2026-10-13T07:50:00Z"
+    "updated_at": "2026-10-13T07:50:00Z",
+    "phone": ""
    },
    {
     "user_id": "USR-002",
@@ -350,7 +351,8 @@ QLCV.SeedData = {
     "org_unit": "DV-THU-NGHIEM",
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
-    "updated_at": "2026-10-13T07:50:00Z"
+    "updated_at": "2026-10-13T07:50:00Z",
+    "phone": ""
    },
    {
     "user_id": "USR-003",
@@ -361,7 +363,8 @@ QLCV.SeedData = {
     "org_unit": "DV-THU-NGHIEM",
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
-    "updated_at": "2026-10-13T07:50:00Z"
+    "updated_at": "2026-10-13T07:50:00Z",
+    "phone": ""
    },
    {
     "user_id": "USR-004",
@@ -372,7 +375,8 @@ QLCV.SeedData = {
     "org_unit": "DV-THU-NGHIEM",
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
-    "updated_at": "2026-10-13T07:50:00Z"
+    "updated_at": "2026-10-13T07:50:00Z",
+    "phone": ""
    },
    {
     "user_id": "USR-005",
@@ -383,7 +387,8 @@ QLCV.SeedData = {
     "org_unit": "DV-THU-NGHIEM",
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
-    "updated_at": "2026-10-13T07:50:00Z"
+    "updated_at": "2026-10-13T07:50:00Z",
+    "phone": ""
    },
    {
     "user_id": "USR-006",
@@ -394,7 +399,8 @@ QLCV.SeedData = {
     "org_unit": "DV-THU-NGHIEM",
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
-    "updated_at": "2026-10-13T07:50:00Z"
+    "updated_at": "2026-10-13T07:50:00Z",
+    "phone": ""
    },
    {
     "user_id": "USR-007",
@@ -405,7 +411,8 @@ QLCV.SeedData = {
     "org_unit": "DV-THU-NGHIEM",
     "status": "inactive",
     "created_at": "2026-10-13T07:50:00Z",
-    "updated_at": "2026-10-13T07:50:00Z"
+    "updated_at": "2026-10-13T07:50:00Z",
+    "phone": ""
    }
   ],
   "Customers": [
@@ -419,7 +426,10 @@ QLCV.SeedData = {
     "created_at": "2026-10-13T07:52:00Z",
     "updated_at": "2026-10-13T07:52:00Z",
     "archived_at": "",
-    "company_representative": ""
+    "company_representative": "",
+    "email": "",
+    "tax_code": "",
+    "org_unit": ""
    },
    {
     "customer_id": "CUS-002",
@@ -431,7 +441,10 @@ QLCV.SeedData = {
     "created_at": "2026-10-13T07:52:00Z",
     "updated_at": "2026-10-13T07:52:00Z",
     "archived_at": "",
-    "company_representative": "Người đại diện mẫu B"
+    "company_representative": "Người đại diện mẫu B",
+    "email": "",
+    "tax_code": "0100123456",
+    "org_unit": ""
    },
    {
     "customer_id": "CUS-003",
@@ -443,7 +456,10 @@ QLCV.SeedData = {
     "created_at": "2026-10-13T07:52:00Z",
     "updated_at": "2026-10-13T07:52:00Z",
     "archived_at": "",
-    "company_representative": ""
+    "company_representative": "",
+    "email": "",
+    "tax_code": "",
+    "org_unit": ""
    }
   ],
   "Tasks": [

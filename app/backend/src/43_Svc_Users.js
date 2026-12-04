@@ -71,7 +71,7 @@
     return {
       items: list.map(function (u) {
         var r = roles[u.role_id];
-        return { userId: u.user_id, fullName: u.full_name, orgUnit: u.org_unit, employeeCode: u.employee_code, roleCode: r ? r.code : '' };
+        return { userId: u.user_id, fullName: u.full_name, orgUnit: u.org_unit, employeeCode: u.employee_code, roleCode: r ? r.code : '', phone: u.phone || '' };
       })
     };
   };
@@ -86,6 +86,7 @@
     var code = U.str(p.employeeCode, { field: 'employeeCode', label: 'Mã cán bộ', required: true, max: 30, pattern: /^[A-Za-z0-9_-]+$/ });
     var name = U.str(p.fullName, { field: 'fullName', label: 'Họ tên', required: true, max: L.name });
     var org = U.str(p.orgUnit, { field: 'orgUnit', label: 'Đơn vị', required: true, max: L.org });
+    var phone = p.phone ? U.str(p.phone, { field: 'phone', label: 'Số điện thoại', max: L.phone, pattern: /^[0-9+\s().-]{8,20}$/ }) : '';
     var role = Q.Repo.roles.find(p.roleId);
     if (!role) U.invalid('roleId', 'Vai trò không hợp lệ.');
     if (Q.Repo.users.findBy('email', email).length) U.invalid('email', 'Email đã tồn tại.');
@@ -93,7 +94,7 @@
     var now = U.isoNow();
     var u = Q.Repo.users.insert({
       user_id: Q.Repo.users.nextId(), email: email, employee_code: code, full_name: name, role_id: role.role_id,
-      org_unit: org, status: 'active', created_at: now, updated_at: now, unread_notifications: 0
+      org_unit: org, status: 'active', created_at: now, updated_at: now, unread_notifications: 0, phone: phone
     });
     Q.Audit.log(ctx, 'user.create', 'User', u.user_id, key);
     return { user: Q.Presenters.user(u, roleMap()), replayed: false };
@@ -112,6 +113,7 @@
       if (same.length) U.invalid('employeeCode', 'Mã cán bộ đã tồn tại.');
     }
     if (p.roleId !== undefined) { if (!Q.Repo.roles.find(p.roleId)) U.invalid('roleId', 'Vai trò không hợp lệ.'); patch.role_id = p.roleId; }
+    if (p.phone !== undefined) patch.phone = p.phone ? U.str(p.phone, { field: 'phone', label: 'Số điện thoại', max: L.phone, pattern: /^[0-9+\s().-]{8,20}$/ }) : '';
     if (p.status !== undefined) patch.status = U.oneOf(p.status, E.userStatus, { field: 'status', label: 'Trạng thái', required: true });
     if (!Object.keys(patch).length) U.invalid(null, 'Không có thay đổi nào để lưu.');
 

@@ -64,8 +64,9 @@ test('CBTD chỉ thấy công việc/khách hàng được giao; ngoài phạm v
   assert.deepEqual(ids(call(C3, 'task.list')), ['TSK-004']);           // phân công cũ ở TSK-001 đã inactive
   assert.deepEqual(ids(call(KSV, 'task.list')), ['TSK-001', 'TSK-002', 'TSK-003', 'TSK-004']);
   err(call(C3, 'task.get', { taskId: 'TSK-001' }), 'NOT_FOUND');
-  err(call(C3, 'customer.get', { customerId: 'CUS-003' }), 'NOT_FOUND');
-  assert.deepEqual(ok(call(C3, 'customer.list')).items.map((c) => c.customerId), ['CUS-001']);
+  const khKhac = ok(call(ADMIN, 'customer.create', { name: 'KH Ngoài đơn vị', type: 'personal', phone: '0909999999', orgUnit: 'PHONG-KHAC' })).customer;
+  err(call(C3, 'customer.get', { customerId: khKhac.customerId }), 'NOT_FOUND');
+  assert.equal(ok(call(C3, 'customer.list')).items.some((c) => c.customerId === khKhac.customerId), false);
   assert.equal(ok(call(C1, 'customer.list')).total, 3);
   err(call(C1, 'audit.list'), 'FORBIDDEN');
 });
@@ -94,8 +95,9 @@ test('Tạo việc: kiểm tra đầu vào (hạn quá khứ, người nhận kh
   err(call(KSV, 'task.create', { ...base, primaryUserId: 'USR-007' }), 'VALIDATION');     // inactive
   err(call(KSV, 'task.create', { ...base, collaboratorUserId: 'USR-004' }), 'VALIDATION'); // trùng người chính
   err(call(KSV, 'task.create', { ...base, customerId: 'CUS-999' }), 'VALIDATION');
-  // K-01: CBTD không được tạo công việc cho khách hàng ngoài phạm vi được giao; KSV/BGD tạo được cho mọi khách hàng
-  const outOfScope = err(call(C3, 'task.create', { customerId: 'CUS-003', title: 'Ngoài phạm vi C3', dueAt: dueIn(2) }), 'VALIDATION');
+  // K-01: CBTD không được tạo công việc cho khách hàng ngoài đơn vị mình; KSV/BGD tạo được cho mọi khách hàng
+  const khKhac = ok(call(ADMIN, 'customer.create', { name: 'KH Ngoài đơn vị 2', type: 'personal', phone: '0908888888', orgUnit: 'PHONG-KHAC' })).customer;
+  const outOfScope = err(call(C3, 'task.create', { customerId: khKhac.customerId, title: 'Ngoài phạm vi C3', dueAt: dueIn(2) }), 'VALIDATION');
   const notExist = err(call(C3, 'task.create', { customerId: 'CUS-999', title: 'Không tồn tại', dueAt: dueIn(2) }), 'VALIDATION');
   assert.equal(outOfScope.message, notExist.message, 'không lộ sự tồn tại của khách hàng ngoài phạm vi');
   ok(call(C3, 'task.create', { customerId: 'CUS-001', title: 'Trong phạm vi C3', dueAt: dueIn(2) }));
@@ -510,4 +512,60 @@ test('audit.clear: chỉ Admin, bắt buộc xuất file trước, xóa cũ và 
   const after = ok(call(ADMIN, 'audit.list'));
   assert.equal(after.total, 1);
   assert.equal(after.items[0].auditId, 'AUD-001');
+});
+
+test('Đợt nâng cấp Email/SMS nhắc việc, Email+MST Khách hàng, Xử lý nợ & lọc KH theo đơn vị', () => {
+  // 1. User có SĐT (phone) + KSV cùng đơn vị nhận Email nhắc việc + SMS qua webhook
+  const ksv2 = ok(call(ADMIN, 'user.create', {
+    email: 'ksv2.unit@example.com', employeeCode: 'KSV-U2', fullName: 'KSV 2', orgUnit: 'KHCN', roleId: 'ROL-KSV', phone: '0911111111'
+  })).user;
+  const ksv3 = ok(call(ADMIN, 'user.create', {
+    email: 'ksv3.unit@example.com', employeeCode: 'KSV-U3', fullName: 'KSV 3', orgUnit: 'KHCN', roleId: 'ROL-KSV', phone: '0922222222'
+  })).user;
+  const cbtdKhcn = ok(call(ADMIN, 'user.create', {
+    email: 'cbtd.khcn@example.com', employeeCode: 'CBTD-KHCN', fullName: 'CBTD KHCN', orgUnit: 'KHCN', roleId: 'ROL-CBTD', phone: '0933333333'
+  })).user;
+  const collabTd = ok(call(ADMIN, 'user.create', {
+    email: 'td.phoi@example.com', employeeCode: 'TD-PHOI', fullName: 'CB Thẩm Định', orgUnit: 'Thẩm Định', roleId: 'ROL-CBTD', phone: '0944444444'
+  })).user;
+  assert.equal(cbtdKhcn.phone, '0933333333');
+
+  // 2. Khách hàng có Email, MST (chỉ Doanh nghiệp), Nhóm "Xử lý nợ" (debt_recovery), lọc theo nhóm & đơn vị
+  err(call(ADMIN, 'customer.create', {
+    name: 'KH Cá nhân sai MST', type: 'personal', phone: '0901234567', taxCode: '0101234567'
+  }), 'VALIDATION');
+  const khKhcn = ok(call(ksv2.email, 'customer.create', {
+    name: 'Công ty Xử lý nợ KHCN', type: 'business', companyRepresentative: 'Ông A',
+    taxCode: '0109998887', phone: '0908887776', email: 'ctya@example.com', status: 'debt_recovery'
+  })).customer;
+  assert.equal(khKhcn.email, 'ctya@example.com');
+  assert.equal(khKhcn.taxCode, '0109998887');
+  assert.equal(khKhcn.orgUnit, 'KHCN');
+  assert.equal(khKhcn.status, 'debt_recovery');
+
+  // Khách hàng thuộc đơn vị KHDN không hiển thị cho KSV/CBTD của KHCN, nhưng BGD/Admin thấy
+  const khKhdn = ok(call(ADMIN, 'customer.create', {
+    name: 'KH KHDN riêng', type: 'personal', phone: '0907776665', email: 'khdn@example.com', orgUnit: 'KHDN', status: 'managed'
+  })).customer;
+  assert.equal(ok(call(cbtdKhcn.email, 'customer.list', { status: 'debt_recovery' })).items.some((c) => c.customerId === khKhcn.customerId), true);
+  assert.equal(ok(call(cbtdKhcn.email, 'customer.list')).items.some((c) => c.customerId === khKhdn.customerId), false);
+  assert.equal(ok(call(ksv2.email, 'customer.list')).items.some((c) => c.customerId === khKhdn.customerId), false);
+  assert.equal(ok(call(BGD, 'customer.list')).items.some((c) => c.customerId === khKhdn.customerId), true);
+
+  // 3. Nhắc việc gửi Email tới CBTD + Phối hợp + toàn bộ KSV cùng đơn vị, và SMS tới SĐT CBTD + Phối hợp
+  Q.Env.setProp('SMS_PROVIDER', 'webhook');
+  Q.Env.setProp('SMS_WEBHOOK_URL', 'https://sms.example.local/send');
+  const tHigh = ok(call(ksv2.email, 'task.create', {
+    customerId: khKhcn.customerId, title: 'Thu hồi nợ quá hạn', description: 'Đôn đốc hồ sơ',
+    priority: 'high', dueAt: dueIn(1), primaryUserId: cbtdKhcn.userId, collaboratorUserId: collabTd.userId
+  })).task;
+  const rem = ok(call(ADMIN, 'task.remind', { taskId: tHigh.taskId, note: 'Báo cáo trong ngày' }));
+  assert.equal(rem.emailsSent, 4); // cbtdKhcn + collabTd + ksv2 + ksv3 (cùng đơn vị KHCN)
+  assert.equal(rem.smsSent, 2);    // SĐT cbtdKhcn + SĐT collabTd
+  assert.equal(rem.smsStatus, 'sent');
+  const out = plain(Q.Dev.outbox ? Q.Dev.outbox() : { emails: [], sms: [] });
+  assert.equal(out.emails.length, 4);
+  assert.ok(out.emails[0].body.includes('Thu hồi nợ quá hạn'));
+  assert.ok(out.emails[0].body.includes('Công ty Xử lý nợ KHCN'));
+  assert.equal(out.sms.length, 2);
 });

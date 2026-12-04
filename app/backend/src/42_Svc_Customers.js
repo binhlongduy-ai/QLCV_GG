@@ -13,6 +13,9 @@
     if (!partial || has('name')) out.name = U.str(p.name, { field: 'name', label: 'Tên khách hàng', required: true, max: L.name });
     if (!partial || has('type')) out.type = U.oneOf(p.type, E.customerType, { field: 'type', label: 'Loại khách hàng', required: true });
     if (!partial || has('phone')) out.phone = U.str(p.phone, { field: 'phone', label: 'Số điện thoại', required: true, max: L.phone, pattern: /^[0-9+\s().-]{8,20}$/ });
+    if (has('email')) out.email = p.email ? U.email(p.email, { field: 'email' }) : '';
+    if (has('taxCode')) out.tax_code = U.str(p.taxCode, { field: 'taxCode', label: 'Mã số thuế', max: 20, pattern: /^[0-9-]{10,20}$/ });
+    if (has('orgUnit')) out.org_unit = U.str(p.orgUnit, { field: 'orgUnit', label: 'Đơn vị', max: L.org });
     if (!partial || has('status')) out.status = U.oneOf(p.status, E.customerStatus, { field: 'status', label: 'Nhóm khách hàng', def: 'new' });
     if (has('companyRepresentative')) out.company_representative = U.str(p.companyRepresentative, { field: 'companyRepresentative', label: 'Người đại diện', max: L.name });
     return out;
@@ -52,6 +55,8 @@
 
     var f = fields(p, false);
     D.Customer.assertRepresentativeAllowed(f.type, f.company_representative);
+    D.Customer.assertTaxCodeAllowed(f.type, f.tax_code);
+    if (ctx.role !== 'Admin' && ctx.role !== 'BGD') f.org_unit = ctx.user.org_unit || '';
     var id = Q.Repo.customers.nextId(), code;
     if (p.customerCode) {
       code = U.str(p.customerCode, { field: 'customerCode', label: 'Mã khách hàng', max: 30, pattern: /^[A-Za-z0-9_-]{3,30}$/ });
@@ -62,7 +67,8 @@
     var now = U.isoNow();
     var c = Q.Repo.customers.insert({
       customer_id: id, customer_code: code, name: f.name, type: f.type, phone: f.phone, status: f.status,
-      created_at: now, updated_at: now, company_representative: f.company_representative || '', archived_at: ''
+      created_at: now, updated_at: now, company_representative: f.company_representative || '', archived_at: '',
+      email: f.email || '', tax_code: f.tax_code || '', org_unit: f.org_unit || ''
     });
     Q.Audit.log(ctx, 'customer.create', 'Customer', c.customer_id, key);
     return { customer: Q.Presenters.customer(c), replayed: false };
@@ -70,8 +76,7 @@
 
   C.update = function (ctx, p, meta) {
     P.require(ctx, 'customer.maintain');
-    var c = Q.Repo.customers.find(p.customerId);
-    if (!c) U.fail('NOT_FOUND', 'Không tìm thấy khách hàng.');
+    var c = P.customerOrFail(ctx, p.customerId);
     if (c.archived_at) U.fail('CONFLICT', 'Khách hàng đã được lưu trữ.');
     if (p.expectedUpdatedAt && String(p.expectedUpdatedAt) !== String(c.updated_at)) {
       U.fail('CONFLICT', 'Thông tin khách hàng vừa được người khác cập nhật. Vui lòng tải lại.', { current: Q.Presenters.customer(c) });
@@ -80,8 +85,10 @@
     var type = f.type || c.type;
     if (type === 'personal') {
       D.Customer.assertRepresentativeAllowed(type, f.company_representative);
-      if (f.type === 'personal') f.company_representative = '';   // đổi sang cá nhân thì xóa trường đại diện
+      D.Customer.assertTaxCodeAllowed(type, f.tax_code);
+      if (f.type === 'personal') { f.company_representative = ''; f.tax_code = ''; }   // đổi sang cá nhân thì xóa trường doanh nghiệp
     }
+    if (ctx.role !== 'Admin' && ctx.role !== 'BGD') delete f.org_unit;
     if (!Object.keys(f).length) U.invalid(null, 'Không có thay đổi nào để lưu.');
     f.updated_at = U.isoNow();
     var up = Q.Repo.customers.update(c.customer_id, f);

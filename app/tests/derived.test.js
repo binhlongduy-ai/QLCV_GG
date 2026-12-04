@@ -107,7 +107,7 @@ test('Di trú sheet cũ trên Apps Script: thêm cột dẫn xuất vào cuối 
   G.Setup.bootstrapDatabase();
   // Đưa tab Tasks và Users về tiêu đề cũ (trước khi có cột dẫn xuất), có sẵn một công việc và một báo cáo chờ duyệt.
   const oldTasks = plainCols(G, 'Tasks').filter((c) => c !== 'approved_progress' && c !== 'pending_updates');
-  const oldUsers = plainCols(G, 'Users').filter((c) => c !== 'unread_notifications');
+  const oldUsers = plainCols(G, 'Users').filter((c) => c !== 'unread_notifications' && c !== 'phone');
   f.sheets.Tasks.rows.length = 0; f.sheets.Tasks.rows.push(oldTasks.slice());
   f.sheets.Tasks.rows.push(oldTasks.map((c) => ({ task_id: 'TSK-001', task_code: 'CV-0001', customer_id: 'CUS-001', title: 'Cũ', status: 'in_progress', priority: 'normal', due_at: '2026-12-01', created_by_user_id: 'USR-001', created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z' })[c] || ''));
   const users = f.sheets.Users.rows.map((r) => r.slice(0, oldUsers.length));
@@ -116,7 +116,7 @@ test('Di trú sheet cũ trên Apps Script: thêm cột dẫn xuất vào cuối 
 
   const report = G.Setup.bootstrapDatabase();
   assert.ok(report.some((l) => /Thêm cột vào tab Tasks: approved_progress, pending_updates/.test(l)), report.join('\n'));
-  assert.ok(report.some((l) => /Thêm cột vào tab Users: unread_notifications/.test(l)), report.join('\n'));
+  assert.ok(report.some((l) => /Thêm cột vào tab Users: unread_notifications, phone/.test(l)), report.join('\n'));
   assert.deepEqual(f.sheets.Tasks.rows[0].slice(), plainCols(G, 'Tasks'));
   assert.equal(f.sheets.Tasks.rows[1][0], 'TSK-001', 'dữ liệu cũ giữ nguyên');
   G.Store.reset();

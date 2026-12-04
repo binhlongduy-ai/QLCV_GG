@@ -65,6 +65,12 @@
       if (type === 'personal' && representative) {
         U.invalid('companyRepresentative', 'Chỉ khách hàng doanh nghiệp mới có người đại diện công ty.');
       }
+    },
+    /** Mã số thuế (MST) chỉ dành cho khách hàng doanh nghiệp. */
+    assertTaxCodeAllowed: function (type, taxCode) {
+      if (type === 'personal' && taxCode) {
+        U.invalid('taxCode', 'Chỉ khách hàng doanh nghiệp mới có mã số thuế (MST).');
+      }
     }
   };
 

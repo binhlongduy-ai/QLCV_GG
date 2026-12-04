@@ -35,7 +35,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     manualTaskStatus: ['not_started', 'in_progress'],   // 'completed' chỉ đặt tự động theo R8
     priority: ['high', 'normal', 'low'],
     customerType: ['personal', 'business'],
-    customerStatus: ['new', 'managed'],
+    customerStatus: ['new', 'managed', 'debt_recovery'],
     reviewStatus: ['pending', 'approved', 'rejected'],
     assignmentRole: ['primary', 'collaborator'],
     userStatus: ['active', 'inactive'],
@@ -51,13 +51,13 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     RolePermissions: { cols: ['role_id', 'permission_id', 'created_at'], pk: null, reference: true },
     Users: {
       cols: ['user_id', 'email', 'employee_code', 'full_name', 'role_id', 'org_unit', 'status', 'created_at', 'updated_at',
-        'unread_notifications'],
+        'unread_notifications', 'phone'],
       pk: 'user_id', prefix: 'USR', immutable: ['user_id', 'email', 'created_at'],
       derived: ['unread_notifications']   // tính từ Notifications (26_Derived.js), không có trong CSV/từ điển dữ liệu
     },
     Customers: {
       cols: ['customer_id', 'customer_code', 'name', 'type', 'phone', 'status', 'created_at', 'updated_at',
-        'company_representative', 'archived_at'],
+        'company_representative', 'archived_at', 'email', 'tax_code', 'org_unit'],
       pk: 'customer_id', prefix: 'CUS', immutable: ['customer_id', 'created_at']
     },
     Tasks: {

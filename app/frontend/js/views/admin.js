@@ -10,8 +10,8 @@ const DATASETS = {
     filename: 'QLCV_NguoiDung',
     sheetName: 'NguoiDung',
     action: 'user.list',
-    headers: ['Mã người dùng', 'Mã cán bộ', 'Họ tên', 'Email', 'Vai trò', 'Đơn vị', 'Trạng thái', 'Ngày tạo', 'Cập nhật'],
-    mapRow: (u) => [u.userId, u.employeeCode, u.fullName, u.email, lbl(L.role, u.roleCode), u.orgUnit, lbl(L.ustatus, u.status), fmtDateTime(u.createdAt), fmtDateTime(u.updatedAt)]
+    headers: ['Mã người dùng', 'Mã cán bộ', 'Họ tên', 'Email', 'Số điện thoại', 'Vai trò', 'Đơn vị', 'Trạng thái', 'Ngày tạo', 'Cập nhật'],
+    mapRow: (u) => [u.userId, u.employeeCode, u.fullName, u.email, u.phone || '', lbl(L.role, u.roleCode), u.orgUnit, lbl(L.ustatus, u.status), fmtDateTime(u.createdAt), fmtDateTime(u.updatedAt)]
   },
   tasks: {
     filename: 'QLCV_CongViec',
@@ -33,10 +33,10 @@ const DATASETS = {
     sheetName: 'KhachHang',
     action: 'customer.list',
     defaultParams: { includeArchived: true },
-    headers: ['Mã KH', 'Tên khách hàng', 'Loại', 'Số điện thoại', 'Nhóm KH', 'Người đại diện', 'Lưu trữ', 'Ngày tạo', 'Cập nhật'],
+    headers: ['Mã KH', 'Tên khách hàng', 'Loại', 'Số điện thoại', 'Email', 'MST', 'Đơn vị', 'Nhóm KH', 'Người đại diện', 'Lưu trữ', 'Ngày tạo', 'Cập nhật'],
     mapRow: (c) => [
-      c.customerCode, c.name, lbl(L.ctype, c.type), c.phone || '', lbl(L.cstatus, c.status),
-      c.companyRepresentative || '', c.archived ? 'Đã lưu trữ' : '', fmtDateTime(c.createdAt), fmtDateTime(c.updatedAt)
+      c.customerCode, c.name, lbl(L.ctype, c.type), c.phone || '', c.email || '', c.taxCode || '', c.orgUnit || '',
+      lbl(L.cstatus, c.status), c.companyRepresentative || '', c.archived ? 'Đã lưu trữ' : '', fmtDateTime(c.createdAt), fmtDateTime(c.updatedAt)
     ]
   },
   audit: {
@@ -166,13 +166,14 @@ export async function adminUsersView(app, root) {
         { name: 'email', label: 'Email Google', type: 'email', required: true, value: u && u.email, maxlength: 254, ...(u ? { readonly: true } : {}) },
         { name: 'employeeCode', label: 'Mã cán bộ', type: 'text', required: true, value: u && u.employeeCode, maxlength: 30 },
         { name: 'fullName', label: 'Họ tên', type: 'text', required: true, value: u && u.fullName, maxlength: 200 },
+        { name: 'phone', label: 'Số điện thoại (SMS/Zalo)', type: 'tel', value: u && u.phone, maxlength: 20, inputmode: 'tel' },
         { name: 'roleId', label: 'Vai trò', type: 'select', required: true, value: u && u.roleId, options: opts(roles, 'roleId', (r) => lbl(L.role, r.code), '— Chọn vai trò —') },
         { name: 'orgUnit', label: 'Đơn vị', type: 'select', required: true, value: u && u.orgUnit, options: unitOpts(u && u.orgUnit) },
         u && { name: 'status', label: 'Trạng thái', type: 'select', value: u.status, options: mapOptions(L.ustatus) }
       ].filter(Boolean),
       onSubmit: async (v, { requestId }) => {
-        if (u) await api.call('user.update', { userId: u.userId, employeeCode: v.employeeCode, fullName: v.fullName, orgUnit: v.orgUnit, roleId: v.roleId, status: v.status }, { requestId });
-        else await api.call('user.create', { email: v.email, employeeCode: v.employeeCode, fullName: v.fullName, orgUnit: v.orgUnit, roleId: v.roleId }, { requestId });
+        if (u) await api.call('user.update', { userId: u.userId, employeeCode: v.employeeCode, fullName: v.fullName, phone: v.phone || '', orgUnit: v.orgUnit, roleId: v.roleId, status: v.status }, { requestId });
+        else await api.call('user.create', { email: v.email, employeeCode: v.employeeCode, fullName: v.fullName, phone: v.phone || '', orgUnit: v.orgUnit, roleId: v.roleId }, { requestId });
         toast('Đã lưu', 'ok'); done();
       }
     });
@@ -194,9 +195,10 @@ export async function adminUsersView(app, root) {
     roles = res.roles;
     if (res.orgUnits && res.orgUnits.length) orgUnits = res.orgUnits;
     return res.total ? h('div', null,
-        h('table', { class: 'tbl rwd' }, h('thead', null, h('tr', null, ['Mã', 'Họ tên', 'Email', 'Vai trò', 'Đơn vị', 'Trạng thái', ''].map((x) => h('th', null, x)))),
+        h('table', { class: 'tbl rwd' }, h('thead', null, h('tr', null, ['Mã', 'Họ tên', 'Email', 'Điện thoại', 'Vai trò', 'Đơn vị', 'Trạng thái', ''].map((x) => h('th', null, x)))),
           h('tbody', null, res.items.map((u) => h('tr', { class: u.status === 'inactive' ? 'muted' : '' },
             h('td', { 'data-label': 'Mã' }, u.employeeCode), h('td', { 'data-label': 'Họ tên' }, u.fullName), h('td', { 'data-label': 'Email', class: 'wrap' }, u.email),
+            h('td', { 'data-label': 'Điện thoại' }, u.phone || '—'),
             h('td', { 'data-label': 'Vai trò' }, lbl(L.role, u.roleCode)), h('td', { 'data-label': 'Đơn vị' }, u.orgUnit),
             h('td', { 'data-label': 'Trạng thái' }, badge(lbl(L.ustatus, u.status), u.status === 'active' ? 'st-in_progress' : 'st-not_started')),
             h('td', null, h('button', { class: 'btn sm', onclick: () => form(u, fetchPage) }, 'Sửa')))))),

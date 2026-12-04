@@ -37,7 +37,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     manualTaskStatus: ['not_started', 'in_progress'],   // 'completed' chỉ đặt tự động theo R8
     priority: ['high', 'normal', 'low'],
     customerType: ['personal', 'business'],
-    customerStatus: ['new', 'managed'],
+    customerStatus: ['new', 'managed', 'debt_recovery'],
     reviewStatus: ['pending', 'approved', 'rejected'],
     assignmentRole: ['primary', 'collaborator'],
     userStatus: ['active', 'inactive'],
@@ -53,13 +53,13 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     RolePermissions: { cols: ['role_id', 'permission_id', 'created_at'], pk: null, reference: true },
     Users: {
       cols: ['user_id', 'email', 'employee_code', 'full_name', 'role_id', 'org_unit', 'status', 'created_at', 'updated_at',
-        'unread_notifications'],
+        'unread_notifications', 'phone'],
       pk: 'user_id', prefix: 'USR', immutable: ['user_id', 'email', 'created_at'],
       derived: ['unread_notifications']   // tính từ Notifications (26_Derived.js), không có trong CSV/từ điển dữ liệu
     },
     Customers: {
       cols: ['customer_id', 'customer_code', 'name', 'type', 'phone', 'status', 'created_at', 'updated_at',
-        'company_representative', 'archived_at'],
+        'company_representative', 'archived_at', 'email', 'tax_code', 'org_unit'],
       pk: 'customer_id', prefix: 'CUS', immutable: ['customer_id', 'created_at']
     },
     Tasks: {
@@ -547,6 +547,20 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       var json = null;
       try { json = JSON.parse(r.getContentText()); } catch (e) { /* để json = null */ }
       return { status: r.getResponseCode(), json: json };
+    },
+    postJson: function (url, payload, headers) {
+      var r = UrlFetchApp.fetch(url, {
+        method: 'post', contentType: 'application/json',
+        headers: headers || {}, payload: JSON.stringify(payload || {}), muteHttpExceptions: true
+      });
+      var json = null;
+      try { json = JSON.parse(r.getContentText()); } catch (e) { /* để json = null */ }
+      return { status: r.getResponseCode(), json: json, text: r.getContentText() };
+    },
+    sendEmail: function (to, subject, body, htmlBody) {
+      if (typeof MailApp === 'undefined') return false;
+      MailApp.sendEmail({ to: to, subject: subject, body: body, htmlBody: htmlBody || undefined });
+      return true;
     },
     uuid: function () { return Utilities.getUuid(); },
     sleep: function (ms) { Utilities.sleep(ms); },
@@ -1045,6 +1059,171 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Perf.report = function () { return Perf.summarize(readBuf()); };
 })(QLCV);
 
+/* ---- 14_NotifyExternal.js ---- */
+/**
+ * Hạ tầng gửi cảnh báo nhắc việc ra ngoài hệ thống:
+ *  - Email qua Google Apps Script MailApp (hoạt động ngay, không cần dịch vụ ngoài).
+ *  - SMS / Zalo ZNS qua Webhook / eSMS / Zalo OA API (cấu hình qua Script Properties).
+ * Mọi lỗi mạng/hạn mức ngoài không làm hỏng giao dịch nhắc việc chính trong hệ thống.
+ */
+(function (Q) {
+  'use strict';
+
+  var Ext = Q.NotifyExternal = {};
+
+  function escHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function priorityLabel(p) { return p === 'high' ? 'Cao' : p === 'low' ? 'Thấp' : 'Bình thường'; }
+  function statusLabel(s) { return s === 'completed' ? 'Đã hoàn thành' : s === 'in_progress' ? 'Đang thực hiện' : 'Chưa làm'; }
+
+  function normPhone(tel) {
+    var s = String(tel || '').replace(/[^\d+]/g, '');
+    if (!s) return '';
+    if (s.indexOf('0') === 0) s = '84' + s.slice(1);
+    else if (s.indexOf('+') === 0) s = s.slice(1);
+    return s;
+  }
+
+  /** Tạo nội dung Email (text + HTML) đầy đủ toàn bộ thông tin công việc bị nhắc. */
+  Ext.formatTaskEmail = function (d) {
+    var t = d.task, c = d.customer;
+    var tag = d.late ? 'QUÁ HẠN' : 'ƯU TIÊN CAO';
+    var subject = '[QLCV CBTD - Nhắc việc ' + tag + '] ' + t.task_code + ' · ' + t.title;
+    var custText = c ? (c.name + ' (' + c.customer_code + (c.phone ? ' · ĐT: ' + c.phone : '') + (c.email ? ' · Email: ' + c.email : '') + ')') : '—';
+    var lines = [
+      'Kính gửi Anh/Chị,',
+      '',
+      'Hệ thống Quản lý Công việc CBTD gửi thông báo NHẮC VIỆC [' + tag + ']:',
+      '- Mã công việc: ' + t.task_code,
+      '- Tiêu đề: ' + t.title,
+      '- Mô tả: ' + (t.description || '(Không có)'),
+      '- Khách hàng: ' + custText,
+      '- Đơn vị: ' + (d.unit || '—'),
+      '- Mức ưu tiên: ' + priorityLabel(t.priority),
+      '- Trạng thái: ' + statusLabel(t.status) + ' (Tiến độ đã duyệt: ' + (t.approved_progress || 0) + '%)',
+      '- Hạn xử lý: ' + t.due_at + (d.late ? ' (ĐÃ QUÁ HẠN)' : ''),
+      '- Phụ trách chính: ' + (d.primary ? d.primary.full_name + ' (' + d.primary.email + ')' : '—'),
+      '- Cán bộ phối hợp: ' + (d.collaborator ? d.collaborator.full_name + ' (' + d.collaborator.email + ')' : 'Không có'),
+      '- Người nhắc việc: ' + (d.actor ? d.actor.full_name + ' (' + d.actor.email + ')' : '—'),
+      '- Ghi chú nhắc nhở: ' + (d.note || '(Không có)')
+    ];
+    if (d.appUrl) lines.push('- Xem chi tiết: ' + d.appUrl + '/#/tasks/' + t.task_id);
+    lines.push('', 'Trân trọng,', 'Hệ thống QLCV CBTD');
+
+    var rowsHtml = [
+      ['Mã công việc', t.task_code],
+      ['Tiêu đề', t.title],
+      ['Mô tả', t.description || '(Không có)'],
+      ['Khách hàng', custText],
+      ['Đơn vị', d.unit || '—'],
+      ['Mức ưu tiên', priorityLabel(t.priority)],
+      ['Trạng thái', statusLabel(t.status) + ' (' + (t.approved_progress || 0) + '%)'],
+      ['Hạn xử lý', t.due_at + (d.late ? ' — ĐÃ QUÁ HẠN' : '')],
+      ['Phụ trách chính', d.primary ? (d.primary.full_name + ' (' + d.primary.email + ')') : '—'],
+      ['Cán bộ phối hợp', d.collaborator ? (d.collaborator.full_name + ' (' + d.collaborator.email + ')') : 'Không có'],
+      ['Người nhắc việc', d.actor ? (d.actor.full_name + ' (' + d.actor.email + ')') : '—'],
+      ['Ghi chú nhắc nhở', d.note || '(Không có)']
+    ].map(function (r) {
+      return '<tr><td style="padding:6px 10px;border:1px solid #d1d5db;background:#f4f8f6;font-weight:bold;width:160px;">' +
+        escHtml(r[0]) + '</td><td style="padding:6px 10px;border:1px solid #d1d5db;">' + escHtml(r[1]) + '</td></tr>';
+    }).join('');
+
+    var linkHtml = d.appUrl
+      ? '<p style="margin-top:14px;"><a href="' + escHtml(d.appUrl + '/#/tasks/' + t.task_id) +
+        '" style="display:inline-block;padding:8px 14px;background:#0e5a3e;color:#ffffff;text-decoration:none;border-radius:4px;">Mở công việc trên QLCV CBTD</a></p>'
+      : '';
+
+    var htmlBody = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2937;">' +
+      '<p>Kính gửi Anh/Chị,</p>' +
+      '<p>Hệ thống <strong>QLCV CBTD</strong> gửi cảnh báo <strong style="color:#b91c1c;">NHẮC VIỆC [' + escHtml(tag) + ']</strong>:</p>' +
+      '<table style="border-collapse:collapse;width:100%;max-width:680px;">' + rowsHtml + '</table>' +
+      linkHtml +
+      '<p style="color:#6b7280;font-size:12px;margin-top:16px;">Email tự động từ Hệ thống QLCV CBTD.</p></div>';
+
+    return { subject: subject, body: lines.join('\n'), htmlBody: htmlBody };
+  };
+
+  function sendSmsOne(phone, smsText, payload) {
+    var Env = Q.Env;
+    var provider = String(Env.prop('SMS_PROVIDER') || '').trim().toLowerCase();
+    if (!provider || provider === 'none') return { sent: false, status: 'not_configured' };
+    var p = normPhone(phone);
+    if (!p) return { sent: false, status: 'missing_phone' };
+
+    if (provider === 'webhook') {
+      var url = Env.prop('SMS_WEBHOOK_URL');
+      if (!url || !Env.postJson) return { sent: false, status: 'missing_webhook_url' };
+      var token = Env.prop('SMS_WEBHOOK_TOKEN');
+      var r = Env.postJson(url, { phone: p, message: smsText, meta: payload }, token ? { Authorization: 'Bearer ' + token } : {});
+      return { sent: r && r.status >= 200 && r.status < 300, status: r && r.status >= 200 && r.status < 300 ? 'sent' : 'error_' + (r && r.status) };
+    }
+    if (provider === 'esms') {
+      var apiKey = Env.prop('SMS_API_KEY'), secret = Env.prop('SMS_SECRET_KEY'), brand = Env.prop('SMS_BRANDNAME') || '';
+      if (!apiKey || !secret || !Env.postJson) return { sent: false, status: 'missing_esms_keys' };
+      var res = Env.postJson('https://rest.esms.vn/MainService.svc/json/SendMultipleMessage_V4_post_json/', {
+        ApiKey: apiKey, SecretKey: secret, Phone: p, Content: smsText, Brandname: brand, SmsType: brand ? '2' : '8'
+      });
+      var ok = res && res.json && String(res.json.CodeResult) === '100';
+      return { sent: !!ok, status: ok ? 'sent' : 'esms_error' };
+    }
+    if (provider === 'zalo_zns') {
+      var oaToken = Env.prop('ZALO_OA_TOKEN'), tplId = Env.prop('ZALO_ZNS_TEMPLATE_ID');
+      if (!oaToken || !tplId || !Env.postJson) return { sent: false, status: 'missing_zalo_keys' };
+      var zr = Env.postJson('https://business.openapi.zalo.me/message/template', {
+        phone: p, template_id: tplId, template_data: payload
+      }, { access_token: oaToken });
+      var zok = zr && zr.json && zr.json.error === 0;
+      return { sent: !!zok, status: zok ? 'sent' : 'zalo_error' };
+    }
+    return { sent: false, status: 'unsupported_provider' };
+  }
+
+  /** Gửi Email (CBTD + Phối hợp + KSV cùng đơn vị) và SMS/Zalo (SĐT CBTD + Phối hợp). */
+  Ext.sendTaskReminders = function (d) {
+    var Env = Q.Env;
+    var emailsSent = 0, emailErrors = 0;
+    if (Env && typeof Env.sendEmail === 'function' && d.emailRecipients && d.emailRecipients.length) {
+      var msg = Ext.formatTaskEmail(d);
+      var seenEmail = {};
+      d.emailRecipients.forEach(function (email) {
+        var em = String(email || '').trim().toLowerCase();
+        if (!em || seenEmail[em]) return;
+        seenEmail[em] = true;
+        try {
+          if (Env.sendEmail(em, msg.subject, msg.body, msg.htmlBody)) emailsSent++;
+        } catch (e) {
+          emailErrors++;
+          if (Env.logError) Env.logError({ type: 'REMIND_EMAIL_ERR', to: em, message: String(e && e.message) });
+        }
+      });
+    }
+
+    var smsSent = 0, smsStatus = 'not_configured', seenPhone = {};
+    var smsText = '[QLCV CBTD] Nhac viec ' + (d.late ? 'QUA HAN' : 'UU TIEN CAO') + ': ' + d.task.task_code + ' - ' + d.task.title + ' (han ' + d.task.due_at + ')';
+    var smsPayload = { taskCode: d.task.task_code, title: d.task.title, dueAt: d.task.due_at, priority: d.task.priority };
+    (d.smsRecipients || []).forEach(function (u) {
+      if (!u || !u.phone) { if (smsStatus === 'not_configured') smsStatus = 'missing_phone'; return; }
+      var p = normPhone(u.phone);
+      if (!p || seenPhone[p]) return;
+      seenPhone[p] = true;
+      try {
+        var sr = sendSmsOne(p, smsText, smsPayload);
+        if (sr.sent) { smsSent++; smsStatus = 'sent'; }
+        else if (smsStatus !== 'sent') smsStatus = sr.status;
+      } catch (e) {
+        if (smsStatus !== 'sent') smsStatus = 'error';
+      }
+    });
+    if (!d.smsRecipients || !d.smsRecipients.length) smsStatus = 'no_recipients';
+
+    return { emailsSent: emailsSent, emailErrors: emailErrors, smsSent: smsSent, smsStatus: smsStatus };
+  };
+})(QLCV);
+
 /* ---- 20_Domain.js ---- */
 /**
  * Miền nghiệp vụ (domain). Chỉ chứa quy tắc thuần: nhận dữ liệu đã đọc, trả về quyết định hoặc ném lỗi nghiệp vụ.
@@ -1112,6 +1291,12 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     assertRepresentativeAllowed: function (type, representative) {
       if (type === 'personal' && representative) {
         U.invalid('companyRepresentative', 'Chỉ khách hàng doanh nghiệp mới có người đại diện công ty.');
+      }
+    },
+    /** Mã số thuế (MST) chỉ dành cho khách hàng doanh nghiệp. */
+    assertTaxCodeAllowed: function (type, taxCode) {
+      if (type === 'personal' && taxCode) {
+        U.invalid('taxCode', 'Chỉ khách hàng doanh nghiệp mới có mã số thuế (MST).');
       }
     }
   };
@@ -1323,17 +1508,31 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     return t;
   };
 
+  function unitCustomerIds(ctx) {
+    var unitTaskIds = Policy.unitTaskIds(ctx), ids = {};
+    Q.Repo.tasks.all().forEach(function (t) {
+      if (unitTaskIds[t.task_id]) ids[t.customer_id] = true;
+    });
+    return ids;
+  }
+
+  function canSeeUnitCustomer(ctx, c, fallbackTaskCustomerIds) {
+    if (c.org_unit) return Policy.sameUnit(c.org_unit, ctx.user.org_unit);
+    return !!(fallbackTaskCustomerIds && fallbackTaskCustomerIds[c.customer_id]);
+  }
+
   Policy.visibleCustomers = function (ctx) {
     var all = Q.Repo.customers.all();
-    if (!Policy.isScoped(ctx)) return all;
-    var ids = {};
-    Policy.visibleTasks(ctx).forEach(function (t) { ids[t.customer_id] = true; });
-    return all.filter(function (c) { return ids[c.customer_id]; });
+    if (ctx.role === 'Admin' || ctx.role === 'BGD') return all;
+    var byTask = unitCustomerIds(ctx);
+    return all.filter(function (c) { return canSeeUnitCustomer(ctx, c, byTask); });
   };
 
   Policy.canSeeCustomer = function (ctx, id) {
-    if (!Policy.isScoped(ctx)) return true;
-    return Policy.visibleTasks(ctx).some(function (t) { return t.customer_id === id; });
+    if (ctx.role === 'Admin' || ctx.role === 'BGD') return true;
+    var c = Q.Repo.customers.find(id);
+    if (!c) return false;
+    return canSeeUnitCustomer(ctx, c, unitCustomerIds(ctx));
   };
 
   Policy.customerOrFail = function (ctx, id) {
@@ -1510,6 +1709,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Presenters.customer = function (c) {
     return {
       customerId: c.customer_id, customerCode: c.customer_code, name: c.name, type: c.type, phone: c.phone,
+      email: c.email || '', taxCode: c.tax_code || '', orgUnit: c.org_unit || '',
       status: c.status, companyRepresentative: c.company_representative || '',
       archived: !!c.archived_at, createdAt: c.created_at, updatedAt: c.updated_at
     };
@@ -1519,6 +1719,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var r = roles ? roles[u.role_id] : null;
     return {
       userId: u.user_id, email: u.email, employeeCode: u.employee_code, fullName: u.full_name,
+      phone: u.phone || '',
       roleId: u.role_id, roleCode: r ? r.code : '', orgUnit: u.org_unit, status: u.status,
       createdAt: u.created_at, updatedAt: u.updated_at
     };
@@ -1952,19 +2153,69 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       U.fail('CONFLICT', 'Chỉ gửi nhắc việc đối với công việc ưu tiên cao hoặc quá hạn.');
     }
     var key = 'evt-task.remind-' + meta.requestId;
-    if (Q.Audit.has(key)) return { notified: 0, replayed: true };
+    if (Q.Audit.has(key)) return { notified: 0, emailsSent: 0, smsSent: 0, smsStatus: 'replayed', replayed: true };
     var note = U.str(p && p.note, { field: 'note', label: 'Ghi chú nhắc việc', max: 500 });
     var active = Q.Assignments.activeOf(task.task_id), sent = 0, seen = {};
     var tag = late ? 'Quá hạn' : 'Ưu tiên cao';
     var msg = 'Nhắc việc [' + tag + '] ' + task.task_code + ': ' + task.title + ' (hạn ' + task.due_at + ')' + (note ? ' — ' + note : '');
+
+    var primaryA = D.Assignment.primaryOf(active), collabA = D.Assignment.collaboratorOf(active);
+    var primaryUser = primaryA ? Q.Repo.users.find(primaryA.user_id) : null;
+    var collabUser = collabA ? Q.Repo.users.find(collabA.user_id) : null;
+    var unit = (primaryUser && primaryUser.org_unit) || ctx.user.org_unit || '';
+
+    var emailRecipients = [], smsRecipients = [];
     active.forEach(function (a) {
+      var u = Q.Repo.users.find(a.user_id);
+      if (u && u.status === 'active') {
+        emailRecipients.push(u.email);
+        smsRecipients.push(u);
+      }
       if (a.user_id === ctx.user.user_id || seen[a.user_id]) return;
       seen[a.user_id] = true;
       Q.Notify.send(a.user_id, 'task_reminder', task.task_id, msg);
       sent++;
     });
+
+    // Bổ sung toàn bộ KSV đang hoạt động trong Đơn vị vào danh sách nhận Email nhắc việc.
+    var ksvRoleId = Q.Repo.roles.idByCode('KSV');
+    if (unit && ksvRoleId) {
+      Q.Repo.users.byRole(ksvRoleId).forEach(function (ku) {
+        if (ku.status !== 'active' || !P.sameUnit(ku.org_unit, unit)) return;
+        emailRecipients.push(ku.email);
+        if (ku.user_id !== ctx.user.user_id && !seen[ku.user_id]) {
+          seen[ku.user_id] = true;
+          Q.Notify.send(ku.user_id, 'task_reminder', task.task_id, msg);
+          sent++;
+        }
+      });
+    }
+
+    var extRes = { emailsSent: 0, smsSent: 0, smsStatus: 'not_configured' };
+    if (Q.NotifyExternal && Q.NotifyExternal.sendTaskReminders) {
+      extRes = Q.NotifyExternal.sendTaskReminders({
+        task: task,
+        customer: Q.Repo.customers.find(task.customer_id),
+        primary: primaryUser,
+        collaborator: collabUser,
+        actor: ctx.user,
+        unit: unit,
+        late: late,
+        note: note,
+        appUrl: Q.Env.prop('APP_URL') || '',
+        emailRecipients: emailRecipients,
+        smsRecipients: smsRecipients
+      });
+    }
+
     Q.Audit.log(ctx, 'task.remind', 'Task', task.task_id, key);
-    return { notified: sent, replayed: false };
+    return {
+      notified: sent,
+      emailsSent: extRes.emailsSent,
+      smsSent: extRes.smsSent,
+      smsStatus: extRes.smsStatus,
+      replayed: false
+    };
   };
 })(QLCV);
 
@@ -2128,6 +2379,9 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     if (!partial || has('name')) out.name = U.str(p.name, { field: 'name', label: 'Tên khách hàng', required: true, max: L.name });
     if (!partial || has('type')) out.type = U.oneOf(p.type, E.customerType, { field: 'type', label: 'Loại khách hàng', required: true });
     if (!partial || has('phone')) out.phone = U.str(p.phone, { field: 'phone', label: 'Số điện thoại', required: true, max: L.phone, pattern: /^[0-9+\s().-]{8,20}$/ });
+    if (has('email')) out.email = p.email ? U.email(p.email, { field: 'email' }) : '';
+    if (has('taxCode')) out.tax_code = U.str(p.taxCode, { field: 'taxCode', label: 'Mã số thuế', max: 20, pattern: /^[0-9-]{10,20}$/ });
+    if (has('orgUnit')) out.org_unit = U.str(p.orgUnit, { field: 'orgUnit', label: 'Đơn vị', max: L.org });
     if (!partial || has('status')) out.status = U.oneOf(p.status, E.customerStatus, { field: 'status', label: 'Nhóm khách hàng', def: 'new' });
     if (has('companyRepresentative')) out.company_representative = U.str(p.companyRepresentative, { field: 'companyRepresentative', label: 'Người đại diện', max: L.name });
     return out;
@@ -2167,6 +2421,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
     var f = fields(p, false);
     D.Customer.assertRepresentativeAllowed(f.type, f.company_representative);
+    D.Customer.assertTaxCodeAllowed(f.type, f.tax_code);
+    if (ctx.role !== 'Admin' && ctx.role !== 'BGD') f.org_unit = ctx.user.org_unit || '';
     var id = Q.Repo.customers.nextId(), code;
     if (p.customerCode) {
       code = U.str(p.customerCode, { field: 'customerCode', label: 'Mã khách hàng', max: 30, pattern: /^[A-Za-z0-9_-]{3,30}$/ });
@@ -2177,7 +2433,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var now = U.isoNow();
     var c = Q.Repo.customers.insert({
       customer_id: id, customer_code: code, name: f.name, type: f.type, phone: f.phone, status: f.status,
-      created_at: now, updated_at: now, company_representative: f.company_representative || '', archived_at: ''
+      created_at: now, updated_at: now, company_representative: f.company_representative || '', archived_at: '',
+      email: f.email || '', tax_code: f.tax_code || '', org_unit: f.org_unit || ''
     });
     Q.Audit.log(ctx, 'customer.create', 'Customer', c.customer_id, key);
     return { customer: Q.Presenters.customer(c), replayed: false };
@@ -2185,8 +2442,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
   C.update = function (ctx, p, meta) {
     P.require(ctx, 'customer.maintain');
-    var c = Q.Repo.customers.find(p.customerId);
-    if (!c) U.fail('NOT_FOUND', 'Không tìm thấy khách hàng.');
+    var c = P.customerOrFail(ctx, p.customerId);
     if (c.archived_at) U.fail('CONFLICT', 'Khách hàng đã được lưu trữ.');
     if (p.expectedUpdatedAt && String(p.expectedUpdatedAt) !== String(c.updated_at)) {
       U.fail('CONFLICT', 'Thông tin khách hàng vừa được người khác cập nhật. Vui lòng tải lại.', { current: Q.Presenters.customer(c) });
@@ -2195,8 +2451,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var type = f.type || c.type;
     if (type === 'personal') {
       D.Customer.assertRepresentativeAllowed(type, f.company_representative);
-      if (f.type === 'personal') f.company_representative = '';   // đổi sang cá nhân thì xóa trường đại diện
+      D.Customer.assertTaxCodeAllowed(type, f.tax_code);
+      if (f.type === 'personal') { f.company_representative = ''; f.tax_code = ''; }   // đổi sang cá nhân thì xóa trường doanh nghiệp
     }
+    if (ctx.role !== 'Admin' && ctx.role !== 'BGD') delete f.org_unit;
     if (!Object.keys(f).length) U.invalid(null, 'Không có thay đổi nào để lưu.');
     f.updated_at = U.isoNow();
     var up = Q.Repo.customers.update(c.customer_id, f);
@@ -2293,7 +2551,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     return {
       items: list.map(function (u) {
         var r = roles[u.role_id];
-        return { userId: u.user_id, fullName: u.full_name, orgUnit: u.org_unit, employeeCode: u.employee_code, roleCode: r ? r.code : '' };
+        return { userId: u.user_id, fullName: u.full_name, orgUnit: u.org_unit, employeeCode: u.employee_code, roleCode: r ? r.code : '', phone: u.phone || '' };
       })
     };
   };
@@ -2308,6 +2566,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var code = U.str(p.employeeCode, { field: 'employeeCode', label: 'Mã cán bộ', required: true, max: 30, pattern: /^[A-Za-z0-9_-]+$/ });
     var name = U.str(p.fullName, { field: 'fullName', label: 'Họ tên', required: true, max: L.name });
     var org = U.str(p.orgUnit, { field: 'orgUnit', label: 'Đơn vị', required: true, max: L.org });
+    var phone = p.phone ? U.str(p.phone, { field: 'phone', label: 'Số điện thoại', max: L.phone, pattern: /^[0-9+\s().-]{8,20}$/ }) : '';
     var role = Q.Repo.roles.find(p.roleId);
     if (!role) U.invalid('roleId', 'Vai trò không hợp lệ.');
     if (Q.Repo.users.findBy('email', email).length) U.invalid('email', 'Email đã tồn tại.');
@@ -2315,7 +2574,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var now = U.isoNow();
     var u = Q.Repo.users.insert({
       user_id: Q.Repo.users.nextId(), email: email, employee_code: code, full_name: name, role_id: role.role_id,
-      org_unit: org, status: 'active', created_at: now, updated_at: now, unread_notifications: 0
+      org_unit: org, status: 'active', created_at: now, updated_at: now, unread_notifications: 0, phone: phone
     });
     Q.Audit.log(ctx, 'user.create', 'User', u.user_id, key);
     return { user: Q.Presenters.user(u, roleMap()), replayed: false };
@@ -2334,6 +2593,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       if (same.length) U.invalid('employeeCode', 'Mã cán bộ đã tồn tại.');
     }
     if (p.roleId !== undefined) { if (!Q.Repo.roles.find(p.roleId)) U.invalid('roleId', 'Vai trò không hợp lệ.'); patch.role_id = p.roleId; }
+    if (p.phone !== undefined) patch.phone = p.phone ? U.str(p.phone, { field: 'phone', label: 'Số điện thoại', max: L.phone, pattern: /^[0-9+\s().-]{8,20}$/ }) : '';
     if (p.status !== undefined) patch.status = U.oneOf(p.status, E.userStatus, { field: 'status', label: 'Trạng thái', required: true });
     if (!Object.keys(patch).length) U.invalid(null, 'Không có thay đổi nào để lưu.');
 
@@ -3583,7 +3843,8 @@ QLCV.SeedData = {
     "org_unit": "DV-THU-NGHIEM",
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
-    "updated_at": "2026-10-13T07:50:00Z"
+    "updated_at": "2026-10-13T07:50:00Z",
+    "phone": ""
    },
    {
     "user_id": "USR-002",
@@ -3594,7 +3855,8 @@ QLCV.SeedData = {
     "org_unit": "DV-THU-NGHIEM",
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
-    "updated_at": "2026-10-13T07:50:00Z"
+    "updated_at": "2026-10-13T07:50:00Z",
+    "phone": ""
    },
    {
     "user_id": "USR-003",
@@ -3605,7 +3867,8 @@ QLCV.SeedData = {
     "org_unit": "DV-THU-NGHIEM",
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
-    "updated_at": "2026-10-13T07:50:00Z"
+    "updated_at": "2026-10-13T07:50:00Z",
+    "phone": ""
    },
    {
     "user_id": "USR-004",
@@ -3616,7 +3879,8 @@ QLCV.SeedData = {
     "org_unit": "DV-THU-NGHIEM",
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
-    "updated_at": "2026-10-13T07:50:00Z"
+    "updated_at": "2026-10-13T07:50:00Z",
+    "phone": ""
    },
    {
     "user_id": "USR-005",
@@ -3627,7 +3891,8 @@ QLCV.SeedData = {
     "org_unit": "DV-THU-NGHIEM",
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
-    "updated_at": "2026-10-13T07:50:00Z"
+    "updated_at": "2026-10-13T07:50:00Z",
+    "phone": ""
    },
    {
     "user_id": "USR-006",
@@ -3638,7 +3903,8 @@ QLCV.SeedData = {
     "org_unit": "DV-THU-NGHIEM",
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
-    "updated_at": "2026-10-13T07:50:00Z"
+    "updated_at": "2026-10-13T07:50:00Z",
+    "phone": ""
    },
    {
     "user_id": "USR-007",
@@ -3649,7 +3915,8 @@ QLCV.SeedData = {
     "org_unit": "DV-THU-NGHIEM",
     "status": "inactive",
     "created_at": "2026-10-13T07:50:00Z",
-    "updated_at": "2026-10-13T07:50:00Z"
+    "updated_at": "2026-10-13T07:50:00Z",
+    "phone": ""
    }
   ],
   "Customers": [
@@ -3663,7 +3930,10 @@ QLCV.SeedData = {
     "created_at": "2026-10-13T07:52:00Z",
     "updated_at": "2026-10-13T07:52:00Z",
     "archived_at": "",
-    "company_representative": ""
+    "company_representative": "",
+    "email": "",
+    "tax_code": "",
+    "org_unit": ""
    },
    {
     "customer_id": "CUS-002",
@@ -3675,7 +3945,10 @@ QLCV.SeedData = {
     "created_at": "2026-10-13T07:52:00Z",
     "updated_at": "2026-10-13T07:52:00Z",
     "archived_at": "",
-    "company_representative": "Người đại diện mẫu B"
+    "company_representative": "Người đại diện mẫu B",
+    "email": "",
+    "tax_code": "0100123456",
+    "org_unit": ""
    },
    {
     "customer_id": "CUS-003",
@@ -3687,7 +3960,10 @@ QLCV.SeedData = {
     "created_at": "2026-10-13T07:52:00Z",
     "updated_at": "2026-10-13T07:52:00Z",
     "archived_at": "",
-    "company_representative": ""
+    "company_representative": "",
+    "email": "",
+    "tax_code": "",
+    "org_unit": ""
    }
   ],
   "Tasks": [
@@ -4135,7 +4411,7 @@ function benchPerformance(spreadsheetId) { return QLCV.Bench.run(spreadsheetId);
   'use strict';
   if (typeof SpreadsheetApp !== 'undefined') return;   // đang ở Apps Script: bỏ qua
 
-  var props = {}, cache = {}, fixed = null, tables = {}, clock = 0, flushHook = null;
+  var props = {}, cache = {}, fixed = null, tables = {}, clock = 0, flushHook = null, outbox = { emails: [], sms: [] };
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
@@ -4153,6 +4429,8 @@ function benchPerformance(spreadsheetId) { return QLCV.Bench.run(spreadsheetId);
     cacheRemove: function (k) { delete cache[k]; },
     sha256: function (s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return 'h' + (h >>> 0).toString(16); },
     fetchJson: function () { return { status: 503, json: null }; },
+    postJson: function (url, payload) { outbox.sms.push({ url: url, payload: payload }); return { status: 200, json: { ok: true } }; },
+    sendEmail: function (to, subject, body, htmlBody) { outbox.emails.push({ to: to, subject: subject, body: body, htmlBody: htmlBody }); return true; },
     uuid: function () { return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }); },
     log: function () {},
     logError: function (o) { if (Q.Env.verbose) console.error(JSON.stringify(o)); },
@@ -4171,7 +4449,7 @@ function benchPerformance(spreadsheetId) { return QLCV.Bench.run(spreadsheetId);
   Q.Dev = {
     /** Nạp lại dữ liệu mẫu (đồng bộ với tab trong Google Sheets). */
     reset: function () {
-      tables = {}; cache = {};
+      tables = {}; cache = {}; outbox = { emails: [], sms: [] };
       Q.Schema.names.forEach(function (t) { tables[t] = []; });
       var R = Q.SeedData.reference, D = Q.SeedData.demo;
       Object.keys(R).forEach(function (t) { tables[t] = clone(R[t]); });
@@ -4183,6 +4461,7 @@ function benchPerformance(spreadsheetId) { return QLCV.Bench.run(spreadsheetId);
     dump: function () { return clone(tables); },
     load: function (snapshot) { tables = clone(snapshot); cache = {}; Q.Store.reset(); Q.Derived.recomputeAll(); Q.Store.reset(); },
     onFlush: function (fn) { flushHook = fn; },
+    outbox: function () { return clone(outbox); },
     seedProps: function (o) { Object.keys(o).forEach(function (k) { props[k] = o[k]; }); }
   };
   Q.Dev.reset();
