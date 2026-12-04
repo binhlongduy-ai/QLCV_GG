@@ -214,3 +214,80 @@ test('tối ưu đọc Sheets (cache đọc-qua theo bảng) + tiền kiểm JWT
   assert.equal(a3.ok, true);
   assert.equal(a3.meta.sheetCalls, 0, 'audit.list trang 1 trúng CacheService phải tốn 0 lời gọi Sheets');
 });
+
+test('Env.flush() chạy bên trong khóa và installTriggers() tạo đủ 3 trigger không trùng', () => {
+  const b = boot();
+  b.run('bootstrapDatabase()');
+  const adm = b.goodToken('adm', 'boss@bank.vn');
+
+  // 1. Theo dõi thứ tự Env.flush() so với Env.lock()
+  const events = [];
+  const origLock = b.Q.Env.lock;
+  const origFlush = b.Q.Env.flush;
+  b.Q.Env.lock = (fn) => {
+    events.push('lock_enter');
+    try { return origLock(fn); } finally { events.push('lock_exit'); }
+  };
+  b.Q.Env.flush = () => {
+    events.push('flush');
+    return origFlush();
+  };
+  const r = b.post({ action: 'customer.create', idToken: adm, params: { name: 'KH Test Lock', type: 'personal', phone: '0911222333' }, requestId: 'req-lock-flush-01' });
+  assert.equal(r.ok, true);
+  assert.deepEqual(events, ['lock_enter', 'flush', 'lock_exit'], 'Env.flush() phải chạy bên trong Env.lock()');
+
+  // 2. installTriggers() tạo đủ 4 trigger và chạy lại không nhân đôi
+  b.run('installTriggers()');
+  b.run('installTriggers()');
+  const fns = b.f.triggers.map((t) => t.getHandlerFunction()).sort();
+  assert.deepEqual(fns, ['archiveOldLogs', 'dailyBackup', 'flushPerfLogs', 'keepWarm']);
+});
+
+test('Tối ưu DB Sheets: cắt ô/cột thừa, cảnh báo công thức và lưu trữ công việc đã đóng kèm bảng con', () => {
+  const b = boot();
+  b.run('bootstrapDatabase()');
+
+  // 1. ensureTabs cắt cột đúng cols.length, cắt hàng trống thừa (pad 20) và xóa conditional formatting
+  const shTasks = b.f.sheets.Tasks;
+  assert.equal(shTasks.getMaxColumns(), b.Q.Schema.cols('Tasks').length);
+  assert.ok(shTasks.getMaxRows() <= 25, 'hàng trống thừa phải được cắt bỏ');
+  assert.equal(shTasks.getConditionalFormatRulesCount(), 0);
+
+  // Phát hiện công thức / IMPORTRANGE khi chạy trimAllSheets()
+  b.f.sheets.Customers.rows[1] = b.Q.Schema.cols('Customers').map(() => '');
+  b.f.sheets.Customers.rows[1][0] = 'CUS-999';
+  b.f.sheets.Customers.rows[1][2] = '=IMPORTRANGE("id","A1")';
+  const trimRes = b.run('trimAllSheets()');
+  assert.equal(trimRes.warnings.length, 1);
+  assert.match(trimRes.warnings[0], /Customers/);
+  b.f.sheets.Customers.rows.splice(1, 1);
+
+  // 2. archiveOldLogs() chuyển công việc đã đóng > 90 ngày kèm TaskAssignees & TaskUpdates sang Archive_*
+  const adm = b.goodToken('adm', 'boss@bank.vn');
+  const roleCb = b.f.sheets.Roles.rows.slice(1).find((r) => r[1] === 'CBTD')[0];
+  const cbUser = b.post({ action: 'user.create', idToken: adm, params: { email: 'cb-arc@bank.vn', employeeCode: 'CB-ARC', fullName: 'CB Archive', orgUnit: 'KHCN', roleId: roleCb }, requestId: 'req-arc-u1' });
+  assert.equal(cbUser.ok, true, JSON.stringify(cbUser.error));
+  const cust = b.post({ action: 'customer.create', idToken: adm, params: { name: 'KH Archive', type: 'personal', phone: '0901234567' }, requestId: 'req-arc-c1' });
+  assert.equal(cust.ok, true, JSON.stringify(cust.error));
+  const due = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
+  const tOld = b.post({ action: 'task.create', idToken: adm, params: { customerId: cust.data.customer.customerId, title: 'Việc cũ đã đóng', dueAt: due, primaryUserId: cbUser.data.user.userId }, requestId: 'req-arc-t1' });
+  assert.equal(tOld.ok, true, JSON.stringify(tOld.error));
+  const tOpen = b.post({ action: 'task.create', idToken: adm, params: { customerId: cust.data.customer.customerId, title: 'Việc đang mở', dueAt: due, primaryUserId: cbUser.data.user.userId }, requestId: 'req-arc-t2' });
+  assert.equal(tOpen.ok, true, JSON.stringify(tOpen.error));
+
+  // Giả lập việc tOld đã hoàn thành cách đây 120 ngày trực tiếp trên sheet Tasks
+  const tCols = b.Q.Schema.cols('Tasks');
+  const oldRow = b.f.sheets.Tasks.rows.find((r) => r[0] === tOld.data.task.taskId);
+  oldRow[tCols.indexOf('status')] = 'completed';
+  const pastIso = new Date(Date.now() - 120 * 86400000).toISOString();
+  oldRow[tCols.indexOf('completed_at')] = pastIso;
+  oldRow[tCols.indexOf('updated_at')] = pastIso;
+
+  const moved = b.run('archiveOldLogs()');
+  assert.equal(moved.Tasks, 1);
+  assert.equal(moved.TaskAssignees, 1);
+  assert.equal(b.f.sheets.Tasks.getLastRow(), 2, 'chỉ còn tiêu đề + 1 việc đang mở');
+  assert.equal(b.f.sheets.Archive_Tasks.getLastRow(), 2);
+  assert.equal(b.f.sheets.Archive_TaskAssignees.getLastRow(), 2);
+  assert.equal(b.run('checkIntegrity().ok'), true, 'toàn vẹn dữ liệu vẫn đạt sau khi lưu trữ công việc đã đóng');
+});

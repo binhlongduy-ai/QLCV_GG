@@ -14,7 +14,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Config = {
     APP: 'QLCV_CBTD',
     VERSION: '1.1.0',
-    BUILD_ID: 'e0dce55-20261204',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
+    BUILD_ID: 'cfa2ddb-20261204',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
     AUDIT_DEDUP_WINDOW: 2000,      // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
@@ -25,8 +25,11 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     USER_CACHE_SEC: 300,           // hồ sơ người dùng theo email; cập nhật qua API ghi xuyên ngay, sửa trực tiếp trên Sheets có hiệu lực sau tối đa chừng này giây
     REF_CACHE_SEC: 21600,          // bảng tham chiếu (vai trò/quyền) ít đổi (6 giờ), có Policy.clearReference() khi nạp lại
     TABLE_CACHE_SEC: 300,          // cache đọc-qua từng bảng theo khóa phiên bản ver:<bảng> trong CacheService
+    CACHE_WARN_CHUNKS: 6,          // cảnh báo sớm khi bảng đạt số chunk này (trần MAX_CHUNKS = 8)
     IDEMP_CACHE_SEC: 21600,        // cache nhanh khóa chống ghi trùng (6 giờ)
     ARCHIVE_DAYS: 90,              // lưu trữ AuditLogs / Notifications đã đọc cũ hơn số ngày này
+    TASK_ARCHIVE_DAYS: 90,         // lưu trữ công việc đã đóng (completed/archived) cũ hơn số ngày này
+    PERF_SLOW_MS: 2000,            // ngưỡng ms coi là request chậm để ghi nhận vào PerfLogs
     ROW_WARN_THRESHOLD: 15000,     // cảnh báo dung lượng khi tab vượt ngưỡng dòng
     BACKUP_RETENTION_DAYS: 30,
     LIMITS: { title: 200, description: 2000, narrative: 2000, comment: 1000, name: 200, phone: 20, org: 100 }
@@ -536,6 +539,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       try { return fn(); } finally { lock.releaseLock(); }
     },
     cacheGet: function (k) { return CacheService.getScriptCache().get(k); },
+    cacheGetAll: function (keys) { return CacheService.getScriptCache().getAll(keys); },
     cachePut: function (k, v, sec) { CacheService.getScriptCache().put(k, v, Math.max(1, Math.min(21600, sec))); },
     cacheRemove: function (k) { CacheService.getScriptCache().remove(k); },
     sha256: function (s) {
@@ -586,7 +590,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   if (typeof SpreadsheetApp === 'undefined') return;
   var U = Q.Util;
 
-  var book = null, sheets = {}, rowNums = {}, stats = { calls: 0, cacheHits: 0, retries429: 0, err429: 0 }, verSeq = 0;
+  var book = null, sheets = {}, rowNums = {}, stats = { calls: 0, cacheHits: 0, retries429: 0, err429: 0 }, verSeq = 0, warnedChunks = {};
   var CHUNK_CHARS = 85000, MAX_CHUNKS = 8;
   var BACKOFF_MS = [400, 1000, 2200];
 
@@ -667,53 +671,69 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
   function cacheTtl() { return (Q.Config && Q.Config.TABLE_CACHE_SEC) || 300; }
 
-  function getVer(t) {
-    try {
-      var v = Q.Env.cacheGet('ver:' + t);
-      if (!v) { v = String(Date.now()) + '_' + (++verSeq); Q.Env.cachePut('ver:' + t, v, 21600); }
-      return v;
-    } catch (e) { return null; }
-  }
+  function newVer() { return String(Date.now()) + '_' + (++verSeq); }
 
   function bumpVer(t) {
-    try { Q.Env.cachePut('ver:' + t, String(Date.now()) + '_' + (++verSeq), 21600); } catch (e) { /* bỏ qua */ }
+    try { Q.Env.cachePut('ver:' + t, newVer(), 21600); } catch (e) { /* bỏ qua */ }
   }
 
-  function readCache(t, ver) {
-    if (!ver) return null;
+  /** Lấy khóa ver và toàn bộ các chunk của bảng trong một lần gọi CacheService.getAll. */
+  function readWithVer(t) {
+    var verKey = 'ver:' + t, tblKey = 'tbl:' + t, ver = null, map = null;
     try {
-      var key = 'tbl:' + t + ':' + ver, raw = Q.Env.cacheGet(key);
-      if (!raw) return null;
+      if (Q.Env.cacheGetAll) {
+        var keys = [verKey, tblKey];
+        for (var i = 0; i < MAX_CHUNKS; i++) keys.push(tblKey + ':' + i);
+        map = Q.Env.cacheGetAll(keys) || {};
+        ver = map[verKey] || null;
+      } else {
+        ver = Q.Env.cacheGet(verKey);
+      }
+      if (!ver) {
+        ver = newVer();
+        Q.Env.cachePut(verKey, ver, 21600);
+        return { ver: ver, hit: null };
+      }
+      var raw = map ? map[tblKey] : Q.Env.cacheGet(tblKey);
+      if (!raw) return { ver: ver, hit: null };
       var parsed = JSON.parse(raw);
-      if (parsed && parsed.chunks) {
+      if (!parsed || parsed.ver !== ver) return { ver: ver, hit: null };
+      var data = parsed;
+      if (parsed.chunks) {
         var parts = [];
-        for (var i = 0; i < parsed.chunks; i++) {
-          var part = Q.Env.cacheGet(key + ':' + i);
-          if (!part) return null;
+        for (var j = 0; j < parsed.chunks; j++) {
+          var part = map ? map[tblKey + ':' + j] : Q.Env.cacheGet(tblKey + ':' + j);
+          if (!part) return { ver: ver, hit: null };
           parts.push(part);
         }
-        parsed = JSON.parse(parts.join(''));
+        data = JSON.parse(parts.join(''));
       }
-      if (parsed && Array.isArray(parsed.rows) && Array.isArray(parsed.rowNums)) return parsed;
+      if (data && Array.isArray(data.rows) && Array.isArray(data.rowNums)) return { ver: ver, hit: data };
     } catch (e) { /* hỏng cache: đọc lại từ Sheets */ }
-    return null;
+    return { ver: ver, hit: null };
   }
 
   function writeCache(t, ver, rows, rns) {
     if (!ver) return;
     try {
-      var key = 'tbl:' + t + ':' + ver, ttl = cacheTtl();
+      var tblKey = 'tbl:' + t, ttl = cacheTtl();
+      var single = JSON.stringify({ ver: ver, rows: rows, rowNums: rns });
+      if (single.length <= CHUNK_CHARS) { Q.Env.cachePut(tblKey, single, ttl); return; }
       var payload = JSON.stringify({ rows: rows, rowNums: rns });
-      if (payload.length <= CHUNK_CHARS) { Q.Env.cachePut(key, payload, ttl); return; }
       var n = Math.ceil(payload.length / CHUNK_CHARS);
       if (n > MAX_CHUNKS) {
         Q.Env.logError({ warn: 'CACHE_SKIP', table: t, bytes: payload.length, chunks: n });
         return;   // quá lớn cho CacheService: bỏ qua cache, đọc thẳng Sheets
       }
-      for (var i = 0; i < n; i++) {
-        Q.Env.cachePut(key + ':' + i, payload.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS), ttl);
+      var warnChunks = (Q.Config && Q.Config.CACHE_WARN_CHUNKS) || 6;
+      if (n >= warnChunks && !warnedChunks[t + ':' + ver]) {
+        warnedChunks[t + ':' + ver] = 1;
+        Q.Env.logError({ warn: 'CACHE_NEAR_LIMIT', table: t, chunks: n, maxChunks: MAX_CHUNKS, bytes: payload.length });
       }
-      Q.Env.cachePut(key, JSON.stringify({ chunks: n }), ttl);
+      for (var i = 0; i < n; i++) {
+        Q.Env.cachePut(tblKey + ':' + i, payload.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS), ttl);
+      }
+      Q.Env.cachePut(tblKey, JSON.stringify({ ver: ver, chunks: n }), ttl);
     } catch (e) {
       Q.Env.logError({ warn: 'CACHE_ERR', table: t, message: String(e && e.message) });
     }
@@ -724,7 +744,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     stats: function () { return { calls: stats.calls, cacheHits: stats.cacheHits, retries429: stats.retries429, err429: stats.err429 }; },
     invalidate: function (t) { if (t) bumpVer(t); },
     read: function (t) {
-      var ver = getVer(t), hit = readCache(t, ver);
+      var res = readWithVer(t), ver = res.ver, hit = res.hit;
       if (hit) {
         rowNums[t] = hit.rowNums.slice();
         stats.cacheHits++;
@@ -756,7 +776,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     },
     /** Đọc tối đa `limit` dòng cuối cùng của tab (ưu tiên CacheService trước, chỉ đọc đuôi Sheets khi cache miss/skip, K-10). */
     readTail: function (t, limit) {
-      var ver = getVer(t), hit = readCache(t, ver);
+      var res = readWithVer(t), ver = res.ver, hit = res.hit;
       if (hit) {
         stats.cacheHits++;
         var n0 = Math.max(1, limit || 50);
@@ -937,15 +957,15 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 /* ---- 13_Perf.js ---- */
 /**
  * Hạ tầng: đo lường hiệu năng và cảnh báo KPI (p95, lỗi 429, lỗi khóa BUSY).
- * - Đệm các mẫu đo vào CacheService (perf:buf) để không làm chậm request người dùng bằng thao tác ghi Sheet.
- * - Khi đạt ngưỡng (30 mẫu) hoặc chạy trigger flushPerfLogs(), xả theo lô bằng MỘT lượt setValues vào tab PerfLogs.
+ * - Chỉ đệm các mẫu lỗi (!ok), có retry 429, hoặc request chậm (>= PERF_SLOW_MS) vào CacheService (perf:buf)
+ *   để tránh đọc/ghi CacheService ở mọi request bình thường.
+ * - Xả theo lô bằng trigger flushPerfLogs() (có khóa chống ghi trùng) bằng MỘT lượt setValues vào tab PerfLogs.
  * - Cảnh báo qua Env.logError khi p95 > 3000ms, có lỗi 429 (> 0), hoặc tỷ lệ lỗi khóa BUSY > 1%.
  */
 (function (Q) {
   'use strict';
   var BUF_KEY = 'perf:buf';
   var MAX_BUF = 120;
-  var FLUSH_AT = 30;
   var COLS = ['created_at', 'action', 'user_email', 'ok', 'code', 'ms', 'lock_ms', 'sheet_calls', 'retries_429'];
 
   var Perf = Q.Perf = {};
@@ -1003,10 +1023,15 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     };
   };
 
-  /** Ghi nhận một mẫu đo vào buffer trong CacheService; tự xả theo lô trên GAS khi đủ FLUSH_AT mẫu. */
+  /** Ghi nhận mẫu lỗi hoặc mẫu chậm vào buffer trong CacheService; xả theo lịch bằng trigger flushPerfLogs(). */
   Perf.record = function (entry) {
     if (!Q.Env || !entry) return;
     try {
+      var slowMs = (Q.Config && Q.Config.PERF_SLOW_MS) || 2000;
+      var ms = Number(entry.ms) || 0;
+      var retries429 = Number(entry.retries429) || 0;
+      if (entry.ok && ms < slowMs && retries429 === 0) return;
+
       var buf = readBuf();
       buf.push({
         ts: entry.ts || (Q.Util ? Q.Util.isoNow() : new Date().toISOString()),
@@ -1014,45 +1039,51 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         user: String(entry.user || ''),
         ok: !!entry.ok,
         code: String(entry.code || (entry.ok ? 'OK' : 'INTERNAL')),
-        ms: Number(entry.ms) || 0,
+        ms: ms,
         lockMs: Number(entry.lockMs) || 0,
         sheetCalls: Number(entry.sheetCalls) || 0,
-        retries429: Number(entry.retries429) || 0
+        retries429: retries429
       });
       writeBuf(buf);
-      if (buf.length >= FLUSH_AT && typeof SpreadsheetApp !== 'undefined') {
-        Perf.flush();
-      }
     } catch (e) { /* đo lường không bao giờ được làm lỗi request chính */ }
   };
 
-  /** Xả toàn bộ buffer trong CacheService vào tab PerfLogs bằng một lượt setValues. */
+  /** Xả toàn bộ buffer trong CacheService vào tab PerfLogs bằng một lượt setValues (có khóa trên GAS chống ghi trùng). */
   Perf.flush = function (writer) {
-    var buf = readBuf();
-    if (!buf.length) return { flushed: 0, summary: Perf.summarize([]) };
-    var summary = Perf.summarize(buf);
-    if (summary.alerts.length && Q.Env && Q.Env.logError) {
-      Q.Env.logError({ type: 'PERF_ALERT', alerts: summary.alerts, summary: summary });
+    var lock = null;
+    if (typeof writer !== 'function' && typeof LockService !== 'undefined') {
+      lock = LockService.getScriptLock();
+      if (!lock.tryLock(5000)) return { flushed: 0, skippedBusy: true, summary: Perf.summarize([]) };
     }
-    var arrs = buf.map(function (r) {
-      return [r.ts, r.action, r.user, r.ok ? 'TRUE' : 'FALSE', r.code, r.ms, r.lockMs, r.sheetCalls, r.retries429];
-    });
-    if (typeof writer === 'function') {
-      writer(COLS, arrs);
-    } else if (typeof SpreadsheetApp !== 'undefined' && Q.SheetDriver && Q.SheetDriver.book) {
-      var ss = Q.SheetDriver.book();
-      var sh = ss.getSheetByName('PerfLogs');
-      if (!sh) {
-        sh = ss.insertSheet('PerfLogs');
-        sh.getRange(1, 1, 1, COLS.length).setValues([COLS]).setFontWeight('bold').setBackground('#e8f0ec');
-        sh.setFrozenRows(1);
+    try {
+      var buf = readBuf();
+      if (!buf.length) return { flushed: 0, summary: Perf.summarize([]) };
+      var summary = Perf.summarize(buf);
+      if (summary.alerts.length && Q.Env && Q.Env.logError) {
+        Q.Env.logError({ type: 'PERF_ALERT', alerts: summary.alerts, summary: summary });
       }
-      sh.getRange(sh.getLastRow() + 1, 1, arrs.length, COLS.length).setValues(arrs);
-    } else {
-      return { flushed: 0, buffered: buf.length, summary: summary };
+      var arrs = buf.map(function (r) {
+        return [r.ts, r.action, r.user, r.ok ? 'TRUE' : 'FALSE', r.code, r.ms, r.lockMs, r.sheetCalls, r.retries429];
+      });
+      if (typeof writer === 'function') {
+        writer(COLS, arrs);
+      } else if (typeof SpreadsheetApp !== 'undefined' && Q.SheetDriver && Q.SheetDriver.book) {
+        var ss = Q.SheetDriver.book();
+        var sh = ss.getSheetByName('PerfLogs');
+        if (!sh) {
+          sh = ss.insertSheet('PerfLogs');
+          sh.getRange(1, 1, 1, COLS.length).setValues([COLS]).setFontWeight('bold').setBackground('#e8f0ec');
+          sh.setFrozenRows(1);
+        }
+        sh.getRange(sh.getLastRow() + 1, 1, arrs.length, COLS.length).setValues(arrs);
+      } else {
+        return { flushed: 0, buffered: buf.length, summary: summary };
+      }
+      try { Q.Env.cacheRemove(BUF_KEY); } catch (e) { /* bỏ qua */ }
+      return { flushed: arrs.length, summary: summary };
+    } finally {
+      if (lock) try { lock.releaseLock(); } catch (e) { /* bỏ qua */ }
     }
-    try { Q.Env.cacheRemove(BUF_KEY); } catch (e) { /* bỏ qua */ }
-    return { flushed: arrs.length, summary: summary };
   };
 
   /** Đọc nhanh báo cáo KPI hiện tại từ buffer trong CacheService. */
@@ -2462,18 +2493,31 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     return { customer: Q.Presenters.customer(up) };
   };
 
-  /** Lưu trữ khách hàng: không cho lưu trữ khi còn công việc chưa hoàn thành. */
+  /** Lưu trữ khách hàng: mặc định chặn khi còn công việc mở trừ khi truyền archiveTasks=true. */
   C.archive = function (ctx, p, meta) {
     P.require(ctx, 'customer.delete');
     var c = Q.Repo.customers.find(p.customerId);
     if (!c) U.fail('NOT_FOUND', 'Không tìm thấy khách hàng.');
     var open = Q.Repo.tasks.byCustomer(c.customer_id).filter(function (t) { return D.Task.isOpen(t); });
     var archive = p.archived === undefined ? true : U.bool(p.archived);
-    if (archive && open.length) U.fail('CONFLICT', 'Khách hàng còn ' + open.length + ' công việc chưa hoàn thành, không thể lưu trữ.');
-    if (archive === !!c.archived_at) return { customer: Q.Presenters.customer(c) };
-    var up = Q.Repo.customers.update(c.customer_id, { archived_at: archive ? U.isoNow() : '', updated_at: U.isoNow() });
-    Q.Audit.log(ctx, archive ? 'customer.archive' : 'customer.restore', 'Customer', c.customer_id, 'evt-customer.archive-' + meta.requestId);
-    return { customer: Q.Presenters.customer(up) };
+    var archiveTasks = U.bool(p.archiveTasks);
+    if (archive && open.length && !archiveTasks) U.fail('CONFLICT', 'Khách hàng còn ' + open.length + ' công việc chưa hoàn thành, không thể lưu trữ.');
+    if (archive === !!c.archived_at && !(archive && archiveTasks && open.length)) return { customer: Q.Presenters.customer(c) };
+    var now = U.isoNow(), archivedTaskCount = 0;
+    if (archive && archiveTasks && open.length) {
+      open.forEach(function (t) {
+        Q.Repo.tasks.update(t.task_id, { archived_at: now, updated_at: now });
+        Q.Audit.log(ctx, 'task.archive', 'Task', t.task_id, 'evt-customer.archive-task-' + t.task_id + '-' + meta.requestId);
+      });
+      archivedTaskCount = open.length;
+    }
+    var up = archive === !!c.archived_at ? c : Q.Repo.customers.update(c.customer_id, { archived_at: archive ? now : '', updated_at: now });
+    if (archive !== !!c.archived_at) {
+      Q.Audit.log(ctx, archive ? 'customer.archive' : 'customer.restore', 'Customer', c.customer_id, 'evt-customer.archive-' + meta.requestId);
+    }
+    var out = { customer: Q.Presenters.customer(up) };
+    if (archivedTaskCount > 0) out.archivedTaskCount = archivedTaskCount;
+    return out;
   };
 })(QLCV);
 
@@ -3159,6 +3203,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
           try {
             var res = def.fn(ctx, params, { requestId: String(requestId) });
             Q.Repo.commitBatch();
+            Env.flush();
             meta.lockMs = Env.now().getTime() - lockT0;
             return res;
           } catch (err) {
@@ -3168,7 +3213,6 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
             throw err;
           }
         });
-        Env.flush();
       } else {
         // Đọc: dùng bộ đệm đã nạp lúc xác thực (không đặt lại để khỏi đọc lại Users, Roles...).
         data = def.fn(ctx, params, { requestId: requestId });
@@ -3318,6 +3362,40 @@ function doGet(e) { return QLCV.doGet(e); }
 
   function book() { return Q.SheetDriver.book(); }
 
+  var PAD_ROWS = 20;
+
+  /** Cắt cột thừa và hàng trống thừa (giữ lại PAD_ROWS dòng đệm), đồng thời xóa conditional formatting (giữ file thuần dữ liệu). */
+  function trimSheet(sh, expectedCols, padRows) {
+    var pad = padRows === undefined ? PAD_ROWS : padRows;
+    if (typeof sh.clearConditionalFormatRules === 'function') sh.clearConditionalFormatRules();
+    if (typeof sh.getMaxColumns === 'function' && typeof sh.deleteColumns === 'function') {
+      var maxC = sh.getMaxColumns();
+      if (maxC > expectedCols) sh.deleteColumns(expectedCols + 1, maxC - expectedCols);
+    }
+    if (typeof sh.deleteRows === 'function') {
+      var keepR = Math.max(sh.getLastRow() + pad, 2), maxR = sh.getMaxRows();
+      if (maxR > keepR) sh.deleteRows(keepR + 1, maxR - keepR);
+    }
+  }
+
+  /** Quét công thức / IMPORTRANGE trong vùng dữ liệu để cảnh báo (không tự xóa dữ liệu). */
+  function findFormulaWarnings(sh, tableName, colsLen) {
+    var last = sh.getLastRow();
+    if (last < 1) return [];
+    var rg = sh.getRange(1, 1, last, colsLen);
+    if (typeof rg.getFormulas !== 'function') return [];
+    var formulas = rg.getFormulas(), count = 0, sample = null;
+    for (var r = 0; r < formulas.length; r++) {
+      for (var c = 0; c < formulas[r].length; c++) {
+        if (formulas[r][c]) {
+          count++;
+          if (!sample) sample = 'R' + (r + 1) + 'C' + (c + 1);
+        }
+      }
+    }
+    return count ? ['Cảnh báo: tab ' + tableName + ' có ' + count + ' ô chứa công thức (ví dụ ' + sample + '). File DB chỉ nên chứa dữ liệu thuần.'] : [];
+  }
+
   /** Tạo đủ các tab theo lược đồ; kiểm tra tiêu đề cột của tab đã có (sai thì dừng, không ghi đè). */
   Setup.ensureTabs = function () {
     var ss = book(), report = [];
@@ -3340,13 +3418,29 @@ function doGet(e) { return QLCV.doGet(e); }
       } else {
         cols.forEach(function (c, i) { if (String(head[i]) !== c) throw new Error('Tab ' + t + ' sai cột ' + (i + 1) + ': cần "' + c + '", đang là "' + head[i] + '".'); });
       }
-      // Định dạng văn bản cho toàn bộ cột dữ liệu để tránh Sheets tự đổi kiểu ngày/số.
+      // Cắt ô/cột thừa + xóa conditional formatting trước khi định dạng văn bản '@' trên vùng thực tế.
+      trimSheet(sh, cols.length, PAD_ROWS);
       sh.getRange(2, 1, Math.max(sh.getMaxRows() - 1, 1), cols.length).setNumberFormat('@');
+      findFormulaWarnings(sh, t, cols.length).forEach(function (w) { report.push(w); });
       if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate(t);
     });
     var def = ss.getSheetByName('Sheet1');
     if (def && ss.getSheets().length > 1 && def.getLastRow() === 0) ss.deleteSheet(def);
     return report;
+  };
+
+  /** Dọn ô/cột thừa và conditional formatting trên toàn bộ các tab dữ liệu. */
+  Setup.trimAllSheets = function () {
+    var ss = book(), warnings = [];
+    Q.Schema.names.forEach(function (t) {
+      var sh = ss.getSheetByName(t), cols = Q.Schema.cols(t);
+      if (!sh) return;
+      trimSheet(sh, cols.length, PAD_ROWS);
+      sh.getRange(2, 1, Math.max(sh.getMaxRows() - 1, 1), cols.length).setNumberFormat('@');
+      findFormulaWarnings(sh, t, cols.length).forEach(function (w) { warnings.push(w); });
+    });
+    Q.Env.flush();
+    return { ok: true, warnings: warnings };
   };
 
   /** Nạp bảng tham chiếu (vai trò, quyền) khi bảng còn trống, rồi xóa bộ nhớ đệm vai trò/quyền. */
@@ -3422,8 +3516,14 @@ function doGet(e) { return QLCV.doGet(e); }
   };
 
   Setup.installTriggers = function () {
-    ScriptApp.getProjectTriggers().forEach(function (tr) { if (tr.getHandlerFunction() === 'dailyBackup') ScriptApp.deleteTrigger(tr); });
+    var managed = { dailyBackup: 1, keepWarm: 1, flushPerfLogs: 1, archiveOldLogs: 1 };
+    ScriptApp.getProjectTriggers().forEach(function (tr) {
+      if (managed[tr.getHandlerFunction()]) ScriptApp.deleteTrigger(tr);
+    });
     ScriptApp.newTrigger('dailyBackup').timeBased().everyDays(1).atHour(2).create();
+    ScriptApp.newTrigger('keepWarm').timeBased().everyMinutes(5).create();
+    ScriptApp.newTrigger('flushPerfLogs').timeBased().everyMinutes(5).create();
+    ScriptApp.newTrigger('archiveOldLogs').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
   };
 
   Setup.showConfig = function () {
@@ -3439,34 +3539,70 @@ function doGet(e) { return QLCV.doGet(e); }
     return out;
   };
 
-  /** Lưu trữ AuditLogs và Notifications đã đọc cũ hơn ARCHIVE_DAYS (90 ngày) sang tab Archive_* (K-12). */
+  /** Lưu trữ AuditLogs, Notifications đã đọc, LoginLogs và công việc đã đóng cũ hơn ARCHIVE_DAYS / TASK_ARCHIVE_DAYS sang tab Archive_* (K-12). */
   Setup.archiveOldLogs = function () {
-    var ss = book(), days = (Q.Config && Q.Config.ARCHIVE_DAYS) || 90;
-    var cutoff = new Date(Date.now() - days * 86400000).toISOString();
-    var moved = { AuditLogs: 0, Notifications: 0, LoginLogs: 0 };
-    ['AuditLogs', 'Notifications', 'LoginLogs'].forEach(function (t) {
-      var sh = ss.getSheetByName(t);
-      if (!sh || sh.getLastRow() < 2) return;
-      var cols = Q.Schema.cols(t), n = cols.length;
-      var vals = sh.getRange(2, 1, sh.getLastRow() - 1, n).getValues();
-      var tsIdx = cols.indexOf('created_at'), readIdx = cols.indexOf('read_at');
-      var archiveRows = [], keepRows = [];
-      vals.forEach(function (r) {
-        var ts = String(r[tsIdx] || '');
-        var isOld = ts && ts < cutoff && (readIdx < 0 || String(r[readIdx] || '') !== '');
-        if (isOld) archiveRows.push(r); else keepRows.push(r);
+    return Q.Env.lock(function () {
+      var ss = book(), nowMs = Q.Env.now().getTime();
+      var days = (Q.Config && Q.Config.ARCHIVE_DAYS) || 90;
+      var taskDays = (Q.Config && Q.Config.TASK_ARCHIVE_DAYS) || days;
+      var cutoff = new Date(nowMs - days * 86400000).toISOString();
+      var taskCutoff = new Date(nowMs - taskDays * 86400000).toISOString();
+      var moved = { AuditLogs: 0, Notifications: 0, LoginLogs: 0, Tasks: 0, TaskAssignees: 0, TaskUpdates: 0 };
+
+      function moveRows(t, shouldArchive) {
+        var sh = ss.getSheetByName(t);
+        if (!sh || sh.getLastRow() < 2) return 0;
+        var cols = Q.Schema.cols(t), n = cols.length;
+        var vals = sh.getRange(2, 1, sh.getLastRow() - 1, n).getValues();
+        var archiveRows = [], keepRows = [];
+        vals.forEach(function (r) {
+          if (r.every(function (v) { return v === '' || v === null; })) return;
+          if (shouldArchive(r, cols)) archiveRows.push(r); else keepRows.push(r);
+        });
+        if (!archiveRows.length) return 0;
+        var arcName = 'Archive_' + t, arc = ss.getSheetByName(arcName) || ss.insertSheet(arcName);
+        if (arc.getLastRow() === 0) arc.getRange(1, 1, 1, n).setValues([cols]).setFontWeight('bold');
+        arc.getRange(arc.getLastRow() + 1, 1, archiveRows.length, n).setValues(archiveRows);
+        sh.getRange(2, 1, vals.length, n).clearContent();
+        if (keepRows.length) sh.getRange(2, 1, keepRows.length, n).setValues(keepRows);
+        trimSheet(sh, n, PAD_ROWS);
+        if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate(t);
+        return archiveRows.length;
+      }
+
+      ['AuditLogs', 'Notifications', 'LoginLogs'].forEach(function (t) {
+        var cols = Q.Schema.cols(t), tsIdx = cols.indexOf('created_at'), readIdx = cols.indexOf('read_at');
+        moved[t] = moveRows(t, function (r) {
+          var ts = String(r[tsIdx] || '');
+          return !!(ts && ts < cutoff && (readIdx < 0 || String(r[readIdx] || '') !== ''));
+        });
       });
-      if (!archiveRows.length) return;
-      var arcName = 'Archive_' + t, arc = ss.getSheetByName(arcName) || ss.insertSheet(arcName);
-      if (arc.getLastRow() === 0) arc.getRange(1, 1, 1, n).setValues([cols]).setFontWeight('bold');
-      arc.getRange(arc.getLastRow() + 1, 1, archiveRows.length, n).setValues(archiveRows);
-      sh.getRange(2, 1, vals.length, n).clearContent();
-      if (keepRows.length) sh.getRange(2, 1, keepRows.length, n).setValues(keepRows);
-      if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate(t);
-      moved[t] = archiveRows.length;
+
+      // Lưu trữ công việc đã đóng (completed hoặc archived) quá taskDays kèm TaskAssignees & TaskUpdates để giữ toàn vẹn.
+      var tCols = Q.Schema.cols('Tasks'), idIdx = tCols.indexOf('task_id'), stIdx = tCols.indexOf('status'),
+        compIdx = tCols.indexOf('completed_at'), arcIdx = tCols.indexOf('archived_at'), updIdx = tCols.indexOf('updated_at');
+      var archivedTaskIds = {};
+      moved.Tasks = moveRows('Tasks', function (r) {
+        var st = String(r[stIdx] || ''), arcAt = String(r[arcIdx] || '');
+        if (st !== 'completed' && !arcAt) return false;
+        var ts = arcAt || String(r[compIdx] || '') || String(r[updIdx] || '');
+        if (ts && ts < taskCutoff) {
+          archivedTaskIds[String(r[idIdx] || '')] = 1;
+          return true;
+        }
+        return false;
+      });
+      if (moved.Tasks > 0) {
+        ['TaskAssignees', 'TaskUpdates'].forEach(function (child) {
+          var tidIdx = Q.Schema.cols(child).indexOf('task_id');
+          moved[child] = moveRows(child, function (r) { return !!archivedTaskIds[String(r[tidIdx] || '')]; });
+        });
+      }
+
+      Q.Env.flush();
+      console.log('Đã lưu trữ: ' + JSON.stringify(moved));
+      return moved;
     });
-    console.log('Đã lưu trữ: ' + JSON.stringify(moved));
-    return moved;
   };
 })(QLCV);
 
@@ -3479,6 +3615,7 @@ function installTriggers() { return QLCV.Setup.installTriggers(); }
 function showConfig() { return QLCV.Setup.showConfig(); }
 function dailyBackup() { QLCV.Env.flush(); return QLCV.Backup.run('daily'); }
 function archiveOldLogs() { return QLCV.Setup.archiveOldLogs(); }
+function trimAllSheets() { return QLCV.Setup.trimAllSheets(); }
 function flushPerfLogs() { return QLCV.Perf ? QLCV.Perf.flush() : { flushed: 0 }; }
 function perfReport() { var r = QLCV.Perf ? QLCV.Perf.report() : null; console.log(JSON.stringify(r, null, 2)); return r; }
 function keepWarm() { return QLCV.Config.VERSION; }
@@ -3496,6 +3633,7 @@ function onOpen() {
       .addItem('Kiểm tra toàn vẹn', 'checkIntegrity')
       .addItem('Khóa quyền sửa trực tiếp các tab', 'protectSheets')
       .addItem('Cài sao lưu hằng ngày', 'installTriggers')
+      .addItem('Dọn ô thừa & định dạng', 'trimAllSheets')
       .addItem('Hiển thị cấu hình', 'showConfig')
       .addToUi();
   } catch (e) { /* không có UI (chạy độc lập) */ }
@@ -4425,6 +4563,11 @@ function benchPerformance(spreadsheetId) { return QLCV.Bench.run(spreadsheetId);
     setProp: function (k, v) { if (v === null) delete props[k]; else props[k] = v; },
     lock: function (fn) { return fn(); },
     cacheGet: function (k) { var e = cache[k]; return e && e.exp > Date.now() ? e.v : null; },
+    cacheGetAll: function (keys) {
+      var out = {}, now = Date.now();
+      (keys || []).forEach(function (k) { var e = cache[k]; if (e && e.exp > now) out[k] = e.v; });
+      return out;
+    },
     cachePut: function (k, v, sec) { cache[k] = { v: v, exp: Date.now() + sec * 1000 }; },
     cacheRemove: function (k) { delete cache[k]; },
     sha256: function (s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return 'h' + (h >>> 0).toString(16); },

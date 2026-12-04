@@ -20,6 +20,7 @@
       try { return fn(); } finally { lock.releaseLock(); }
     },
     cacheGet: function (k) { return CacheService.getScriptCache().get(k); },
+    cacheGetAll: function (keys) { return CacheService.getScriptCache().getAll(keys); },
     cachePut: function (k, v, sec) { CacheService.getScriptCache().put(k, v, Math.max(1, Math.min(21600, sec))); },
     cacheRemove: function (k) { CacheService.getScriptCache().remove(k); },
     sha256: function (s) {

@@ -60,6 +60,7 @@
           try {
             var res = def.fn(ctx, params, { requestId: String(requestId) });
             Q.Repo.commitBatch();
+            Env.flush();
             meta.lockMs = Env.now().getTime() - lockT0;
             return res;
           } catch (err) {
@@ -69,7 +70,6 @@
             throw err;
           }
         });
-        Env.flush();
       } else {
         // Đọc: dùng bộ đệm đã nạp lúc xác thực (không đặt lại để khỏi đọc lại Users, Roles...).
         data = def.fn(ctx, params, { requestId: requestId });

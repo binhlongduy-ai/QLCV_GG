@@ -13,7 +13,7 @@
   if (typeof SpreadsheetApp === 'undefined') return;
   var U = Q.Util;
 
-  var book = null, sheets = {}, rowNums = {}, stats = { calls: 0, cacheHits: 0, retries429: 0, err429: 0 }, verSeq = 0;
+  var book = null, sheets = {}, rowNums = {}, stats = { calls: 0, cacheHits: 0, retries429: 0, err429: 0 }, verSeq = 0, warnedChunks = {};
   var CHUNK_CHARS = 85000, MAX_CHUNKS = 8;
   var BACKOFF_MS = [400, 1000, 2200];
 
@@ -94,53 +94,69 @@
 
   function cacheTtl() { return (Q.Config && Q.Config.TABLE_CACHE_SEC) || 300; }
 
-  function getVer(t) {
-    try {
-      var v = Q.Env.cacheGet('ver:' + t);
-      if (!v) { v = String(Date.now()) + '_' + (++verSeq); Q.Env.cachePut('ver:' + t, v, 21600); }
-      return v;
-    } catch (e) { return null; }
-  }
+  function newVer() { return String(Date.now()) + '_' + (++verSeq); }
 
   function bumpVer(t) {
-    try { Q.Env.cachePut('ver:' + t, String(Date.now()) + '_' + (++verSeq), 21600); } catch (e) { /* bỏ qua */ }
+    try { Q.Env.cachePut('ver:' + t, newVer(), 21600); } catch (e) { /* bỏ qua */ }
   }
 
-  function readCache(t, ver) {
-    if (!ver) return null;
+  /** Lấy khóa ver và toàn bộ các chunk của bảng trong một lần gọi CacheService.getAll. */
+  function readWithVer(t) {
+    var verKey = 'ver:' + t, tblKey = 'tbl:' + t, ver = null, map = null;
     try {
-      var key = 'tbl:' + t + ':' + ver, raw = Q.Env.cacheGet(key);
-      if (!raw) return null;
+      if (Q.Env.cacheGetAll) {
+        var keys = [verKey, tblKey];
+        for (var i = 0; i < MAX_CHUNKS; i++) keys.push(tblKey + ':' + i);
+        map = Q.Env.cacheGetAll(keys) || {};
+        ver = map[verKey] || null;
+      } else {
+        ver = Q.Env.cacheGet(verKey);
+      }
+      if (!ver) {
+        ver = newVer();
+        Q.Env.cachePut(verKey, ver, 21600);
+        return { ver: ver, hit: null };
+      }
+      var raw = map ? map[tblKey] : Q.Env.cacheGet(tblKey);
+      if (!raw) return { ver: ver, hit: null };
       var parsed = JSON.parse(raw);
-      if (parsed && parsed.chunks) {
+      if (!parsed || parsed.ver !== ver) return { ver: ver, hit: null };
+      var data = parsed;
+      if (parsed.chunks) {
         var parts = [];
-        for (var i = 0; i < parsed.chunks; i++) {
-          var part = Q.Env.cacheGet(key + ':' + i);
-          if (!part) return null;
+        for (var j = 0; j < parsed.chunks; j++) {
+          var part = map ? map[tblKey + ':' + j] : Q.Env.cacheGet(tblKey + ':' + j);
+          if (!part) return { ver: ver, hit: null };
           parts.push(part);
         }
-        parsed = JSON.parse(parts.join(''));
+        data = JSON.parse(parts.join(''));
       }
-      if (parsed && Array.isArray(parsed.rows) && Array.isArray(parsed.rowNums)) return parsed;
+      if (data && Array.isArray(data.rows) && Array.isArray(data.rowNums)) return { ver: ver, hit: data };
     } catch (e) { /* hỏng cache: đọc lại từ Sheets */ }
-    return null;
+    return { ver: ver, hit: null };
   }
 
   function writeCache(t, ver, rows, rns) {
     if (!ver) return;
     try {
-      var key = 'tbl:' + t + ':' + ver, ttl = cacheTtl();
+      var tblKey = 'tbl:' + t, ttl = cacheTtl();
+      var single = JSON.stringify({ ver: ver, rows: rows, rowNums: rns });
+      if (single.length <= CHUNK_CHARS) { Q.Env.cachePut(tblKey, single, ttl); return; }
       var payload = JSON.stringify({ rows: rows, rowNums: rns });
-      if (payload.length <= CHUNK_CHARS) { Q.Env.cachePut(key, payload, ttl); return; }
       var n = Math.ceil(payload.length / CHUNK_CHARS);
       if (n > MAX_CHUNKS) {
         Q.Env.logError({ warn: 'CACHE_SKIP', table: t, bytes: payload.length, chunks: n });
         return;   // quá lớn cho CacheService: bỏ qua cache, đọc thẳng Sheets
       }
-      for (var i = 0; i < n; i++) {
-        Q.Env.cachePut(key + ':' + i, payload.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS), ttl);
+      var warnChunks = (Q.Config && Q.Config.CACHE_WARN_CHUNKS) || 6;
+      if (n >= warnChunks && !warnedChunks[t + ':' + ver]) {
+        warnedChunks[t + ':' + ver] = 1;
+        Q.Env.logError({ warn: 'CACHE_NEAR_LIMIT', table: t, chunks: n, maxChunks: MAX_CHUNKS, bytes: payload.length });
       }
-      Q.Env.cachePut(key, JSON.stringify({ chunks: n }), ttl);
+      for (var i = 0; i < n; i++) {
+        Q.Env.cachePut(tblKey + ':' + i, payload.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS), ttl);
+      }
+      Q.Env.cachePut(tblKey, JSON.stringify({ ver: ver, chunks: n }), ttl);
     } catch (e) {
       Q.Env.logError({ warn: 'CACHE_ERR', table: t, message: String(e && e.message) });
     }
@@ -151,7 +167,7 @@
     stats: function () { return { calls: stats.calls, cacheHits: stats.cacheHits, retries429: stats.retries429, err429: stats.err429 }; },
     invalidate: function (t) { if (t) bumpVer(t); },
     read: function (t) {
-      var ver = getVer(t), hit = readCache(t, ver);
+      var res = readWithVer(t), ver = res.ver, hit = res.hit;
       if (hit) {
         rowNums[t] = hit.rowNums.slice();
         stats.cacheHits++;
@@ -183,7 +199,7 @@
     },
     /** Đọc tối đa `limit` dòng cuối cùng của tab (ưu tiên CacheService trước, chỉ đọc đuôi Sheets khi cache miss/skip, K-10). */
     readTail: function (t, limit) {
-      var ver = getVer(t), hit = readCache(t, ver);
+      var res = readWithVer(t), ver = res.ver, hit = res.hit;
       if (hit) {
         stats.cacheHits++;
         var n0 = Math.max(1, limit || 50);

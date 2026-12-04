@@ -74,8 +74,38 @@ export async function customerDetailView(app, root, [customerId]) {
       h('div', { class: 'actions' },
         app.can('customer.maintain') && !c.archived && h('button', { class: 'btn', onclick: () => customerForm(app, c, reload) }, 'Sửa'),
         app.can('customer.delete') && h('button', { class: 'btn danger', onclick: async () => {
-          if (!(await confirmDialog(c.archived ? 'Khôi phục khách hàng' : 'Lưu trữ khách hàng', c.archived ? 'Khôi phục khách hàng này?' : 'Khách hàng sẽ ẩn khỏi danh sách (không xóa cứng). Chỉ thực hiện được khi không còn công việc chưa hoàn thành.', 'Đồng ý', !c.archived))) return;
-          try { await api.call('customer.archive', { customerId, archived: !c.archived }); toast('Đã cập nhật', 'ok'); } catch (e) { toast(e.message, 'error'); }
+          if (c.archived) {
+            if (!(await confirmDialog('Khôi phục khách hàng', 'Khôi phục khách hàng này?', 'Đồng ý', false))) return;
+            try { await api.call('customer.archive', { customerId, archived: false }); toast('Đã khôi phục khách hàng', 'ok'); } catch (e) { toast(e.message, 'error'); }
+            reload();
+            return;
+          }
+          const openCount = tasks.filter((t) => t.status !== 'completed' && !t.archived).length;
+          if (openCount > 0) {
+            if (!(await confirmDialog('Lưu trữ khách hàng & công việc đính kèm', 'Khách hàng còn ' + openCount + ' công việc chưa xử lý xong. Bạn có muốn lưu trữ đồng thời cả khách hàng và ' + openCount + ' công việc này không?', 'Lưu trữ tất cả', true))) return;
+            try {
+              const res = await api.call('customer.archive', { customerId, archived: true, archiveTasks: true });
+              toast(res.archivedTaskCount ? 'Đã lưu trữ khách hàng và ' + res.archivedTaskCount + ' công việc đính kèm' : 'Đã lưu trữ khách hàng', 'ok');
+            } catch (e) { toast(e.message, 'error'); }
+            reload();
+            return;
+          }
+          if (!(await confirmDialog('Lưu trữ khách hàng', 'Khách hàng sẽ ẩn khỏi danh sách (không xóa cứng).', 'Đồng ý', true))) return;
+          try {
+            await api.call('customer.archive', { customerId, archived: true });
+            toast('Đã lưu trữ khách hàng', 'ok');
+          } catch (e) {
+            if (e && e.code === 'CONFLICT') {
+              if (await confirmDialog('Lưu trữ khách hàng & công việc đính kèm', e.message + ' Bạn có muốn lưu trữ đồng thời các công việc chưa xử lý xong đính kèm không?', 'Lưu trữ tất cả', true)) {
+                try {
+                  const res2 = await api.call('customer.archive', { customerId, archived: true, archiveTasks: true });
+                  toast(res2.archivedTaskCount ? 'Đã lưu trữ khách hàng và ' + res2.archivedTaskCount + ' công việc đính kèm' : 'Đã lưu trữ khách hàng', 'ok');
+                } catch (e2) { toast(e2.message, 'error'); }
+              }
+            } else {
+              toast(e.message, 'error');
+            }
+          }
           reload();
         } }, c.archived ? 'Khôi phục' : 'Lưu trữ'))),
     c.archived && h('div', { class: 'notice' }, 'Khách hàng này đã được lưu trữ.'),

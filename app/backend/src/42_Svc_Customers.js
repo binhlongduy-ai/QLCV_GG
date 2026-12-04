@@ -96,17 +96,30 @@
     return { customer: Q.Presenters.customer(up) };
   };
 
-  /** Lưu trữ khách hàng: không cho lưu trữ khi còn công việc chưa hoàn thành. */
+  /** Lưu trữ khách hàng: mặc định chặn khi còn công việc mở trừ khi truyền archiveTasks=true. */
   C.archive = function (ctx, p, meta) {
     P.require(ctx, 'customer.delete');
     var c = Q.Repo.customers.find(p.customerId);
     if (!c) U.fail('NOT_FOUND', 'Không tìm thấy khách hàng.');
     var open = Q.Repo.tasks.byCustomer(c.customer_id).filter(function (t) { return D.Task.isOpen(t); });
     var archive = p.archived === undefined ? true : U.bool(p.archived);
-    if (archive && open.length) U.fail('CONFLICT', 'Khách hàng còn ' + open.length + ' công việc chưa hoàn thành, không thể lưu trữ.');
-    if (archive === !!c.archived_at) return { customer: Q.Presenters.customer(c) };
-    var up = Q.Repo.customers.update(c.customer_id, { archived_at: archive ? U.isoNow() : '', updated_at: U.isoNow() });
-    Q.Audit.log(ctx, archive ? 'customer.archive' : 'customer.restore', 'Customer', c.customer_id, 'evt-customer.archive-' + meta.requestId);
-    return { customer: Q.Presenters.customer(up) };
+    var archiveTasks = U.bool(p.archiveTasks);
+    if (archive && open.length && !archiveTasks) U.fail('CONFLICT', 'Khách hàng còn ' + open.length + ' công việc chưa hoàn thành, không thể lưu trữ.');
+    if (archive === !!c.archived_at && !(archive && archiveTasks && open.length)) return { customer: Q.Presenters.customer(c) };
+    var now = U.isoNow(), archivedTaskCount = 0;
+    if (archive && archiveTasks && open.length) {
+      open.forEach(function (t) {
+        Q.Repo.tasks.update(t.task_id, { archived_at: now, updated_at: now });
+        Q.Audit.log(ctx, 'task.archive', 'Task', t.task_id, 'evt-customer.archive-task-' + t.task_id + '-' + meta.requestId);
+      });
+      archivedTaskCount = open.length;
+    }
+    var up = archive === !!c.archived_at ? c : Q.Repo.customers.update(c.customer_id, { archived_at: archive ? now : '', updated_at: now });
+    if (archive !== !!c.archived_at) {
+      Q.Audit.log(ctx, archive ? 'customer.archive' : 'customer.restore', 'Customer', c.customer_id, 'evt-customer.archive-' + meta.requestId);
+    }
+    var out = { customer: Q.Presenters.customer(up) };
+    if (archivedTaskCount > 0) out.archivedTaskCount = archivedTaskCount;
+    return out;
   };
 })(QLCV);

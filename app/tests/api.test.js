@@ -243,11 +243,18 @@ test('R17: người đại diện chỉ cho doanh nghiệp; chỉ KSV/Admin duy 
   assert.equal(up.companyRepresentative, '');
 });
 
-test('Xóa mềm khách hàng chỉ Admin và khi không còn việc mở', () => {
+test('Xóa mềm khách hàng chỉ Admin và khi không còn việc mở (hoặc xác nhận archiveTasks)', () => {
   err(call(KSV, 'customer.archive', { customerId: 'CUS-003' }), 'FORBIDDEN');
   ok(call(ADMIN, 'customer.archive', { customerId: 'CUS-003' }));                 // chỉ có việc đã hoàn thành
   err(call(ADMIN, 'customer.archive', { customerId: 'CUS-001' }), 'CONFLICT');    // còn việc mở
   assert.equal(ok(call(KSV, 'customer.list')).items.some((c) => c.customerId === 'CUS-003'), false);
+
+  // Khi truyền archiveTasks: true -> lưu trữ đồng thời khách hàng và các công việc chưa hoàn thành đính kèm
+  const arcAll = ok(call(ADMIN, 'customer.archive', { customerId: 'CUS-001', archived: true, archiveTasks: true }));
+  assert.ok(arcAll.archivedTaskCount >= 1);
+  assert.equal(arcAll.customer.archived, true);
+  assert.equal(ok(call(KSV, 'customer.list')).items.some((c) => c.customerId === 'CUS-001'), false);
+  assert.equal(ok(call(ADMIN, 'task.list', { customerId: 'CUS-001' })).items.length, 0);
 });
 
 /* ---------- Dashboard (R10, R15) ---------- */
@@ -401,11 +408,17 @@ test('CBTD chỉ nhìn thấy phần việc được giao (primary) và hợp c�
   err(call(C1, 'task.get', { taskId: 'TSK-004' }), 'NOT_FOUND');
 });
 
-test('Perf: đệm mẫu đo KPI vào CacheService, tính p95/429/lock và xả theo lô', () => {
+test('Perf: chỉ đệm mẫu lỗi/chậm vào CacheService, tính p95/429/lock và xả theo lô', () => {
   ok(call(C1, 'task.list'));
   ok(call(KSV, 'dashboard.get'));
+  assert.equal(Q.Perf.report().total, 0, 'request nhanh & ok không ghi vào Perf buffer');
+
+  // Request lỗi hoặc chậm (>= PERF_SLOW_MS) mới được ghi nhận
+  err(call(C1, 'task.get', { taskId: 'TSK-KHONG-TON-TAI' }), 'NOT_FOUND');
+  Q.Perf.record({ action: 'task.list', user: C1, ok: true, code: 'OK', ms: Q.Config.PERF_SLOW_MS + 100, lockMs: 0, sheetCalls: 2, retries429: 0 });
   const rep = Q.Perf.report();
-  assert.ok(rep.total >= 2);
+  assert.equal(rep.total, 2);
+  assert.equal(rep.errorCount, 1);
   assert.equal(rep.rateLimit429Count, 0);
   assert.equal(rep.busyCount, 0);
 
@@ -424,9 +437,9 @@ test('Perf: đệm mẫu đo KPI vào CacheService, tính p95/429/lock và xả 
 
   let flushedCols = null, flushedRows = null;
   const res = Q.Perf.flush((cols, rows) => { flushedCols = cols; flushedRows = rows; });
-  assert.ok(res.flushed >= 2);
+  assert.equal(res.flushed, 2);
   assert.equal(flushedCols[0], 'created_at');
-  assert.equal(flushedRows.length, res.flushed);
+  assert.equal(flushedRows.length, 2);
   assert.equal(Q.Perf.report().total, 0);
 });
 

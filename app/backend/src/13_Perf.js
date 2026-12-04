@@ -1,14 +1,14 @@
 /**
  * Hạ tầng: đo lường hiệu năng và cảnh báo KPI (p95, lỗi 429, lỗi khóa BUSY).
- * - Đệm các mẫu đo vào CacheService (perf:buf) để không làm chậm request người dùng bằng thao tác ghi Sheet.
- * - Khi đạt ngưỡng (30 mẫu) hoặc chạy trigger flushPerfLogs(), xả theo lô bằng MỘT lượt setValues vào tab PerfLogs.
+ * - Chỉ đệm các mẫu lỗi (!ok), có retry 429, hoặc request chậm (>= PERF_SLOW_MS) vào CacheService (perf:buf)
+ *   để tránh đọc/ghi CacheService ở mọi request bình thường.
+ * - Xả theo lô bằng trigger flushPerfLogs() (có khóa chống ghi trùng) bằng MỘT lượt setValues vào tab PerfLogs.
  * - Cảnh báo qua Env.logError khi p95 > 3000ms, có lỗi 429 (> 0), hoặc tỷ lệ lỗi khóa BUSY > 1%.
  */
 (function (Q) {
   'use strict';
   var BUF_KEY = 'perf:buf';
   var MAX_BUF = 120;
-  var FLUSH_AT = 30;
   var COLS = ['created_at', 'action', 'user_email', 'ok', 'code', 'ms', 'lock_ms', 'sheet_calls', 'retries_429'];
 
   var Perf = Q.Perf = {};
@@ -66,10 +66,15 @@
     };
   };
 
-  /** Ghi nhận một mẫu đo vào buffer trong CacheService; tự xả theo lô trên GAS khi đủ FLUSH_AT mẫu. */
+  /** Ghi nhận mẫu lỗi hoặc mẫu chậm vào buffer trong CacheService; xả theo lịch bằng trigger flushPerfLogs(). */
   Perf.record = function (entry) {
     if (!Q.Env || !entry) return;
     try {
+      var slowMs = (Q.Config && Q.Config.PERF_SLOW_MS) || 2000;
+      var ms = Number(entry.ms) || 0;
+      var retries429 = Number(entry.retries429) || 0;
+      if (entry.ok && ms < slowMs && retries429 === 0) return;
+
       var buf = readBuf();
       buf.push({
         ts: entry.ts || (Q.Util ? Q.Util.isoNow() : new Date().toISOString()),
@@ -77,45 +82,51 @@
         user: String(entry.user || ''),
         ok: !!entry.ok,
         code: String(entry.code || (entry.ok ? 'OK' : 'INTERNAL')),
-        ms: Number(entry.ms) || 0,
+        ms: ms,
         lockMs: Number(entry.lockMs) || 0,
         sheetCalls: Number(entry.sheetCalls) || 0,
-        retries429: Number(entry.retries429) || 0
+        retries429: retries429
       });
       writeBuf(buf);
-      if (buf.length >= FLUSH_AT && typeof SpreadsheetApp !== 'undefined') {
-        Perf.flush();
-      }
     } catch (e) { /* đo lường không bao giờ được làm lỗi request chính */ }
   };
 
-  /** Xả toàn bộ buffer trong CacheService vào tab PerfLogs bằng một lượt setValues. */
+  /** Xả toàn bộ buffer trong CacheService vào tab PerfLogs bằng một lượt setValues (có khóa trên GAS chống ghi trùng). */
   Perf.flush = function (writer) {
-    var buf = readBuf();
-    if (!buf.length) return { flushed: 0, summary: Perf.summarize([]) };
-    var summary = Perf.summarize(buf);
-    if (summary.alerts.length && Q.Env && Q.Env.logError) {
-      Q.Env.logError({ type: 'PERF_ALERT', alerts: summary.alerts, summary: summary });
+    var lock = null;
+    if (typeof writer !== 'function' && typeof LockService !== 'undefined') {
+      lock = LockService.getScriptLock();
+      if (!lock.tryLock(5000)) return { flushed: 0, skippedBusy: true, summary: Perf.summarize([]) };
     }
-    var arrs = buf.map(function (r) {
-      return [r.ts, r.action, r.user, r.ok ? 'TRUE' : 'FALSE', r.code, r.ms, r.lockMs, r.sheetCalls, r.retries429];
-    });
-    if (typeof writer === 'function') {
-      writer(COLS, arrs);
-    } else if (typeof SpreadsheetApp !== 'undefined' && Q.SheetDriver && Q.SheetDriver.book) {
-      var ss = Q.SheetDriver.book();
-      var sh = ss.getSheetByName('PerfLogs');
-      if (!sh) {
-        sh = ss.insertSheet('PerfLogs');
-        sh.getRange(1, 1, 1, COLS.length).setValues([COLS]).setFontWeight('bold').setBackground('#e8f0ec');
-        sh.setFrozenRows(1);
+    try {
+      var buf = readBuf();
+      if (!buf.length) return { flushed: 0, summary: Perf.summarize([]) };
+      var summary = Perf.summarize(buf);
+      if (summary.alerts.length && Q.Env && Q.Env.logError) {
+        Q.Env.logError({ type: 'PERF_ALERT', alerts: summary.alerts, summary: summary });
       }
-      sh.getRange(sh.getLastRow() + 1, 1, arrs.length, COLS.length).setValues(arrs);
-    } else {
-      return { flushed: 0, buffered: buf.length, summary: summary };
+      var arrs = buf.map(function (r) {
+        return [r.ts, r.action, r.user, r.ok ? 'TRUE' : 'FALSE', r.code, r.ms, r.lockMs, r.sheetCalls, r.retries429];
+      });
+      if (typeof writer === 'function') {
+        writer(COLS, arrs);
+      } else if (typeof SpreadsheetApp !== 'undefined' && Q.SheetDriver && Q.SheetDriver.book) {
+        var ss = Q.SheetDriver.book();
+        var sh = ss.getSheetByName('PerfLogs');
+        if (!sh) {
+          sh = ss.insertSheet('PerfLogs');
+          sh.getRange(1, 1, 1, COLS.length).setValues([COLS]).setFontWeight('bold').setBackground('#e8f0ec');
+          sh.setFrozenRows(1);
+        }
+        sh.getRange(sh.getLastRow() + 1, 1, arrs.length, COLS.length).setValues(arrs);
+      } else {
+        return { flushed: 0, buffered: buf.length, summary: summary };
+      }
+      try { Q.Env.cacheRemove(BUF_KEY); } catch (e) { /* bỏ qua */ }
+      return { flushed: arrs.length, summary: summary };
+    } finally {
+      if (lock) try { lock.releaseLock(); } catch (e) { /* bỏ qua */ }
     }
-    try { Q.Env.cacheRemove(BUF_KEY); } catch (e) { /* bỏ qua */ }
-    return { flushed: arrs.length, summary: summary };
   };
 
   /** Đọc nhanh báo cáo KPI hiện tại từ buffer trong CacheService. */

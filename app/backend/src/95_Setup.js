@@ -17,6 +17,40 @@
 
   function book() { return Q.SheetDriver.book(); }
 
+  var PAD_ROWS = 20;
+
+  /** Cắt cột thừa và hàng trống thừa (giữ lại PAD_ROWS dòng đệm), đồng thời xóa conditional formatting (giữ file thuần dữ liệu). */
+  function trimSheet(sh, expectedCols, padRows) {
+    var pad = padRows === undefined ? PAD_ROWS : padRows;
+    if (typeof sh.clearConditionalFormatRules === 'function') sh.clearConditionalFormatRules();
+    if (typeof sh.getMaxColumns === 'function' && typeof sh.deleteColumns === 'function') {
+      var maxC = sh.getMaxColumns();
+      if (maxC > expectedCols) sh.deleteColumns(expectedCols + 1, maxC - expectedCols);
+    }
+    if (typeof sh.deleteRows === 'function') {
+      var keepR = Math.max(sh.getLastRow() + pad, 2), maxR = sh.getMaxRows();
+      if (maxR > keepR) sh.deleteRows(keepR + 1, maxR - keepR);
+    }
+  }
+
+  /** Quét công thức / IMPORTRANGE trong vùng dữ liệu để cảnh báo (không tự xóa dữ liệu). */
+  function findFormulaWarnings(sh, tableName, colsLen) {
+    var last = sh.getLastRow();
+    if (last < 1) return [];
+    var rg = sh.getRange(1, 1, last, colsLen);
+    if (typeof rg.getFormulas !== 'function') return [];
+    var formulas = rg.getFormulas(), count = 0, sample = null;
+    for (var r = 0; r < formulas.length; r++) {
+      for (var c = 0; c < formulas[r].length; c++) {
+        if (formulas[r][c]) {
+          count++;
+          if (!sample) sample = 'R' + (r + 1) + 'C' + (c + 1);
+        }
+      }
+    }
+    return count ? ['Cảnh báo: tab ' + tableName + ' có ' + count + ' ô chứa công thức (ví dụ ' + sample + '). File DB chỉ nên chứa dữ liệu thuần.'] : [];
+  }
+
   /** Tạo đủ các tab theo lược đồ; kiểm tra tiêu đề cột của tab đã có (sai thì dừng, không ghi đè). */
   Setup.ensureTabs = function () {
     var ss = book(), report = [];
@@ -39,13 +73,29 @@
       } else {
         cols.forEach(function (c, i) { if (String(head[i]) !== c) throw new Error('Tab ' + t + ' sai cột ' + (i + 1) + ': cần "' + c + '", đang là "' + head[i] + '".'); });
       }
-      // Định dạng văn bản cho toàn bộ cột dữ liệu để tránh Sheets tự đổi kiểu ngày/số.
+      // Cắt ô/cột thừa + xóa conditional formatting trước khi định dạng văn bản '@' trên vùng thực tế.
+      trimSheet(sh, cols.length, PAD_ROWS);
       sh.getRange(2, 1, Math.max(sh.getMaxRows() - 1, 1), cols.length).setNumberFormat('@');
+      findFormulaWarnings(sh, t, cols.length).forEach(function (w) { report.push(w); });
       if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate(t);
     });
     var def = ss.getSheetByName('Sheet1');
     if (def && ss.getSheets().length > 1 && def.getLastRow() === 0) ss.deleteSheet(def);
     return report;
+  };
+
+  /** Dọn ô/cột thừa và conditional formatting trên toàn bộ các tab dữ liệu. */
+  Setup.trimAllSheets = function () {
+    var ss = book(), warnings = [];
+    Q.Schema.names.forEach(function (t) {
+      var sh = ss.getSheetByName(t), cols = Q.Schema.cols(t);
+      if (!sh) return;
+      trimSheet(sh, cols.length, PAD_ROWS);
+      sh.getRange(2, 1, Math.max(sh.getMaxRows() - 1, 1), cols.length).setNumberFormat('@');
+      findFormulaWarnings(sh, t, cols.length).forEach(function (w) { warnings.push(w); });
+    });
+    Q.Env.flush();
+    return { ok: true, warnings: warnings };
   };
 
   /** Nạp bảng tham chiếu (vai trò, quyền) khi bảng còn trống, rồi xóa bộ nhớ đệm vai trò/quyền. */
@@ -121,8 +171,14 @@
   };
 
   Setup.installTriggers = function () {
-    ScriptApp.getProjectTriggers().forEach(function (tr) { if (tr.getHandlerFunction() === 'dailyBackup') ScriptApp.deleteTrigger(tr); });
+    var managed = { dailyBackup: 1, keepWarm: 1, flushPerfLogs: 1, archiveOldLogs: 1 };
+    ScriptApp.getProjectTriggers().forEach(function (tr) {
+      if (managed[tr.getHandlerFunction()]) ScriptApp.deleteTrigger(tr);
+    });
     ScriptApp.newTrigger('dailyBackup').timeBased().everyDays(1).atHour(2).create();
+    ScriptApp.newTrigger('keepWarm').timeBased().everyMinutes(5).create();
+    ScriptApp.newTrigger('flushPerfLogs').timeBased().everyMinutes(5).create();
+    ScriptApp.newTrigger('archiveOldLogs').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
   };
 
   Setup.showConfig = function () {
@@ -138,34 +194,70 @@
     return out;
   };
 
-  /** Lưu trữ AuditLogs và Notifications đã đọc cũ hơn ARCHIVE_DAYS (90 ngày) sang tab Archive_* (K-12). */
+  /** Lưu trữ AuditLogs, Notifications đã đọc, LoginLogs và công việc đã đóng cũ hơn ARCHIVE_DAYS / TASK_ARCHIVE_DAYS sang tab Archive_* (K-12). */
   Setup.archiveOldLogs = function () {
-    var ss = book(), days = (Q.Config && Q.Config.ARCHIVE_DAYS) || 90;
-    var cutoff = new Date(Date.now() - days * 86400000).toISOString();
-    var moved = { AuditLogs: 0, Notifications: 0, LoginLogs: 0 };
-    ['AuditLogs', 'Notifications', 'LoginLogs'].forEach(function (t) {
-      var sh = ss.getSheetByName(t);
-      if (!sh || sh.getLastRow() < 2) return;
-      var cols = Q.Schema.cols(t), n = cols.length;
-      var vals = sh.getRange(2, 1, sh.getLastRow() - 1, n).getValues();
-      var tsIdx = cols.indexOf('created_at'), readIdx = cols.indexOf('read_at');
-      var archiveRows = [], keepRows = [];
-      vals.forEach(function (r) {
-        var ts = String(r[tsIdx] || '');
-        var isOld = ts && ts < cutoff && (readIdx < 0 || String(r[readIdx] || '') !== '');
-        if (isOld) archiveRows.push(r); else keepRows.push(r);
+    return Q.Env.lock(function () {
+      var ss = book(), nowMs = Q.Env.now().getTime();
+      var days = (Q.Config && Q.Config.ARCHIVE_DAYS) || 90;
+      var taskDays = (Q.Config && Q.Config.TASK_ARCHIVE_DAYS) || days;
+      var cutoff = new Date(nowMs - days * 86400000).toISOString();
+      var taskCutoff = new Date(nowMs - taskDays * 86400000).toISOString();
+      var moved = { AuditLogs: 0, Notifications: 0, LoginLogs: 0, Tasks: 0, TaskAssignees: 0, TaskUpdates: 0 };
+
+      function moveRows(t, shouldArchive) {
+        var sh = ss.getSheetByName(t);
+        if (!sh || sh.getLastRow() < 2) return 0;
+        var cols = Q.Schema.cols(t), n = cols.length;
+        var vals = sh.getRange(2, 1, sh.getLastRow() - 1, n).getValues();
+        var archiveRows = [], keepRows = [];
+        vals.forEach(function (r) {
+          if (r.every(function (v) { return v === '' || v === null; })) return;
+          if (shouldArchive(r, cols)) archiveRows.push(r); else keepRows.push(r);
+        });
+        if (!archiveRows.length) return 0;
+        var arcName = 'Archive_' + t, arc = ss.getSheetByName(arcName) || ss.insertSheet(arcName);
+        if (arc.getLastRow() === 0) arc.getRange(1, 1, 1, n).setValues([cols]).setFontWeight('bold');
+        arc.getRange(arc.getLastRow() + 1, 1, archiveRows.length, n).setValues(archiveRows);
+        sh.getRange(2, 1, vals.length, n).clearContent();
+        if (keepRows.length) sh.getRange(2, 1, keepRows.length, n).setValues(keepRows);
+        trimSheet(sh, n, PAD_ROWS);
+        if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate(t);
+        return archiveRows.length;
+      }
+
+      ['AuditLogs', 'Notifications', 'LoginLogs'].forEach(function (t) {
+        var cols = Q.Schema.cols(t), tsIdx = cols.indexOf('created_at'), readIdx = cols.indexOf('read_at');
+        moved[t] = moveRows(t, function (r) {
+          var ts = String(r[tsIdx] || '');
+          return !!(ts && ts < cutoff && (readIdx < 0 || String(r[readIdx] || '') !== ''));
+        });
       });
-      if (!archiveRows.length) return;
-      var arcName = 'Archive_' + t, arc = ss.getSheetByName(arcName) || ss.insertSheet(arcName);
-      if (arc.getLastRow() === 0) arc.getRange(1, 1, 1, n).setValues([cols]).setFontWeight('bold');
-      arc.getRange(arc.getLastRow() + 1, 1, archiveRows.length, n).setValues(archiveRows);
-      sh.getRange(2, 1, vals.length, n).clearContent();
-      if (keepRows.length) sh.getRange(2, 1, keepRows.length, n).setValues(keepRows);
-      if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate(t);
-      moved[t] = archiveRows.length;
+
+      // Lưu trữ công việc đã đóng (completed hoặc archived) quá taskDays kèm TaskAssignees & TaskUpdates để giữ toàn vẹn.
+      var tCols = Q.Schema.cols('Tasks'), idIdx = tCols.indexOf('task_id'), stIdx = tCols.indexOf('status'),
+        compIdx = tCols.indexOf('completed_at'), arcIdx = tCols.indexOf('archived_at'), updIdx = tCols.indexOf('updated_at');
+      var archivedTaskIds = {};
+      moved.Tasks = moveRows('Tasks', function (r) {
+        var st = String(r[stIdx] || ''), arcAt = String(r[arcIdx] || '');
+        if (st !== 'completed' && !arcAt) return false;
+        var ts = arcAt || String(r[compIdx] || '') || String(r[updIdx] || '');
+        if (ts && ts < taskCutoff) {
+          archivedTaskIds[String(r[idIdx] || '')] = 1;
+          return true;
+        }
+        return false;
+      });
+      if (moved.Tasks > 0) {
+        ['TaskAssignees', 'TaskUpdates'].forEach(function (child) {
+          var tidIdx = Q.Schema.cols(child).indexOf('task_id');
+          moved[child] = moveRows(child, function (r) { return !!archivedTaskIds[String(r[tidIdx] || '')]; });
+        });
+      }
+
+      Q.Env.flush();
+      console.log('Đã lưu trữ: ' + JSON.stringify(moved));
+      return moved;
     });
-    console.log('Đã lưu trữ: ' + JSON.stringify(moved));
-    return moved;
   };
 })(QLCV);
 
@@ -178,6 +270,7 @@ function installTriggers() { return QLCV.Setup.installTriggers(); }
 function showConfig() { return QLCV.Setup.showConfig(); }
 function dailyBackup() { QLCV.Env.flush(); return QLCV.Backup.run('daily'); }
 function archiveOldLogs() { return QLCV.Setup.archiveOldLogs(); }
+function trimAllSheets() { return QLCV.Setup.trimAllSheets(); }
 function flushPerfLogs() { return QLCV.Perf ? QLCV.Perf.flush() : { flushed: 0 }; }
 function perfReport() { var r = QLCV.Perf ? QLCV.Perf.report() : null; console.log(JSON.stringify(r, null, 2)); return r; }
 function keepWarm() { return QLCV.Config.VERSION; }
@@ -195,6 +288,7 @@ function onOpen() {
       .addItem('Kiểm tra toàn vẹn', 'checkIntegrity')
       .addItem('Khóa quyền sửa trực tiếp các tab', 'protectSheets')
       .addItem('Cài sao lưu hằng ngày', 'installTriggers')
+      .addItem('Dọn ô thừa & định dạng', 'trimAllSheets')
       .addItem('Hiển thị cấu hình', 'showConfig')
       .addToUi();
   } catch (e) { /* không có UI (chạy độc lập) */ }

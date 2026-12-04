@@ -17,7 +17,7 @@ function bootGas() {
   const ctx = vm.createContext(f.g);
   fs.readdirSync(SRC).filter((x) => x.endsWith('.js')).sort()
     .forEach((x) => vm.runInContext(fs.readFileSync(path.join(SRC, x), 'utf8'), ctx, { filename: x }));
-  return { Q: vm.runInContext('QLCV', ctx), sheets: f.sheets };
+  return { Q: vm.runInContext('QLCV', ctx), sheets: f.sheets, cacheStats: f.cacheStats };
 }
 
 /** Các dòng dữ liệu (không tính tiêu đề) của một tab, dưới dạng đối tượng theo tiêu đề cột. */
@@ -119,4 +119,62 @@ test('exponential backoff: thử lại khi Sheets báo lỗi 429/quota và báo 
   Q.SheetDriver.invalidate('Customers');
   assert.throws(() => Q.SheetDriver.read('Customers'), (e) => e && e.code === 'TOO_MANY_REQUESTS');
   assert.equal(Q.SheetDriver.stats().err429, 1);
+});
+
+test('CacheService.getAll lấy ver và nhiều chunk của bảng trong một lần gọi', () => {
+  const { Q, cacheStats } = bootGas();
+  Q.Setup.ensureTabs();
+  Q.Store.reset();
+  // Chèn đủ nhiều dòng (~100 KB JSON) để kích hoạt chia mảnh (> CHUNK_CHARS = 85000)
+  const batch = [];
+  for (let i = 1; i <= 420; i++) {
+    batch.push(customer('CUS-' + String(i).padStart(3, '0'), 'Khách hàng thử nghiệm chia mảnh số ' + i + ' ' + 'X'.repeat(80)));
+  }
+  Q.Store.insertMany('Customers', batch);
+
+  // Lần đọc 1: cache miss -> ghi vào cache dạng nhiều chunks
+  Q.SheetDriver.reset();
+  const r1 = Q.SheetDriver.read('Customers');
+  assert.equal(r1.length, 420);
+
+  // Lần đọc 2: cache hit -> chỉ gọi cacheGetAll đúng 1 lần, 0 lần cacheGet, 0 lần Sheets
+  const getsBefore = cacheStats.gets;
+  const getAllsBefore = cacheStats.getAlls;
+  Q.SheetDriver.reset();
+  const r2 = Q.SheetDriver.read('Customers');
+  assert.equal(r2.length, 420);
+  assert.equal(Q.SheetDriver.stats().cacheHits, 1);
+  assert.equal(Q.SheetDriver.stats().calls, 0);
+  assert.equal(cacheStats.getAlls - getAllsBefore, 1, 'phải lấy ver và mọi chunk trong 1 lần getAll');
+  assert.equal(cacheStats.gets - getsBefore, 0, 'không được gọi cacheGet lẻ tẻ');
+
+  // Khi invalidate (bumpVer), lần đọc tiếp theo phải miss cache cũ
+  Q.SheetDriver.invalidate('Customers');
+  Q.SheetDriver.reset();
+  const r3 = Q.SheetDriver.read('Customers');
+  assert.equal(r3.length, 420);
+  assert.equal(Q.SheetDriver.stats().cacheHits, 0);
+  assert.ok(Q.SheetDriver.stats().calls > 0);
+});
+
+test('Theo dõi trần cache: phát cảnh báo CACHE_NEAR_LIMIT khi bảng đạt >= 6 chunks', () => {
+  const { Q } = bootGas();
+  Q.Setup.ensureTabs();
+  Q.Store.reset();
+  const warns = [];
+  Q.Env.logError = (o) => warns.push(o);
+
+  // Tạo payload ~520 KB (~7 chunks, >= CACHE_WARN_CHUNKS = 6 và <= MAX_CHUNKS = 8)
+  const batch = [];
+  for (let i = 1; i <= 1050; i++) {
+    batch.push(customer('CUS-' + String(i).padStart(4, '0'), 'Khách hàng kiểm tra trần cache ' + i + ' ' + 'Y'.repeat(240)));
+  }
+  Q.Store.insertMany('Customers', batch);
+  Q.SheetDriver.reset();
+  Q.SheetDriver.read('Customers');
+
+  const near = warns.filter((w) => w && w.warn === 'CACHE_NEAR_LIMIT');
+  assert.equal(near.length, 1);
+  assert.equal(near[0].table, 'Customers');
+  assert.ok(near[0].chunks >= 6 && near[0].chunks <= 8);
 });
