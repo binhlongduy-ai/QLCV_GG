@@ -33,6 +33,8 @@ test('buildXlsxBytes: tạo file ZIP OpenXML hợp lệ (nhiều sheet, tiếng 
   const text = Buffer.from(bytes).toString('utf8');
   assert.ok(text.includes('[Content_Types].xml'));
   assert.ok(text.includes('xl/workbook.xml'));
+  assert.ok(text.includes('http://schemas.openxmlformats.org/spreadsheetml/2006/main'));
+  assert.ok(!text.includes('http://schemas.openxmlformats.org/spreadsheetml/2006/workbook'));
   assert.ok(text.includes('xl/worksheets/sheet1.xml'));
   assert.ok(text.includes('xl/worksheets/sheet2.xml'));
   assert.ok(text.includes('Nguyễn Bình'));

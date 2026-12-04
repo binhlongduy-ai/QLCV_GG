@@ -40,7 +40,7 @@ function buildZip(entries) {
       20, 0,                  // version needed (2.0)
       0, 0x08,                // UTF-8 filename flag (bit 11)
       0, 0,                   // compression: 0 (STORED)
-      0, 0, 0, 0,             // mod time & date
+      0, 0, 0x21, 0x58,       // mod time & date (2024-01-01)
       ...u32(crc),
       ...u32(data.length),
       ...u32(data.length),
@@ -57,7 +57,7 @@ function buildZip(entries) {
       20, 0, 20, 0,
       0, 0x08,
       0, 0,
-      0, 0, 0, 0,
+      0, 0, 0x21, 0x58,
       ...u32(crc),
       ...u32(data.length),
       ...u32(data.length),
@@ -198,7 +198,7 @@ export function buildXlsxBytes(sheets) {
       name: 'xl/workbook.xml',
       data: enc.encode(
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/workbook" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
         '<sheets>' +
         list.map((s, i) => `<sheet name="${xmlEsc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') +
         '</sheets></workbook>'
@@ -224,6 +224,7 @@ export function buildXlsxBytes(sheets) {
         '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
         '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
         '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>' +
+        '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
         '</styleSheet>'
       )
     }
