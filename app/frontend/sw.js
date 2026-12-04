@@ -6,11 +6,11 @@
  *  - Tệp tĩnh cùng nguồn (js, css, biểu tượng): dùng bản lưu ngay, đồng thời tải bản mới cho lần sau.
  * Đổi VERSION khi phát hành để xóa bản lưu cũ.
  */
-const VERSION = 'qlcv-v7';
+const VERSION = 'qlcv-v8';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
-  'js/main.js', 'js/api.js', 'js/auth.js', 'js/cache.js', 'js/ids.js', 'js/ui.js',
+  'js/main.js', 'js/api.js', 'js/auth.js', 'js/cache.js', 'js/export.js', 'js/ids.js', 'js/ui.js',
   'js/components/async-view.js', 'js/components/button.js', 'js/components/data-list.js',
   'js/components/dialog.js', 'js/components/display.js', 'js/components/dom.js',
   'js/components/field.js', 'js/components/form-dialog.js',

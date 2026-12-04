@@ -1,6 +1,131 @@
 import { h, mount, load, listLoader, emptyState, pager, kpi, badge, fmtDateTime, formDialog, confirmDialog, toast, L, lbl } from '../ui.js';
 import * as api from '../api.js';
 import { opts, mapOptions } from './shared.js';
+import { fetchAllPages, exportFile, exportMultiXlsx } from '../export.js';
+
+const SRC_LABELS = { web: 'Web', pwa: 'PWA', 'android-app': 'Android App', demo: 'Demo' };
+
+const DATASETS = {
+  users: {
+    filename: 'QLCV_NguoiDung',
+    sheetName: 'NguoiDung',
+    action: 'user.list',
+    headers: ['Mã người dùng', 'Mã cán bộ', 'Họ tên', 'Email', 'Vai trò', 'Đơn vị', 'Trạng thái', 'Ngày tạo', 'Cập nhật'],
+    mapRow: (u) => [u.userId, u.employeeCode, u.fullName, u.email, lbl(L.role, u.roleCode), u.orgUnit, lbl(L.ustatus, u.status), fmtDateTime(u.createdAt), fmtDateTime(u.updatedAt)]
+  },
+  tasks: {
+    filename: 'QLCV_CongViec',
+    sheetName: 'CongViec',
+    action: 'task.list',
+    defaultParams: { includeArchived: true },
+    headers: ['Mã CV', 'Tiêu đề', 'Khách hàng', 'Mã KH', 'Phụ trách chính', 'Phối hợp', 'Ưu tiên', 'Trạng thái', 'Tiến độ duyệt (%)', 'Chờ duyệt', 'Hạn xử lý', 'Quá hạn', 'Lưu trữ', 'Ngày tạo', 'Hoàn thành'],
+    mapRow: (t) => [
+      t.taskCode, t.title, t.customer ? t.customer.name : '', t.customer ? t.customer.code : '',
+      t.primary ? t.primary.name : '', t.collaborator ? t.collaborator.name : '',
+      lbl(L.priority, t.priority), lbl(L.tstatus, t.status),
+      Number(t.approvedProgress || 0), Number(t.pendingUpdates || 0),
+      t.dueAt || '', t.overdue ? 'Có' : 'Không', t.archived ? 'Đã lưu trữ' : '',
+      fmtDateTime(t.createdAt), t.completedAt ? fmtDateTime(t.completedAt) : ''
+    ]
+  },
+  customers: {
+    filename: 'QLCV_KhachHang',
+    sheetName: 'KhachHang',
+    action: 'customer.list',
+    defaultParams: { includeArchived: true },
+    headers: ['Mã KH', 'Tên khách hàng', 'Loại', 'Số điện thoại', 'Nhóm KH', 'Người đại diện', 'Lưu trữ', 'Ngày tạo', 'Cập nhật'],
+    mapRow: (c) => [
+      c.customerCode, c.name, lbl(L.ctype, c.type), c.phone || '', lbl(L.cstatus, c.status),
+      c.companyRepresentative || '', c.archived ? 'Đã lưu trữ' : '', fmtDateTime(c.createdAt), fmtDateTime(c.updatedAt)
+    ]
+  },
+  audit: {
+    filename: 'QLCV_NhatKyKiemToan',
+    sheetName: 'NhatKyKiemToan',
+    action: 'audit.list',
+    headers: ['Mã nhật ký', 'Thời điểm', 'Người thực hiện', 'Hành động', 'Đối tượng', 'Mã đối tượng'],
+    mapRow: (a) => [a.auditId, fmtDateTime(a.createdAt), a.actorEmail, lbl(L.audit, a.action), a.entityType, a.entityId]
+  },
+  logins: {
+    filename: 'QLCV_NhatKyDangNhap',
+    sheetName: 'NhatKyDangNhap',
+    action: 'login.list',
+    headers: ['Mã đăng nhập', 'Thời điểm', 'Họ tên', 'Email', 'Vai trò', 'Nguồn', 'Trạng thái'],
+    mapRow: (r) => [r.loginId, fmtDateTime(r.createdAt), r.fullName, r.email, lbl(L.role, r.roleCode), SRC_LABELS[r.source] || r.source || 'Web', r.status === 'success' ? 'Thành công' : r.status]
+  }
+};
+
+async function runExport(btn, key, format, extraParams = {}) {
+  const ds = DATASETS[key];
+  if (!ds) return;
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Đang tải…';
+  try {
+    const items = await fetchAllPages(api, ds.action, { ...(ds.defaultParams || {}), ...extraParams });
+    exportFile({
+      filenameBase: ds.filename,
+      format,
+      sheetName: ds.sheetName,
+      headers: ds.headers,
+      rows: items.map(ds.mapRow)
+    });
+    toast(`Đã xuất ${items.length} dòng (${format.toUpperCase()})`, 'ok');
+  } catch (e) {
+    toast(e.message || 'Không xuất được dữ liệu', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+}
+
+async function runExportAll(btn) {
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Đang tổng hợp…';
+  try {
+    const order = ['users', 'tasks', 'customers', 'audit', 'logins'];
+    const sheets = [];
+    for (const k of order) {
+      const ds = DATASETS[k];
+      const items = await fetchAllPages(api, ds.action, ds.defaultParams || {});
+      sheets.push({ name: ds.sheetName, headers: ds.headers, rows: items.map(ds.mapRow) });
+    }
+    exportMultiXlsx('QLCV_ToanBoDuLieu', sheets);
+    toast('Đã xuất file Excel tổng hợp 5 bảng', 'ok');
+  } catch (e) {
+    toast(e.message || 'Không xuất được dữ liệu', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+}
+
+function exportButtons(key, getParams) {
+  return [
+    h('button', { class: 'btn sm', onclick: (e) => runExport(e.currentTarget, key, 'xlsx', getParams ? getParams() : {}) }, 'Xuất .xlsx'),
+    h('button', { class: 'btn sm', onclick: (e) => runExport(e.currentTarget, key, 'csv', getParams ? getParams() : {}) }, 'Xuất .csv')
+  ];
+}
+
+function exportCard() {
+  const rows = [
+    ['users', '1. Danh sách người dùng (Users)'],
+    ['tasks', '2. Danh sách công việc (Tasks)'],
+    ['customers', '3. Danh sách khách hàng (Customers)'],
+    ['audit', '4a. Nhật ký kiểm toán (AuditLogs)'],
+    ['logins', '4b. Nhật ký đăng nhập (LoginLogs)']
+  ];
+  return h('div', { class: 'card' },
+    h('div', { class: 'page-h' },
+      h('h3', null, 'Xuất dữ liệu ra Excel / CSV'),
+      h('button', { class: 'btn primary sm', onclick: (e) => runExportAll(e.currentTarget) }, 'Tải tất cả 5 bảng (.xlsx)')),
+    h('p', { class: 'muted sm' }, 'Tải trực tiếp dữ liệu live mới nhất về máy (không cần mở Google Sheet).'),
+    h('table', { class: 'tbl rwd' },
+      h('tbody', null, rows.map(([k, label]) => h('tr', null,
+        h('td', { 'data-label': 'Danh mục' }, label),
+        h('td', null, h('div', { class: 'actions' }, ...exportButtons(k))))))));
+}
 
 const tabs = (active) => h('div', { class: 'tabs' }, [
   ['#/admin', 'Tổng quan', 'home'],
@@ -19,7 +144,8 @@ export async function adminHomeView(app, root) {
     return h('div', null, h('h1', null, 'Quản trị'), tabs('home'),
       h('div', { class: 'kpis' }, kpi('Người dùng hoạt động', c.active, { href: '#/admin/users' }),
         ...['Admin', 'BGD', 'KSV', 'CBTD'].map((r) => kpi(lbl(L.role, r), c.byRole[r] || 0)),
-        kpi('Toàn vẹn dữ liệu', 'Kiểm tra →', { hint: 'Mở tab Hệ thống để quét', href: '#/admin/system' })));
+        kpi('Toàn vẹn dữ liệu', 'Kiểm tra →', { hint: 'Mở tab Hệ thống để quét', href: '#/admin/system' })),
+      exportCard());
   }, { loading: { variant: 'kpis', rows: 6 } });
 }
 
@@ -55,7 +181,8 @@ export async function adminUsersView(app, root) {
             h('td', null, h('button', { class: 'btn sm', onclick: () => form(u, fetchPage) }, 'Sửa')))))),
         pager(res, (p) => { page = p; fetchPage(); })) : emptyState('Không có người dùng nào khớp.');
   });
-  mount(root, h('div', null, h('div', { class: 'page-h' }, h('h1', null, 'Quản trị'), h('button', { class: 'btn primary', onclick: () => form(null, fetchPage) }, '+ Thêm người dùng')),
+  mount(root, h('div', null, h('div', { class: 'page-h' }, h('h1', null, 'Quản trị'),
+    h('div', { class: 'actions' }, ...exportButtons('users', () => ({ q })), h('button', { class: 'btn primary', onclick: () => form(null, fetchPage) }, '+ Thêm người dùng'))),
     tabs('users'),
     h('div', { class: 'filters' }, h('label', { class: 'filter grow' }, h('span', null, 'Tìm kiếm'), h('input', { type: 'search', placeholder: 'Tên, email, mã cán bộ…', maxlength: 100,
       oninput: (e) => { clearTimeout(timer); const v = e.target.value; timer = setTimeout(() => { q = v; page = 1; fetchPage(); }, 300); } }))),
@@ -73,7 +200,7 @@ export async function adminAuditView(app, root) {
             h('td', { 'data-label': 'Hành động' }, lbl(L.audit, a.action)), h('td', { 'data-label': 'Đối tượng' }, a.entityType), h('td', { 'data-label': 'Mã' }, a.entityId))))),
         pager(res, (p) => { f.page = p; fetchPage(); })) : emptyState('Không có bản ghi nhật ký nào khớp.'));
   const set = (k) => (e) => { f[k] = e.target.value; f.page = 1; fetchPage(); };
-  mount(root, h('div', null, h('h1', null, 'Quản trị'), tabs('audit'),
+  mount(root, h('div', null, h('div', { class: 'page-h' }, h('h1', null, 'Quản trị'), h('div', { class: 'actions' }, ...exportButtons('audit', () => ({ action: f.action, from: f.from, to: f.to })))), tabs('audit'),
     h('p', { class: 'muted sm' }, 'Nhật ký chỉ được ghi thêm; không có thao tác sửa hay xóa. Không chứa dữ liệu khách hàng, token hay mật khẩu.'),
     h('div', { class: 'filters' },
       h('label', { class: 'filter' }, h('span', null, 'Hành động'), h('select', { onchange: set('action') }, [h('option', { value: '' }, 'Tất cả'), ...Object.entries(L.audit).map(([k, v]) => h('option', { value: k }, v))])),
@@ -87,7 +214,7 @@ export async function adminLoginsView(app, root) {
   const f = { q: '', roleCode: '', from: '', to: '', page: 1 };
   const results = h('div');
   let timer;
-  const SRC = { web: 'Web', pwa: 'PWA', 'android-app': 'Android App', demo: 'Demo' };
+  const SRC = SRC_LABELS;
   const fetchPage = listLoader(results, () => api.call('login.list', { q: f.q, roleCode: f.roleCode, from: f.from, to: f.to, page: f.page, pageSize: 50 }), (res) =>
     res.total ? h('div', null,
       h('table', { class: 'tbl rwd' }, h('thead', null, h('tr', null, ['Thời điểm', 'Họ tên', 'Email', 'Vai trò', 'Nguồn', 'Trạng thái'].map((x) => h('th', null, x)))),
@@ -100,7 +227,7 @@ export async function adminLoginsView(app, root) {
           h('td', { 'data-label': 'Trạng thái' }, badge(r.status === 'success' ? 'Thành công' : r.status, r.status === 'success' ? 'st-completed' : 'st-not_started')))))),
       pager(res, (p) => { f.page = p; fetchPage(); })) : emptyState('Chưa có bản ghi đăng nhập nào khớp.'));
   const set = (k) => (e) => { f[k] = e.target.value; f.page = 1; fetchPage(); };
-  mount(root, h('div', null, h('h1', null, 'Quản trị'), tabs('logins'),
+  mount(root, h('div', null, h('div', { class: 'page-h' }, h('h1', null, 'Quản trị'), h('div', { class: 'actions' }, ...exportButtons('logins', () => ({ q: f.q, roleCode: f.roleCode, from: f.from, to: f.to })))), tabs('logins'),
     h('p', { class: 'muted sm' }, 'Nhật ký đăng nhập độc lập với nhật ký kiểm toán nghiệp vụ; chỉ ghi thêm, không lưu token hay mật khẩu.'),
     h('div', { class: 'filters' },
       h('label', { class: 'filter grow' }, h('span', null, 'Tìm kiếm'), h('input', { type: 'search', placeholder: 'Họ tên, email…', maxlength: 100,
@@ -134,6 +261,7 @@ export async function adminSystemView(app, root) {
           h('button', { class: 'btn primary', onclick: () => run('admin.backup', (r) => r.enabled === false ? r.message : 'Đã tạo bản sao lưu ' + r.name) }, 'Sao lưu ngay'),
           h('button', { class: 'btn', onclick: () => run('admin.restore', 'Đã khôi phục', { title: 'Khôi phục dữ liệu', text: 'Thao tác này sẽ ghi đè dữ liệu hiện tại bằng bản sao lưu được chọn. Bạn có chắc muốn tiếp tục?' }) }, 'Khôi phục…')),
         h('p', { class: 'muted sm' }, 'Khôi phục đang bị khóa trên môi trường sản xuất cho tới khi hoàn tất kiểm thử U7 (xem operations-runbook).')),
+      exportCard(),
       h('div', { class: 'card' }, h('h3', null, 'Phiên bản'), h('p', null, `Máy chủ ${app.me.version}${app.me.buildId ? ' (' + app.me.buildId + ')' : ''} · ngày hệ thống ${app.me.today}`)));
   });
 }
