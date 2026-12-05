@@ -6,7 +6,7 @@
  *  - Tệp tĩnh cùng nguồn (js, css, biểu tượng): dùng bản lưu ngay, đồng thời tải bản mới cho lần sau.
  * Đổi VERSION khi phát hành để xóa bản lưu cũ.
  */
-const VERSION = 'qlcv-v17';
+const VERSION = 'qlcv-v18';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
