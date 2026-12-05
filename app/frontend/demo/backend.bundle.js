@@ -14,7 +14,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Config = {
     APP: 'QLCV_CBTD',
     VERSION: '1.1.0',
-    BUILD_ID: 'de545a5-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
+    BUILD_ID: 'b90a16d-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
     AUDIT_DEDUP_WINDOW: 2000,      // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
@@ -1552,6 +1552,16 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     return !!(fallbackTaskCustomerIds && fallbackTaskCustomerIds[c.customer_id]);
   }
 
+  /** Lọc danh sách khách hàng theo một đơn vị cụ thể (dùng cho Admin/BGD khi lọc). */
+  Policy.filterCustomersByUnit = function (rows, orgUnit) {
+    if (!orgUnit) return rows;
+    var unitTaskIds = Policy.taskIdsForUnit(orgUnit), byTask = {};
+    Q.Repo.tasks.all().forEach(function (t) { if (unitTaskIds[t.task_id]) byTask[t.customer_id] = true; });
+    return rows.filter(function (c) {
+      return c.org_unit ? Policy.sameUnit(c.org_unit, orgUnit) : !!byTask[c.customer_id];
+    });
+  };
+
   Policy.visibleCustomers = function (ctx) {
     var all = Q.Repo.customers.all();
     if (ctx.role === 'Admin' || ctx.role === 'BGD') return all;
@@ -1978,6 +1988,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     }
     if (p.priority) tasks = tasks.filter(function (t) { return t.priority === p.priority; });
     if (p.customerId) tasks = tasks.filter(function (t) { return t.customer_id === p.customerId; });
+    if ((ctx.role === 'Admin' || ctx.role === 'BGD') && p.orgUnit) {
+      var unitIds = P.taskIdsForUnit(p.orgUnit);
+      tasks = tasks.filter(function (t) { return !!unitIds[t.task_id]; });
+    }
     if (U.bool(p.overdue)) tasks = tasks.filter(function (t) { return D.Task.isLate(t, today); });
     if (U.bool(p.mine)) { var mine = P.assignedTaskIds(ctx.user.user_id); tasks = tasks.filter(function (t) { return mine[t.task_id]; }); }
     if (p.assigneeUserId) { var theirs = P.assignedTaskIds(p.assigneeUserId); tasks = tasks.filter(function (t) { return theirs[t.task_id]; }); }
@@ -2481,6 +2495,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     p = p || {};
     var rows = P.visibleCustomers(ctx);
     if (!U.bool(p.includeArchived)) rows = rows.filter(function (c) { return !c.archived_at; });
+    if ((ctx.role === 'Admin' || ctx.role === 'BGD') && p.orgUnit) rows = P.filterCustomersByUnit(rows, p.orgUnit);
     if (p.type) rows = rows.filter(function (c) { return c.type === p.type; });
     if (p.status) rows = rows.filter(function (c) { return c.status === p.status; });
     if (p.q) {

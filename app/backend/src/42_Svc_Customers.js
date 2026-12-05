@@ -28,6 +28,7 @@
     p = p || {};
     var rows = P.visibleCustomers(ctx);
     if (!U.bool(p.includeArchived)) rows = rows.filter(function (c) { return !c.archived_at; });
+    if ((ctx.role === 'Admin' || ctx.role === 'BGD') && p.orgUnit) rows = P.filterCustomersByUnit(rows, p.orgUnit);
     if (p.type) rows = rows.filter(function (c) { return c.type === p.type; });
     if (p.status) rows = rows.filter(function (c) { return c.status === p.status; });
     if (p.q) {

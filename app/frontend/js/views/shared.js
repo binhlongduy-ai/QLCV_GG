@@ -81,14 +81,14 @@ export function progressBar(pct) {
 
 export { badge };
 
-const BROADCAST_UNITS = ['BGD', 'KHDN', 'KHCN', 'Thẩm Định', 'Phòng Giao dịch số 01', 'Phòng Giao dịch số 02', 'Phòng Giao dịch số 03', 'Phòng Giao dịch số 05'];
+export const ORG_UNITS = ['BGD', 'KHDN', 'KHCN', 'Thẩm Định', 'Phòng Giao dịch số 01', 'Phòng Giao dịch số 02', 'Phòng Giao dịch số 03', 'Phòng Giao dịch số 05'];
 
 /** Hộp thoại Thông báo nhóm dùng chung cho Tổng quan (Dashboard) và Thông báo (KSV/BGD/Admin). */
 export function openBroadcastDialog(app, { defaultUnit = '', onDone } = {}) {
   const role = app.me && app.me.role && app.me.role.code;
   const canPickUnit = role === 'BGD' || role === 'Admin';
   const myUnit = (app.me && app.me.user && app.me.user.orgUnit) || '';
-  const unitList = myUnit && !BROADCAST_UNITS.includes(myUnit) ? [myUnit, ...BROADCAST_UNITS] : BROADCAST_UNITS;
+  const unitList = myUnit && !ORG_UNITS.includes(myUnit) ? [myUnit, ...ORG_UNITS] : ORG_UNITS;
   const fields = [];
   if (canPickUnit) {
     fields.push({

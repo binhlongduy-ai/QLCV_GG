@@ -1,8 +1,6 @@
 import { h, mount, load, listLoader, emptyState, pager, statusBadge, priorityBadge, fmtDate, formDialog, confirmDialog, badge, toast, L, lbl } from '../ui.js';
 import * as api from '../api.js';
-import { mapOptions } from './shared.js';
-
-const ORG_UNITS = ['BGD', 'KHDN', 'KHCN', 'Thẩm Định', 'Phòng Giao dịch số 01', 'Phòng Giao dịch số 02', 'Phòng Giao dịch số 03', 'Phòng Giao dịch số 05'];
+import { mapOptions, ORG_UNITS } from './shared.js';
 
 function customerForm(app, c, onDone) {
   const edit = !!c;
@@ -38,10 +36,11 @@ function customerForm(app, c, onDone) {
 }
 
 export async function customerListView(app, root) {
-  const f = { q: '', type: '', status: '', page: 1 };
+  const canFilterUnit = app.me && (app.me.role.code === 'Admin' || app.me.role.code === 'BGD');
+  const f = { q: '', type: '', status: '', orgUnit: '', page: 1 };
   const results = h('div');
   let timer;
-  const fetchPage = listLoader(results, () => api.callCached('customer.list', { q: f.q, type: f.type, status: f.status, page: f.page, pageSize: 20 }, { ttl: 60000 }), (res) =>
+  const fetchPage = listLoader(results, () => api.callCached('customer.list', { q: f.q, type: f.type, status: f.status, orgUnit: f.orgUnit, page: f.page, pageSize: 20 }, { ttl: 60000 }), (res) =>
       res.total ? h('div', null,
         h('table', { class: 'tbl rwd' }, h('thead', null, h('tr', null, ['Mã', 'Tên', 'Loại', 'Đơn vị', 'Nhóm'].map((x) => h('th', null, x)))),
           h('tbody', null, res.items.map((c) => h('tr', null,
@@ -51,14 +50,18 @@ export async function customerListView(app, root) {
             h('td', { 'data-label': 'Đơn vị' }, c.orgUnit || '—'),
             h('td', { 'data-label': 'Nhóm' }, lbl(L.cstatus, c.status)))))),
         pager(res, (p) => { f.page = p; fetchPage(); }))
-        : emptyState(f.q || f.type || f.status ? 'Không có khách hàng nào khớp.' : 'Không có khách hàng nào bạn được phép xem.',
+        : emptyState(f.q || f.type || f.status || f.orgUnit ? 'Không có khách hàng nào khớp.' : 'Không có khách hàng nào bạn được phép xem.',
           app.me.role.code === 'CBTD' ? 'Bạn chỉ thấy khách hàng thuộc đơn vị mình.' : app.can('customer.maintain') ? 'Hãy thêm khách hàng đầu tiên.' : null));
   mount(root, h('div', null,
     h('div', { class: 'page-h' }, h('h1', null, 'Khách hàng'),
-      app.can('customer.maintain') && h('button', { class: 'btn primary', onclick: () => customerForm(app, null, fetchPage) }, '+ Thêm khách hàng')),
+      h('div', { class: 'actions' },
+        !canFilterUnit && h('span', { class: 'chip' }, 'Đơn vị: ' + ((app.me.user && app.me.user.orgUnit) || '—')),
+        app.can('customer.maintain') && h('button', { class: 'btn primary', onclick: () => customerForm(app, null, fetchPage) }, '+ Thêm khách hàng'))),
     h('div', { class: 'filters' },
       h('label', { class: 'filter grow' }, h('span', null, 'Tìm kiếm'), h('input', { type: 'search', placeholder: 'Tên, mã, SĐT…', maxlength: 100,
         oninput: (e) => { clearTimeout(timer); const v = e.target.value; timer = setTimeout(() => { f.q = v; f.page = 1; fetchPage(); }, 300); } })),
+      canFilterUnit && h('label', { class: 'filter' }, h('span', null, 'Đơn vị'), h('select', { onchange: (e) => { f.orgUnit = e.target.value; f.page = 1; fetchPage(); } },
+        [{ value: '', label: 'Tất cả đơn vị' }, ...ORG_UNITS.map((u) => ({ value: u, label: u }))].map((o) => h('option', { value: o.value }, o.label)))),
       h('label', { class: 'filter' }, h('span', null, 'Loại'), h('select', { onchange: (e) => { f.type = e.target.value; f.page = 1; fetchPage(); } },
         [{ value: '', label: 'Tất cả' }, ...Object.entries(L.ctype).map(([value, label]) => ({ value, label }))].map((o) => h('option', { value: o.value }, o.label)))),
       h('label', { class: 'filter' }, h('span', null, 'Nhóm khách hàng'), h('select', { onchange: (e) => { f.status = e.target.value; f.page = 1; fetchPage(); } },

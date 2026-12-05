@@ -23,6 +23,10 @@
     }
     if (p.priority) tasks = tasks.filter(function (t) { return t.priority === p.priority; });
     if (p.customerId) tasks = tasks.filter(function (t) { return t.customer_id === p.customerId; });
+    if ((ctx.role === 'Admin' || ctx.role === 'BGD') && p.orgUnit) {
+      var unitIds = P.taskIdsForUnit(p.orgUnit);
+      tasks = tasks.filter(function (t) { return !!unitIds[t.task_id]; });
+    }
     if (U.bool(p.overdue)) tasks = tasks.filter(function (t) { return D.Task.isLate(t, today); });
     if (U.bool(p.mine)) { var mine = P.assignedTaskIds(ctx.user.user_id); tasks = tasks.filter(function (t) { return mine[t.task_id]; }); }
     if (p.assigneeUserId) { var theirs = P.assignedTaskIds(p.assigneeUserId); tasks = tasks.filter(function (t) { return theirs[t.task_id]; }); }

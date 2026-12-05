@@ -189,6 +189,16 @@
     return !!(fallbackTaskCustomerIds && fallbackTaskCustomerIds[c.customer_id]);
   }
 
+  /** Lọc danh sách khách hàng theo một đơn vị cụ thể (dùng cho Admin/BGD khi lọc). */
+  Policy.filterCustomersByUnit = function (rows, orgUnit) {
+    if (!orgUnit) return rows;
+    var unitTaskIds = Policy.taskIdsForUnit(orgUnit), byTask = {};
+    Q.Repo.tasks.all().forEach(function (t) { if (unitTaskIds[t.task_id]) byTask[t.customer_id] = true; });
+    return rows.filter(function (c) {
+      return c.org_unit ? Policy.sameUnit(c.org_unit, orgUnit) : !!byTask[c.customer_id];
+    });
+  };
+
   Policy.visibleCustomers = function (ctx) {
     var all = Q.Repo.customers.all();
     if (ctx.role === 'Admin' || ctx.role === 'BGD') return all;

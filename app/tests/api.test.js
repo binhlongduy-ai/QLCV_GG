@@ -565,6 +565,11 @@ test('Đợt nâng cấp Email/SMS nhắc việc, Email+MST Khách hàng, Xử l
   assert.equal(ok(call(ksv2.email, 'customer.list')).items.some((c) => c.customerId === khKhdn.customerId), false);
   assert.equal(ok(call(BGD, 'customer.list')).items.some((c) => c.customerId === khKhdn.customerId), true);
 
+  // BGD/Admin lọc khách hàng theo đơn vị; KSV/CBTD cố định theo đơn vị mình kể cả khi truyền orgUnit khác
+  assert.equal(ok(call(BGD, 'customer.list', { orgUnit: 'KHCN' })).items.some((c) => c.customerId === khKhcn.customerId), true);
+  assert.equal(ok(call(BGD, 'customer.list', { orgUnit: 'KHCN' })).items.some((c) => c.customerId === khKhdn.customerId), false);
+  assert.equal(ok(call(ksv2.email, 'customer.list', { orgUnit: 'KHDN' })).items.some((c) => c.customerId === khKhdn.customerId), false);
+
   // 3. Nhắc việc gửi Email tới CBTD + Phối hợp + toàn bộ KSV cùng đơn vị, và SMS tới SĐT CBTD + Phối hợp
   Q.Env.setProp('SMS_PROVIDER', 'webhook');
   Q.Env.setProp('SMS_WEBHOOK_URL', 'https://sms.example.local/send');
@@ -572,6 +577,9 @@ test('Đợt nâng cấp Email/SMS nhắc việc, Email+MST Khách hàng, Xử l
     customerId: khKhcn.customerId, title: 'Thu hồi nợ quá hạn', description: 'Đôn đốc hồ sơ',
     priority: 'high', dueAt: dueIn(1), primaryUserId: cbtdKhcn.userId, collaboratorUserId: collabTd.userId
   })).task;
+  // BGD/Admin lọc công việc theo đơn vị
+  assert.equal(ok(call(BGD, 'task.list', { orgUnit: 'KHCN' })).items.some((t) => t.taskId === tHigh.taskId), true);
+  assert.equal(ok(call(BGD, 'task.list', { orgUnit: 'KHDN' })).items.some((t) => t.taskId === tHigh.taskId), false);
   const rem = ok(call(ADMIN, 'task.remind', { taskId: tHigh.taskId, note: 'Báo cáo trong ngày' }));
   assert.equal(rem.emailsSent, 4); // cbtdKhcn + collabTd + ksv2 + ksv3 (cùng đơn vị KHCN)
   assert.equal(rem.smsSent, 2);    // SĐT cbtdKhcn + SĐT collabTd
