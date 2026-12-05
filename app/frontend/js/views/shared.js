@@ -80,3 +80,38 @@ export function progressBar(pct) {
 }
 
 export { badge };
+
+const BROADCAST_UNITS = ['BGD', 'KHDN', 'KHCN', 'Thẩm Định', 'Phòng Giao dịch số 01', 'Phòng Giao dịch số 02', 'Phòng Giao dịch số 03', 'Phòng Giao dịch số 05'];
+
+/** Hộp thoại Thông báo nhóm dùng chung cho Tổng quan (Dashboard) và Thông báo (KSV/BGD/Admin). */
+export function openBroadcastDialog(app, { defaultUnit = '', onDone } = {}) {
+  const role = app.me && app.me.role && app.me.role.code;
+  const canPickUnit = role === 'BGD' || role === 'Admin';
+  const myUnit = (app.me && app.me.user && app.me.user.orgUnit) || '';
+  const unitList = myUnit && !BROADCAST_UNITS.includes(myUnit) ? [myUnit, ...BROADCAST_UNITS] : BROADCAST_UNITS;
+  const fields = [];
+  if (canPickUnit) {
+    fields.push({
+      name: 'orgUnit', label: 'Đơn vị nhận', type: 'select', required: true,
+      value: defaultUnit || myUnit || unitList[0],
+      options: unitList.map((u) => ({ value: u, label: u }))
+    });
+  }
+  fields.push({ name: 'message', label: 'Nội dung thông báo nhóm', type: 'textarea', required: true, maxlength: 250 });
+  formDialog({
+    title: 'Thông báo nhóm',
+    submitLabel: 'Gửi thông báo',
+    intro: canPickUnit
+      ? 'Đẩy thông báo tới toàn bộ cán bộ đang hoạt động trong đơn vị được chọn (trừ bạn).'
+      : `Đẩy thông báo tới toàn bộ cán bộ đang hoạt động trong đơn vị ${myUnit || 'của bạn'} (trừ bạn).`,
+    fields,
+    onSubmit: async (v, { requestId }) => {
+      const res = await api.call('notification.broadcastUnit', {
+        orgUnit: canPickUnit ? v.orgUnit : undefined,
+        message: v.message
+      }, { requestId });
+      toast(`Đã gửi thông báo nhóm tới ${res.sent} cán bộ (${res.unit})`, 'ok');
+      onDone && onDone(res);
+    }
+  });
+}

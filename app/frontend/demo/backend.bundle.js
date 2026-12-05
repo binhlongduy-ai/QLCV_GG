@@ -14,7 +14,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Config = {
     APP: 'QLCV_CBTD',
     VERSION: '1.1.0',
-    BUILD_ID: '9b05582-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
+    BUILD_ID: 'de545a5-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
     AUDIT_DEDUP_WINDOW: 2000,      // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
@@ -2929,10 +2929,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     return { updated: n, unread: 0 };
   };
 
-  /** KSV/BGD gửi thông báo nhóm tới toàn bộ cán bộ đang hoạt động trong cùng đơn vị (hoặc đơn vị chọn đối với BGD). */
+  /** KSV/BGD/Admin gửi thông báo nhóm tới toàn bộ cán bộ đang hoạt động trong cùng đơn vị (hoặc đơn vị chọn đối với BGD/Admin). */
   N.broadcastUnit = function (ctx, p, meta) {
-    if (['KSV', 'BGD'].indexOf(ctx.role) < 0) {
-      U.fail('FORBIDDEN', 'Chỉ KSV hoặc Ban Giám đốc mới có quyền gửi thông báo nhóm.');
+    if (['KSV', 'BGD', 'Admin'].indexOf(ctx.role) < 0) {
+      U.fail('FORBIDDEN', 'Chỉ KSV, Ban Giám đốc hoặc Admin mới có quyền gửi thông báo nhóm.');
     }
     var key = 'evt-notification.broadcastUnit-' + meta.requestId;
     if (Q.Audit.has(key)) return { sent: 0, unit: '', replayed: true };

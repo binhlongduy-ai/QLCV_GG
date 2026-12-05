@@ -57,22 +57,34 @@ export async function taskListView(app, root, _p, query, afterRender) {
 /* ---------- Tạo mới (mở hộp thoại trên nền danh sách) ---------- */
 export async function taskNewView(app, root, p, query) {
   const scoped = app.me.role.code === 'CBTD';
+  const preCustId = (query && query.customerId) ? String(query.customerId) : '';
   // Dùng cache 5 phút cho user.options và 2 phút cho customer.list (QLCV-06).
   const lookups = Promise.all([
     api.callCached('customer.list', { pageSize: 100 }, { ttl: 120000 }),
     api.callCached('user.options', {}, { ttl: 300000 }),
-    scoped ? Promise.resolve({ items: [] }) : api.callCached('user.options', { mode: 'collaborator' }, { ttl: 300000 })
+    scoped ? Promise.resolve({ items: [] }) : api.callCached('user.options', { mode: 'collaborator' }, { ttl: 300000 }),
+    preCustId ? api.call('customer.get', { customerId: preCustId }).catch(() => null) : Promise.resolve(null)
   ]);
   lookups.catch(() => {});
   await taskListView(app, root, p, query, async () => {
     try {
-      const [cust, users, collabs] = await lookups;
+      const [cust, users, collabs, preCustRes] = await lookups;
+      const selectedCust = (preCustRes && preCustRes.customer)
+        || (preCustId ? cust.items.find((c) => c.customerId === preCustId) : null);
+      if (selectedCust && !cust.items.some((c) => c.customerId === selectedCust.customerId)) {
+        cust.items = [selectedCust, ...cust.items];
+      }
       if (!cust.items.length) { toast('Chưa có khách hàng nào để gắn công việc. Hãy nhờ KSV tạo khách hàng trước.', 'error'); app.go('#/tasks'); return; }
+      const custIntro = selectedCust
+        ? `Khách hàng: ${selectedCust.name} (${selectedCust.customerCode}) · ${lbl(L.ctype, selectedCust.type)}${selectedCust.phone ? ' · SĐT ' + selectedCust.phone : ''}${selectedCust.orgUnit ? ' · ' + selectedCust.orgUnit : ''} · ${lbl(L.cstatus, selectedCust.status)}.`
+        : '';
+      const roleIntro = scoped ? 'Bạn sẽ là người phụ trách chính của công việc này. Cán bộ phối hợp sẽ do KSV đơn vị phân công khi phê duyệt.' : '';
       const d = formDialog({
-        title: 'Tạo công việc', submitLabel: 'Tạo công việc', draftKey: 'task_new',
-        intro: scoped ? 'Bạn sẽ là người phụ trách chính của công việc này. Cán bộ phối hợp sẽ do KSV đơn vị phân công khi phê duyệt.' : null,
+        title: 'Tạo công việc', submitLabel: 'Tạo công việc', draftKey: preCustId ? null : 'task_new',
+        intro: [custIntro, roleIntro].filter(Boolean).join(' ') || null,
         fields: [
-          { name: 'customerId', label: 'Khách hàng', type: 'select', required: true, options: opts(cust.items, 'customerId', (c) => `${c.name} (${c.customerCode})`, '— Chọn khách hàng —'),
+          { name: 'customerId', label: 'Khách hàng', type: 'select', required: true, value: selectedCust ? selectedCust.customerId : '',
+            options: opts(cust.items, 'customerId', (c) => `${c.name} (${c.customerCode})`, '— Chọn khách hàng —'),
             hint: cust.total > cust.items.length ? `Đang hiển thị ${cust.items.length}/${cust.total} khách hàng đầu; dùng ô tìm bên trên nếu cần tìm thêm.` : null },
           { name: 'title', label: 'Tiêu đề', type: 'text', required: true, maxlength: 200 },
           { name: 'description', label: 'Mô tả', type: 'textarea', maxlength: 2000 },

@@ -643,9 +643,11 @@ test('Thông báo nhóm (KSV/BGD) & Support gửi Admin từ Hướng dẫn', ()
   assert.ok(c1List[0].message.includes('Họp giao ban đầu tuần lúc 8h'));
   assert.equal(c1List[0].eventType, 'unit_broadcast');
 
-  // BGD có thể chọn đơn vị để gửi thông báo nhóm
+  // BGD / Admin có thể chọn đơn vị để gửi thông báo nhóm
   const bgdBc = ok(call(BGD, 'notification.broadcastUnit', { orgUnit: 'DV-THU-NGHIEM', message: 'Chỉ đạo từ BGD' }));
   assert.ok(bgdBc.sent >= 1);
+  const admBc = ok(call(ADMIN, 'notification.broadcastUnit', { orgUnit: 'DV-THU-NGHIEM', message: 'Thông báo từ Admin' }));
+  assert.ok(admBc.sent >= 1);
 
   // Người dùng bất kỳ gửi Support -> đẩy thông báo tới Admin
   const admBefore = ok(call(ADMIN, 'notification.count')).unread;

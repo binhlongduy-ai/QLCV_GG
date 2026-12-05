@@ -72,6 +72,7 @@ export async function customerDetailView(app, root, [customerId]) {
     h('a', { class: 'back', href: '#/customers' }, '‹ Khách hàng'),
     h('div', { class: 'page-h' }, h('div', null, h('div', { class: 'muted' }, c.customerCode), h('h1', null, c.name)),
       h('div', { class: 'actions' },
+        !c.archived && app.can('task.create') && h('a', { class: 'btn primary', href: '#/tasks/new?customerId=' + encodeURIComponent(c.customerId) }, '+ Tạo việc'),
         app.can('customer.maintain') && !c.archived && h('button', { class: 'btn', onclick: () => customerForm(app, c, reload) }, 'Sửa'),
         app.can('customer.delete') && h('button', { class: 'btn danger', onclick: async () => {
           if (c.archived) {

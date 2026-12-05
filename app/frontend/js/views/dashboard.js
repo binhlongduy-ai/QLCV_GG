@@ -1,5 +1,6 @@
 import { h, mount, load, kpi, emptyState, statusBadge, priorityBadge, fmtDate, formDialog, toast, lbl, L } from '../ui.js';
 import * as api from '../api.js';
+import { openBroadcastDialog } from './shared.js';
 
 function remindDialog(t, onDone) {
   formDialog({
@@ -62,13 +63,16 @@ export async function dashboardView(app, root) {
     ].filter(Boolean);
 
     const units = d.orgUnits || [];
-    const headerSide = canFilterUnit
+    const unitCtrl = canFilterUnit
       ? h('label', { class: 'filter' }, h('span', null, 'Đơn vị'),
           h('select', {
             value: orgUnit,
             onchange: (e) => { orgUnit = e.target.value; render(); }
           }, [h('option', { value: '' }, 'Tất cả đơn vị'), ...units.map((u) => h('option', { value: u }, u))]))
       : h('span', { class: 'chip' }, 'Đơn vị: ' + (d.selectedOrgUnit || app.me.user.orgUnit || 'Chưa phân đơn vị'));
+    const headerSide = h('div', { class: 'actions' },
+      unitCtrl,
+      canRemind && h('button', { class: 'btn primary', onclick: () => openBroadcastDialog(app, { defaultUnit: orgUnit, onDone: reload }) }, '+ Thông báo nhóm'));
 
     const body = [
       h('div', { class: 'page-h' }, h('h1', null, 'Tổng quan'), headerSide),

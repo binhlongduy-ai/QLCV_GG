@@ -72,10 +72,10 @@
     return { updated: n, unread: 0 };
   };
 
-  /** KSV/BGD gửi thông báo nhóm tới toàn bộ cán bộ đang hoạt động trong cùng đơn vị (hoặc đơn vị chọn đối với BGD). */
+  /** KSV/BGD/Admin gửi thông báo nhóm tới toàn bộ cán bộ đang hoạt động trong cùng đơn vị (hoặc đơn vị chọn đối với BGD/Admin). */
   N.broadcastUnit = function (ctx, p, meta) {
-    if (['KSV', 'BGD'].indexOf(ctx.role) < 0) {
-      U.fail('FORBIDDEN', 'Chỉ KSV hoặc Ban Giám đốc mới có quyền gửi thông báo nhóm.');
+    if (['KSV', 'BGD', 'Admin'].indexOf(ctx.role) < 0) {
+      U.fail('FORBIDDEN', 'Chỉ KSV, Ban Giám đốc hoặc Admin mới có quyền gửi thông báo nhóm.');
     }
     var key = 'evt-notification.broadcastUnit-' + meta.requestId;
     if (Q.Audit.has(key)) return { sent: 0, unit: '', replayed: true };
