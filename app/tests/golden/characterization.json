@@ -9,7 +9,7 @@
    "status": "ok",
    "app": "QLCV_CBTD",
    "version": "1.1.0",
-   "buildId": "ebcbf04-20261205",
+   "buildId": "efec753-20261205",
    "runtime": "memory",
    "time": "2026-10-13T12:00:00Z"
   },
@@ -62,7 +62,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "ebcbf04-20261205"
+   "buildId": "efec753-20261205"
   },
   "error": null
  },
@@ -108,7 +108,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "ebcbf04-20261205"
+   "buildId": "efec753-20261205"
   },
   "error": null
  },
@@ -147,7 +147,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "ebcbf04-20261205"
+   "buildId": "efec753-20261205"
   },
   "error": null
  },
@@ -189,7 +189,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "ebcbf04-20261205"
+   "buildId": "efec753-20261205"
   },
   "error": null
  },
@@ -3013,6 +3013,7 @@
   "ok": true,
   "data": {
    "sent": 5,
+   "emailsQueued": 5,
    "unit": "DV-THU-NGHIEM",
    "replayed": false
   },
@@ -3123,7 +3124,7 @@
   "data": {
    "quotaLeft": 100,
    "counts": {
-    "pending": 3,
+    "pending": 8,
     "processing": 0,
     "sent": 0,
     "failed": 0,
@@ -4243,7 +4244,7 @@
     "Notifications": 21,
     "AuditLogs": 33,
     "LoginLogs": 0,
-    "EmailOutbox": 3
+    "EmailOutbox": 8
    },
    "warnings": [],
    "checkedAt": "2026-10-13T12:00:00Z"
@@ -5687,7 +5688,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "ebcbf04-20261205"
+    "buildId": "efec753-20261205"
    },
    "initial": {
     "adminUsers": {
@@ -5791,7 +5792,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "ebcbf04-20261205"
+    "buildId": "efec753-20261205"
    },
    "initial": {
     "overview": {
@@ -6019,7 +6020,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "ebcbf04-20261205"
+    "buildId": "efec753-20261205"
    },
    "initial": {
     "reviews": {
@@ -6067,7 +6068,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "ebcbf04-20261205"
+    "buildId": "efec753-20261205"
    },
    "initial": {
     "tasks": {

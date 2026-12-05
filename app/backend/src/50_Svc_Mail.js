@@ -60,7 +60,9 @@
         last_error: '',
         cancel_requested: '',
         retry_requested: '',
-        created_at: now
+        created_at: now,
+        sender_name: it.senderName || '',
+        reply_to: it.replyTo || ''
       });
       added++;
     });
@@ -143,6 +145,34 @@
       });
     });
     return { queued: Mail.enqueue(items), remindCount: nextN };
+  };
+
+  /** Xếp hàng thư BROADCAST khi KSV/BGD/Admin gửi Thông báo nhóm; Reply-To gắn email người tạo. */
+  Mail.enqueueBroadcast = function (ctx, unit, recipients, message, requestId) {
+    var items = [], seen = {};
+    var senderEmail = ctx && ctx.user && ctx.user.email ? String(ctx.user.email).trim().toLowerCase() : '';
+    var displaySender = ((ctx && ctx.user && ctx.user.full_name) || 'QLCV CBTD') + ' (QLCV CBTD)';
+    var appUrl = cfgStr('APP_URL', '');
+    (recipients || []).forEach(function (u) {
+      if (!u || !u.email || isOptOut(u)) return;
+      var email = String(u.email).trim().toLowerCase();
+      if (!email || !EMAIL_RE.test(email) || seen[email]) return;
+      seen[email] = true;
+      var msg = Ext.formatBroadcastEmail({
+        recipientName: u.full_name,
+        actor: ctx.user,
+        unit: unit,
+        message: message,
+        appUrl: appUrl
+      });
+      items.push({
+        dedupeKey: 'BROADCAST|' + String(requestId || '') + '|' + email,
+        kind: 'BROADCAST', priority: 2, taskId: '',
+        to: email, subject: msg.subject, html: msg.html, text: msg.text,
+        senderName: displaySender, replyTo: senderEmail
+      });
+    });
+    return Mail.enqueue(items);
   };
 
   /** Dựng digest hằng ngày (Thứ Hai – Thứ Bảy, not_before = 08:05 giờ VN). */
@@ -385,7 +415,10 @@
         results.push({ msgId: r.msg_id, patch: { status: 'CANCELLED', lease_until: '', last_error: 'TEST_FILTERED' } });
       } else {
         try {
-          Q.Env.sendEmail(to, r.subject, r.text_body, r.html_body, { name: senderName, replyTo: replyTo || undefined });
+          Q.Env.sendEmail(to, r.subject, r.text_body, r.html_body, {
+            name: r.sender_name || senderName,
+            replyTo: (r.reply_to || replyTo) || undefined
+          });
           results.push({ msgId: r.msg_id, patch: { status: 'SENT', sent_at: U.isoNow(), lease_until: '', last_error: '' } });
           sentCount++;
         } catch (err) {

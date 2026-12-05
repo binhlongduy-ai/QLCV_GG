@@ -728,3 +728,34 @@ test('EmailOutbox & Digest: xếp hàng ASSIGN/REMIND, giới hạn 3 lần/ngà
   assert.ok(dryRes.sent >= 1);
   assert.equal(Q.Dev.outbox().emails.length, dryBefore, 'DRYRUN không gọi sendEmail');
 });
+
+test('Email Thông báo nhóm (BROADCAST): nội dung đầy đủ, sender_name/reply_to người tạo, link #/notifications, tôn trọng opt-out', () => {
+  const { Q, call } = fresh();
+  Q.Dev.seedProps({ APP_URL: 'https://qlcv.example.com' });
+  ok(call(C1, 'user.updateNotify', { emailOptOut: true }));
+  const bc = ok(call(KSV, 'notification.broadcastUnit', { message: 'Họp giao ban <b>khẩn</b> lúc 14h00' }));
+  assert.ok(bc.sent >= 1);
+  assert.ok(bc.emailsQueued >= 1);
+  assert.ok(bc.emailsQueued < bc.sent, 'C1 đã opt-out nên không xếp hàng email');
+
+  const rows = Q.Repo.outbox.all().filter((r) => r.kind === 'BROADCAST');
+  assert.equal(rows.length, bc.emailsQueued);
+  assert.equal(rows.some((r) => r.recipient_email === C1), false);
+  const sample = rows[0];
+  assert.equal(sample.priority, 2);
+  assert.equal(sample.reply_to, KSV);
+  assert.ok(sample.sender_name.includes('(QLCV CBTD)'));
+  assert.ok(sample.text_body.includes('Họp giao ban <b>khẩn</b> lúc 14h00'));
+  assert.ok(sample.text_body.includes('Mail được gửi từ Hệ thống QLCV CBTD'));
+  assert.ok(sample.text_body.includes('https://qlcv.example.com/#/notifications'));
+  assert.ok(sample.html_body.includes('https://qlcv.example.com/#/notifications'));
+  assert.ok(sample.html_body.includes('&lt;b&gt;khẩn&lt;/b&gt;'));
+  assert.equal(sample.html_body.includes('<b>khẩn</b>'), false);
+
+  Q.Env.setQuotaLeft(50);
+  const dRes = Q.MailService.dispatch({ ignoreTimeLimit: true });
+  assert.equal(dRes.sent, bc.emailsQueued);
+  const sentMail = Q.Dev.outbox().emails[0];
+  assert.equal(sentMail.replyTo, KSV);
+  assert.equal(sentMail.name, sample.sender_name);
+});

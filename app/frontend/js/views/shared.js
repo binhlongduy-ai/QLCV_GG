@@ -110,7 +110,8 @@ export function openBroadcastDialog(app, { defaultUnit = '', onDone } = {}) {
         orgUnit: canPickUnit ? v.orgUnit : undefined,
         message: v.message
       }, { requestId });
-      toast(`Đã gửi thông báo nhóm tới ${res.sent} cán bộ (${res.unit})`, 'ok');
+      const mailTxt = res.emailsQueued ? `, ${res.emailsQueued} email` : '';
+      toast(`Đã gửi thông báo nhóm tới ${res.sent} cán bộ (${res.unit}${mailTxt})`, 'ok');
       onDone && onDone(res);
     }
   });

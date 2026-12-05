@@ -96,8 +96,11 @@
     recipients.forEach(function (u) {
       if (Q.Notify.send(u.user_id, 'unit_broadcast', meta.requestId, fullMsg)) sent++;
     });
+    var emailsQueued = Q.MailService && Q.MailService.enqueueBroadcast
+      ? Q.MailService.enqueueBroadcast(ctx, unit, recipients, message, meta.requestId)
+      : 0;
     Q.Audit.log(ctx, 'notification.broadcastUnit', 'Unit', unit, key);
-    return { sent: sent, unit: unit, replayed: false };
+    return { sent: sent, emailsQueued: emailsQueued, unit: unit, replayed: false };
   };
 
   /** Người dùng gửi thông báo hỗ trợ trực tiếp tới toàn bộ Admin đang hoạt động. */

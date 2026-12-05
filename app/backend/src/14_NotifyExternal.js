@@ -37,17 +37,18 @@
   function priorityLabel(p) { return p === 'high' ? 'Cao' : p === 'low' ? 'Thấp' : 'Bình thường'; }
   function statusLabel(s) { return s === 'completed' ? 'Đã hoàn thành' : s === 'in_progress' ? 'Đang thực hiện' : 'Chưa làm'; }
 
-  function wrapHtml(headerText, fullName, bodyBlocksHtml, ctaUrl, ctaLabel) {
+  function wrapHtml(headerText, fullName, bodyBlocksHtml, ctaUrl, ctaLabel, footerText) {
     var cta = ctaUrl
       ? '<p style="margin-top:16px;"><a href="' + escHtml(ctaUrl) + '" style="display:inline-block;background:#1f4e79;color:#ffffff;padding:10px 18px;text-decoration:none;border-radius:4px;">' + escHtml(ctaLabel || 'Mở công việc') + '</a></p>'
       : '';
+    var footer = footerText || 'Thư tự động từ hệ thống QLCV. Vui lòng không trả lời thư này; mọi trao đổi thực hiện trong ứng dụng.';
     return '<div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#1f2933;">' +
       '<div style="background:#1f4e79;color:#ffffff;padding:12px 16px;font-size:16px;font-weight:bold;">QLCV – ' + escHtml(headerText) + '</div>' +
       '<div style="padding:16px;font-size:14px;line-height:1.5;">' +
       '<p>Kính gửi Anh/Chị ' + escHtml(fullName || '') + ',</p>' +
       bodyBlocksHtml + cta +
       '</div>' +
-      '<div style="padding:12px 16px;font-size:12px;color:#6b7280;border-top:1px solid #e5e7eb;">Thư tự động từ hệ thống QLCV. Vui lòng không trả lời thư này; mọi trao đổi thực hiện trong ứng dụng.</div>' +
+      '<div style="padding:12px 16px;font-size:12px;color:#6b7280;border-top:1px solid #e5e7eb;">' + escHtml(footer) + '</div>' +
       '</div>';
   }
 
@@ -186,6 +187,44 @@
     ];
     if (d.appUrl) lines.push('Xem chi tiết trong màn hình Quản trị: ' + d.appUrl + '/#/admin');
     return { subject: subject, text: lines.join('\n'), html: '' };
+  };
+
+  /** Mẫu 5 – Thông báo nhóm tới đơn vị (BROADCAST): đầy đủ nội dung, Reply-To về người tạo, link mở mục Thông báo. */
+  Ext.formatBroadcastEmail = function (d) {
+    var senderName = (d.actor && d.actor.full_name) || '—';
+    var senderEmail = (d.actor && d.actor.email) || '';
+    var unit = d.unit || '';
+    var bodyMsg = String(d.message || '').trim();
+    var subject = cleanOneLine('[QLCV] Thông báo nhóm (' + unit + ') – ' + senderName, 150);
+    var notifyUrl = d.appUrl ? (d.appUrl + '/#/notifications') : '';
+    var noteLine = 'Mail được gửi từ Hệ thống QLCV CBTD bởi ' + senderName +
+      (senderEmail ? ' (' + senderEmail + '). Anh/Chị có thể bấm Trả lời (Reply) để phản hồi trực tiếp tới ' + senderEmail + '.' : '.');
+
+    var text = [
+      'Kính gửi Anh/Chị ' + (d.recipientName || '') + ',',
+      '',
+      senderName + ' vừa gửi thông báo nhóm tới đơn vị ' + unit + ':',
+      '',
+      bodyMsg,
+      ''
+    ];
+    if (notifyUrl) text.push('Mở mục Thông báo trong QLCV CBTD: ' + notifyUrl);
+    text.push('', noteLine);
+
+    var safeMsgHtml = escHtml(bodyMsg).replace(/\r?\n/g, '<br>');
+    var block = '<p><strong>' + escHtml(senderName) + '</strong> vừa gửi thông báo nhóm tới đơn vị <strong>' + escHtml(unit) + '</strong>:</p>' +
+      '<div style="background:#f8fafc;border-left:4px solid #1f4e79;padding:12px 14px;margin:10px 0;color:#1f2933;">' + safeMsgHtml + '</div>' +
+      infoTableHtml([
+        ['Đơn vị nhận', unit],
+        ['Người tạo thông báo', senderName],
+        ['Email trả lời', senderEmail || '—']
+      ]);
+
+    return {
+      subject: subject,
+      text: text.join('\n'),
+      html: wrapHtml('Thông báo nhóm · ' + unit, d.recipientName, block, notifyUrl, 'Mở mục Thông báo', noteLine)
+    };
   };
 
   function normPhone(tel) {

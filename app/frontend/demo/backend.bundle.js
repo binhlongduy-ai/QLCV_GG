@@ -14,7 +14,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Config = {
     APP: 'QLCV_CBTD',
     VERSION: '1.1.0',
-    BUILD_ID: 'ebcbf04-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
+    BUILD_ID: 'efec753-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
     AUDIT_DEDUP_WINDOW: 2000,      // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
@@ -107,7 +107,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     EmailOutbox: {
       cols: ['msg_id', 'dedupe_key', 'kind', 'task_id', 'recipient_email', 'subject', 'html_body', 'text_body',
         'priority', 'not_before', 'status', 'attempts', 'lease_until', 'sent_at', 'last_error',
-        'cancel_requested', 'retry_requested', 'created_at'],
+        'cancel_requested', 'retry_requested', 'created_at', 'sender_name', 'reply_to'],
       pk: 'msg_id', prefix: 'MSG',
       immutable: ['msg_id', 'dedupe_key', 'kind', 'created_at']
     }
@@ -1153,17 +1153,18 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   function priorityLabel(p) { return p === 'high' ? 'Cao' : p === 'low' ? 'Thấp' : 'Bình thường'; }
   function statusLabel(s) { return s === 'completed' ? 'Đã hoàn thành' : s === 'in_progress' ? 'Đang thực hiện' : 'Chưa làm'; }
 
-  function wrapHtml(headerText, fullName, bodyBlocksHtml, ctaUrl, ctaLabel) {
+  function wrapHtml(headerText, fullName, bodyBlocksHtml, ctaUrl, ctaLabel, footerText) {
     var cta = ctaUrl
       ? '<p style="margin-top:16px;"><a href="' + escHtml(ctaUrl) + '" style="display:inline-block;background:#1f4e79;color:#ffffff;padding:10px 18px;text-decoration:none;border-radius:4px;">' + escHtml(ctaLabel || 'Mở công việc') + '</a></p>'
       : '';
+    var footer = footerText || 'Thư tự động từ hệ thống QLCV. Vui lòng không trả lời thư này; mọi trao đổi thực hiện trong ứng dụng.';
     return '<div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#1f2933;">' +
       '<div style="background:#1f4e79;color:#ffffff;padding:12px 16px;font-size:16px;font-weight:bold;">QLCV – ' + escHtml(headerText) + '</div>' +
       '<div style="padding:16px;font-size:14px;line-height:1.5;">' +
       '<p>Kính gửi Anh/Chị ' + escHtml(fullName || '') + ',</p>' +
       bodyBlocksHtml + cta +
       '</div>' +
-      '<div style="padding:12px 16px;font-size:12px;color:#6b7280;border-top:1px solid #e5e7eb;">Thư tự động từ hệ thống QLCV. Vui lòng không trả lời thư này; mọi trao đổi thực hiện trong ứng dụng.</div>' +
+      '<div style="padding:12px 16px;font-size:12px;color:#6b7280;border-top:1px solid #e5e7eb;">' + escHtml(footer) + '</div>' +
       '</div>';
   }
 
@@ -1302,6 +1303,44 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     ];
     if (d.appUrl) lines.push('Xem chi tiết trong màn hình Quản trị: ' + d.appUrl + '/#/admin');
     return { subject: subject, text: lines.join('\n'), html: '' };
+  };
+
+  /** Mẫu 5 – Thông báo nhóm tới đơn vị (BROADCAST): đầy đủ nội dung, Reply-To về người tạo, link mở mục Thông báo. */
+  Ext.formatBroadcastEmail = function (d) {
+    var senderName = (d.actor && d.actor.full_name) || '—';
+    var senderEmail = (d.actor && d.actor.email) || '';
+    var unit = d.unit || '';
+    var bodyMsg = String(d.message || '').trim();
+    var subject = cleanOneLine('[QLCV] Thông báo nhóm (' + unit + ') – ' + senderName, 150);
+    var notifyUrl = d.appUrl ? (d.appUrl + '/#/notifications') : '';
+    var noteLine = 'Mail được gửi từ Hệ thống QLCV CBTD bởi ' + senderName +
+      (senderEmail ? ' (' + senderEmail + '). Anh/Chị có thể bấm Trả lời (Reply) để phản hồi trực tiếp tới ' + senderEmail + '.' : '.');
+
+    var text = [
+      'Kính gửi Anh/Chị ' + (d.recipientName || '') + ',',
+      '',
+      senderName + ' vừa gửi thông báo nhóm tới đơn vị ' + unit + ':',
+      '',
+      bodyMsg,
+      ''
+    ];
+    if (notifyUrl) text.push('Mở mục Thông báo trong QLCV CBTD: ' + notifyUrl);
+    text.push('', noteLine);
+
+    var safeMsgHtml = escHtml(bodyMsg).replace(/\r?\n/g, '<br>');
+    var block = '<p><strong>' + escHtml(senderName) + '</strong> vừa gửi thông báo nhóm tới đơn vị <strong>' + escHtml(unit) + '</strong>:</p>' +
+      '<div style="background:#f8fafc;border-left:4px solid #1f4e79;padding:12px 14px;margin:10px 0;color:#1f2933;">' + safeMsgHtml + '</div>' +
+      infoTableHtml([
+        ['Đơn vị nhận', unit],
+        ['Người tạo thông báo', senderName],
+        ['Email trả lời', senderEmail || '—']
+      ]);
+
+    return {
+      subject: subject,
+      text: text.join('\n'),
+      html: wrapHtml('Thông báo nhóm · ' + unit, d.recipientName, block, notifyUrl, 'Mở mục Thông báo', noteLine)
+    };
   };
 
   function normPhone(tel) {
@@ -3088,8 +3127,11 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     recipients.forEach(function (u) {
       if (Q.Notify.send(u.user_id, 'unit_broadcast', meta.requestId, fullMsg)) sent++;
     });
+    var emailsQueued = Q.MailService && Q.MailService.enqueueBroadcast
+      ? Q.MailService.enqueueBroadcast(ctx, unit, recipients, message, meta.requestId)
+      : 0;
     Q.Audit.log(ctx, 'notification.broadcastUnit', 'Unit', unit, key);
-    return { sent: sent, unit: unit, replayed: false };
+    return { sent: sent, emailsQueued: emailsQueued, unit: unit, replayed: false };
   };
 
   /** Người dùng gửi thông báo hỗ trợ trực tiếp tới toàn bộ Admin đang hoạt động. */
@@ -3449,7 +3491,9 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         last_error: '',
         cancel_requested: '',
         retry_requested: '',
-        created_at: now
+        created_at: now,
+        sender_name: it.senderName || '',
+        reply_to: it.replyTo || ''
       });
       added++;
     });
@@ -3532,6 +3576,34 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       });
     });
     return { queued: Mail.enqueue(items), remindCount: nextN };
+  };
+
+  /** Xếp hàng thư BROADCAST khi KSV/BGD/Admin gửi Thông báo nhóm; Reply-To gắn email người tạo. */
+  Mail.enqueueBroadcast = function (ctx, unit, recipients, message, requestId) {
+    var items = [], seen = {};
+    var senderEmail = ctx && ctx.user && ctx.user.email ? String(ctx.user.email).trim().toLowerCase() : '';
+    var displaySender = ((ctx && ctx.user && ctx.user.full_name) || 'QLCV CBTD') + ' (QLCV CBTD)';
+    var appUrl = cfgStr('APP_URL', '');
+    (recipients || []).forEach(function (u) {
+      if (!u || !u.email || isOptOut(u)) return;
+      var email = String(u.email).trim().toLowerCase();
+      if (!email || !EMAIL_RE.test(email) || seen[email]) return;
+      seen[email] = true;
+      var msg = Ext.formatBroadcastEmail({
+        recipientName: u.full_name,
+        actor: ctx.user,
+        unit: unit,
+        message: message,
+        appUrl: appUrl
+      });
+      items.push({
+        dedupeKey: 'BROADCAST|' + String(requestId || '') + '|' + email,
+        kind: 'BROADCAST', priority: 2, taskId: '',
+        to: email, subject: msg.subject, html: msg.html, text: msg.text,
+        senderName: displaySender, replyTo: senderEmail
+      });
+    });
+    return Mail.enqueue(items);
   };
 
   /** Dựng digest hằng ngày (Thứ Hai – Thứ Bảy, not_before = 08:05 giờ VN). */
@@ -3774,7 +3846,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         results.push({ msgId: r.msg_id, patch: { status: 'CANCELLED', lease_until: '', last_error: 'TEST_FILTERED' } });
       } else {
         try {
-          Q.Env.sendEmail(to, r.subject, r.text_body, r.html_body, { name: senderName, replyTo: replyTo || undefined });
+          Q.Env.sendEmail(to, r.subject, r.text_body, r.html_body, {
+            name: r.sender_name || senderName,
+            replyTo: (r.reply_to || replyTo) || undefined
+          });
           results.push({ msgId: r.msg_id, patch: { status: 'SENT', sent_at: U.isoNow(), lease_until: '', last_error: '' } });
           sentCount++;
         } catch (err) {
@@ -4063,7 +4138,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     'notification.count': { fn: Q.NotificationService.count },
     'notification.markRead': { write: true, tables: ['Users', 'Notifications'], fn: Q.NotificationService.markRead },
     'notification.markAllRead': { write: true, tables: ['Users', 'Notifications'], fn: Q.NotificationService.markAllRead },
-    'notification.broadcastUnit': { write: true, tables: ['Users', 'Roles', 'Notifications', 'AuditLogs'], fn: Q.NotificationService.broadcastUnit },
+    'notification.broadcastUnit': { write: true, tables: ['Users', 'Roles', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.NotificationService.broadcastUnit },
     'notification.support': { write: true, tables: ['Users', 'Roles', 'Notifications', 'AuditLogs'], fn: Q.NotificationService.support },
 
     'user.options': { fn: Q.UserService.options },
