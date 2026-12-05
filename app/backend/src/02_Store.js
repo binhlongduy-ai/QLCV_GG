@@ -106,9 +106,13 @@
         var b = batch; batch = null;
         Object.keys(b.updates).forEach(function (t) {
           var map = b.updates[t];
-          Object.keys(map).map(Number).sort(function (a, c) { return a - c; }).forEach(function (idx) {
-            driver.write(t, idx, map[idx]);
-          });
+          var idxs = Object.keys(map).map(Number).sort(function (a, c) { return a - c; });
+          if (!idxs.length) return;
+          if (driver.writeMany) {
+            driver.writeMany(t, idxs.map(function (idx) { return { index: idx, obj: map[idx] }; }));
+          } else {
+            idxs.forEach(function (idx) { driver.write(t, idx, map[idx]); });
+          }
         });
         Object.keys(b.inserts).forEach(function (t) {
           var rows = b.inserts[t].map(function (item) { return item.row; });

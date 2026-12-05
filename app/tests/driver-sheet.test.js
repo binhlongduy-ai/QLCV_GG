@@ -164,9 +164,9 @@ test('Theo dõi trần cache: phát cảnh báo CACHE_NEAR_LIMIT khi bảng đ�
   const warns = [];
   Q.Env.logError = (o) => warns.push(o);
 
-  // Tạo payload ~520 KB (~7 chunks, >= CACHE_WARN_CHUNKS = 6 và <= MAX_CHUNKS = 8)
+  // Tạo payload ~560 KB sau nén (~7 chunks, >= CACHE_WARN_CHUNKS = 6 và <= MAX_CHUNKS = 8)
   const batch = [];
-  for (let i = 1; i <= 1050; i++) {
+  for (let i = 1; i <= 1650; i++) {
     batch.push(customer('CUS-' + String(i).padStart(4, '0'), 'Khách hàng kiểm tra trần cache ' + i + ' ' + 'Y'.repeat(240)));
   }
   Q.Store.insertMany('Customers', batch);
@@ -177,4 +177,30 @@ test('Theo dõi trần cache: phát cảnh báo CACHE_NEAR_LIMIT khi bảng đ�
   assert.equal(near.length, 1);
   assert.equal(near[0].table, 'Customers');
   assert.ok(near[0].chunks >= 6 && near[0].chunks <= 8);
+});
+
+test('writeMany gom các dòng cập nhật liên tiếp thành một lượt gọi Sheets', () => {
+  const { Q } = bootGas();
+  Q.Setup.ensureTabs();
+  Q.Store.reset();
+  Q.Store.insertMany('Customers', [
+    customer('CUS-001', 'KH 1'), customer('CUS-002', 'KH 2'), customer('CUS-003', 'KH 3'),
+    customer('CUS-004', 'KH 4'), customer('CUS-005', 'KH 5')
+  ]);
+  Q.Store.reset();
+  Q.SheetDriver.reset();
+  Q.Store.beginBatch();
+  Q.Store.update('Customers', 'CUS-001', { name: 'KH 1 mới' });
+  Q.Store.update('Customers', 'CUS-002', { name: 'KH 2 mới' });
+  Q.Store.update('Customers', 'CUS-003', { name: 'KH 3 mới' });
+  Q.Store.update('Customers', 'CUS-005', { name: 'KH 5 mới' });
+  const callsBefore = Q.SheetDriver.stats().calls;
+  Q.Store.commitBatch();
+  const writeCalls = Q.SheetDriver.stats().calls - callsBefore;
+  assert.equal(writeCalls, 2, '3 dòng liên tiếp + 1 dòng rời chỉ tốn 2 lượt setValues');
+
+  Q.Store.reset();
+  assert.equal(Q.Store.find('Customers', 'CUS-002').name, 'KH 2 mới');
+  assert.equal(Q.Store.find('Customers', 'CUS-004').name, 'KH 4');
+  assert.equal(Q.Store.find('Customers', 'CUS-005').name, 'KH 5 mới');
 });

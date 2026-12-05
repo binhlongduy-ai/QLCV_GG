@@ -14,7 +14,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Config = {
     APP: 'QLCV_CBTD',
     VERSION: '1.1.0',
-    BUILD_ID: 'fc85263-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
+    BUILD_ID: '6450fe2-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
     AUDIT_DEDUP_WINDOW: 2000,      // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
@@ -403,9 +403,13 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         var b = batch; batch = null;
         Object.keys(b.updates).forEach(function (t) {
           var map = b.updates[t];
-          Object.keys(map).map(Number).sort(function (a, c) { return a - c; }).forEach(function (idx) {
-            driver.write(t, idx, map[idx]);
-          });
+          var idxs = Object.keys(map).map(Number).sort(function (a, c) { return a - c; });
+          if (!idxs.length) return;
+          if (driver.writeMany) {
+            driver.writeMany(t, idxs.map(function (idx) { return { index: idx, obj: map[idx] }; }));
+          } else {
+            idxs.forEach(function (idx) { driver.write(t, idx, map[idx]); });
+          }
         });
         Object.keys(b.inserts).forEach(function (t) {
           var rows = b.inserts[t].map(function (item) { return item.row; });
@@ -763,7 +767,12 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         }
         data = JSON.parse(parts.join(''));
       }
-      if (data && Array.isArray(data.rows) && Array.isArray(data.rowNums)) return { ver: ver, hit: data };
+      if (data && Array.isArray(data.rows) && Array.isArray(data.rowNums)) {
+        if (data.compact || (data.rows.length && Array.isArray(data.rows[0]))) {
+          data.rows = data.rows.map(function (arr) { return rowToObj(t, arr); });
+        }
+        return { ver: ver, hit: data };
+      }
     } catch (e) { /* hỏng cache: đọc lại từ Sheets */ }
     return { ver: ver, hit: null };
   }
@@ -772,9 +781,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     if (!ver) return;
     try {
       var tblKey = 'tbl:' + t, ttl = cacheTtl();
-      var single = JSON.stringify({ ver: ver, rows: rows, rowNums: rns });
+      var compactRows = rows.map(function (r) { return Q.Schema.toArray(t, r); });
+      var single = JSON.stringify({ ver: ver, compact: 1, rows: compactRows, rowNums: rns });
       if (single.length <= CHUNK_CHARS) { Q.Env.cachePut(tblKey, single, ttl); return; }
-      var payload = JSON.stringify({ rows: rows, rowNums: rns });
+      var payload = JSON.stringify({ compact: 1, rows: compactRows, rowNums: rns });
       var n = Math.ceil(payload.length / CHUNK_CHARS);
       if (n > MAX_CHUNKS) {
         Q.Env.logError({ warn: 'CACHE_SKIP', table: t, bytes: payload.length, chunks: n });
@@ -891,6 +901,32 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       var arr = Q.Schema.toArray(t, obj);
       stats.calls++;
       withBackoff(function () { sh.getRange(rn, 1, 1, arr.length).setValues([arr]); });
+      bumpVer(t);
+    },
+    /** Gom các dòng cập nhật có vị trí Sheet liên tiếp thành một lượt setValues (giảm lượt gọi API trong Env.lock). */
+    writeMany: function (t, items) {
+      if (!items || !items.length) return;
+      var sh = sheetOf(t), rns = rowNums[t], n = Q.Schema.cols(t).length;
+      var mapped = items.map(function (it) {
+        var rn = rns && rns[it.index];
+        if (!rn) U.fail('INTERNAL', 'Không xác định được dòng cần ghi trong ' + t + '.');
+        return { rn: rn, arr: Q.Schema.toArray(t, it.obj) };
+      });
+      mapped.sort(function (a, b) { return a.rn - b.rn; });
+      var i = 0;
+      while (i < mapped.length) {
+        var startRn = mapped[i].rn, block = [mapped[i].arr], prevRn = startRn;
+        i++;
+        while (i < mapped.length && mapped[i].rn === prevRn + 1) {
+          block.push(mapped[i].arr);
+          prevRn = mapped[i].rn;
+          i++;
+        }
+        stats.calls++;
+        withBackoff((function (sRn, blk) {
+          return function () { sh.getRange(sRn, 1, blk.length, n).setValues(blk); };
+        })(startRn, block));
+      }
       bumpVer(t);
     },
     clearTable: function (t) {
@@ -4564,8 +4600,14 @@ function doGet(e) { return QLCV.doGet(e); }
         var arcName = 'Archive_' + t, arc = ss.getSheetByName(arcName) || ss.insertSheet(arcName);
         if (arc.getLastRow() === 0) arc.getRange(1, 1, 1, n).setValues([cols]).setFontWeight('bold');
         arc.getRange(arc.getLastRow() + 1, 1, archiveRows.length, n).setValues(archiveRows);
-        sh.getRange(2, 1, vals.length, n).clearContent();
-        if (keepRows.length) sh.getRange(2, 1, keepRows.length, n).setValues(keepRows);
+        if (keepRows.length) {
+          sh.getRange(2, 1, keepRows.length, n).setValues(keepRows);
+          if (vals.length > keepRows.length) {
+            sh.getRange(2 + keepRows.length, 1, vals.length - keepRows.length, n).clearContent();
+          }
+        } else {
+          sh.getRange(2, 1, vals.length, n).clearContent();
+        }
         trimSheet(sh, n, PAD_ROWS);
         if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate(t);
         return archiveRows.length;

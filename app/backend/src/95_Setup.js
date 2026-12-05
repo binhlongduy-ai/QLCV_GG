@@ -222,8 +222,14 @@
         var arcName = 'Archive_' + t, arc = ss.getSheetByName(arcName) || ss.insertSheet(arcName);
         if (arc.getLastRow() === 0) arc.getRange(1, 1, 1, n).setValues([cols]).setFontWeight('bold');
         arc.getRange(arc.getLastRow() + 1, 1, archiveRows.length, n).setValues(archiveRows);
-        sh.getRange(2, 1, vals.length, n).clearContent();
-        if (keepRows.length) sh.getRange(2, 1, keepRows.length, n).setValues(keepRows);
+        if (keepRows.length) {
+          sh.getRange(2, 1, keepRows.length, n).setValues(keepRows);
+          if (vals.length > keepRows.length) {
+            sh.getRange(2 + keepRows.length, 1, vals.length - keepRows.length, n).clearContent();
+          }
+        } else {
+          sh.getRange(2, 1, vals.length, n).clearContent();
+        }
         trimSheet(sh, n, PAD_ROWS);
         if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate(t);
         return archiveRows.length;

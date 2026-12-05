@@ -131,7 +131,12 @@
         }
         data = JSON.parse(parts.join(''));
       }
-      if (data && Array.isArray(data.rows) && Array.isArray(data.rowNums)) return { ver: ver, hit: data };
+      if (data && Array.isArray(data.rows) && Array.isArray(data.rowNums)) {
+        if (data.compact || (data.rows.length && Array.isArray(data.rows[0]))) {
+          data.rows = data.rows.map(function (arr) { return rowToObj(t, arr); });
+        }
+        return { ver: ver, hit: data };
+      }
     } catch (e) { /* hỏng cache: đọc lại từ Sheets */ }
     return { ver: ver, hit: null };
   }
@@ -140,9 +145,10 @@
     if (!ver) return;
     try {
       var tblKey = 'tbl:' + t, ttl = cacheTtl();
-      var single = JSON.stringify({ ver: ver, rows: rows, rowNums: rns });
+      var compactRows = rows.map(function (r) { return Q.Schema.toArray(t, r); });
+      var single = JSON.stringify({ ver: ver, compact: 1, rows: compactRows, rowNums: rns });
       if (single.length <= CHUNK_CHARS) { Q.Env.cachePut(tblKey, single, ttl); return; }
-      var payload = JSON.stringify({ rows: rows, rowNums: rns });
+      var payload = JSON.stringify({ compact: 1, rows: compactRows, rowNums: rns });
       var n = Math.ceil(payload.length / CHUNK_CHARS);
       if (n > MAX_CHUNKS) {
         Q.Env.logError({ warn: 'CACHE_SKIP', table: t, bytes: payload.length, chunks: n });
@@ -259,6 +265,32 @@
       var arr = Q.Schema.toArray(t, obj);
       stats.calls++;
       withBackoff(function () { sh.getRange(rn, 1, 1, arr.length).setValues([arr]); });
+      bumpVer(t);
+    },
+    /** Gom các dòng cập nhật có vị trí Sheet liên tiếp thành một lượt setValues (giảm lượt gọi API trong Env.lock). */
+    writeMany: function (t, items) {
+      if (!items || !items.length) return;
+      var sh = sheetOf(t), rns = rowNums[t], n = Q.Schema.cols(t).length;
+      var mapped = items.map(function (it) {
+        var rn = rns && rns[it.index];
+        if (!rn) U.fail('INTERNAL', 'Không xác định được dòng cần ghi trong ' + t + '.');
+        return { rn: rn, arr: Q.Schema.toArray(t, it.obj) };
+      });
+      mapped.sort(function (a, b) { return a.rn - b.rn; });
+      var i = 0;
+      while (i < mapped.length) {
+        var startRn = mapped[i].rn, block = [mapped[i].arr], prevRn = startRn;
+        i++;
+        while (i < mapped.length && mapped[i].rn === prevRn + 1) {
+          block.push(mapped[i].arr);
+          prevRn = mapped[i].rn;
+          i++;
+        }
+        stats.calls++;
+        withBackoff((function (sRn, blk) {
+          return function () { sh.getRange(sRn, 1, blk.length, n).setValues(blk); };
+        })(startRn, block));
+      }
       bumpVer(t);
     },
     clearTable: function (t) {
