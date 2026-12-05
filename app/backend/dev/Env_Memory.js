@@ -6,7 +6,7 @@
   'use strict';
   if (typeof SpreadsheetApp !== 'undefined') return;   // đang ở Apps Script: bỏ qua
 
-  var props = {}, cache = {}, fixed = null, tables = {}, clock = 0, flushHook = null, outbox = { emails: [], sms: [] };
+  var props = {}, cache = {}, fixed = null, tables = {}, clock = 0, flushHook = null, outbox = { emails: [], sms: [] }, mailQuota = 100;
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
@@ -30,7 +30,14 @@
     sha256: function (s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return 'h' + (h >>> 0).toString(16); },
     fetchJson: function () { return { status: 503, json: null }; },
     postJson: function (url, payload) { outbox.sms.push({ url: url, payload: payload }); return { status: 200, json: { ok: true } }; },
-    sendEmail: function (to, subject, body, htmlBody) { outbox.emails.push({ to: to, subject: subject, body: body, htmlBody: htmlBody }); return true; },
+    sendEmail: function (to, subject, body, htmlBody, opts) {
+      if (mailQuota <= 0) throw new Error('Service invoked too many times for one day: email');
+      mailQuota--;
+      outbox.emails.push({ to: to, subject: subject, body: body, htmlBody: htmlBody, name: opts && opts.name, replyTo: opts && opts.replyTo });
+      return true;
+    },
+    quotaLeft: function () { return mailQuota; },
+    setQuotaLeft: function (n) { mailQuota = Number(n); },
     uuid: function () { return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }); },
     log: function () {},
     logError: function (o) { if (Q.Env.verbose) console.error(JSON.stringify(o)); },
@@ -49,7 +56,7 @@
   Q.Dev = {
     /** Nạp lại dữ liệu mẫu (đồng bộ với tab trong Google Sheets). */
     reset: function () {
-      tables = {}; cache = {}; outbox = { emails: [], sms: [] };
+      tables = {}; cache = {}; outbox = { emails: [], sms: [] }; mailQuota = 100;
       Q.Schema.names.forEach(function (t) { tables[t] = []; });
       var R = Q.SeedData.reference, D = Q.SeedData.demo;
       Object.keys(R).forEach(function (t) { tables[t] = clone(R[t]); });

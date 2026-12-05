@@ -125,6 +125,7 @@
     Q.Audit.log(ctx, 'task.create', 'Task', task.task_id, key);
     Q.Assignments.addAssignment(ctx, task, primary, 'primary');
     if (collab) Q.Assignments.addAssignment(ctx, task, collab, 'collaborator');
+    if (Q.MailService) Q.MailService.enqueueAssign(ctx, task, primary, collab, { versionTag: 'v1' });
     return { task: dtoOf(ctx, task.task_id), replayed: false };
   };
 
@@ -187,8 +188,14 @@
       if (a.assignment_role === 'primary' || a.user_id === next.user_id) Q.Assignments.deactivate(a);
     });
     Q.Assignments.addAssignment(ctx, task, next, 'primary');
-    Q.Repo.tasks.update(task.task_id, { updated_at: U.isoNow() });
+    var upTask = Q.Repo.tasks.update(task.task_id, { updated_at: U.isoNow() });
     Q.Audit.log(ctx, 'task.transfer', 'Task', task.task_id, key);
+    if (Q.MailService) {
+      Q.MailService.cancelForTask(task.task_id);
+      var activeAfter = Q.Assignments.activeOf(task.task_id);
+      var colAfter = D.Assignment.collaboratorOf(activeAfter);
+      Q.MailService.enqueueAssign(ctx, upTask, next, colAfter ? Q.Repo.users.find(colAfter.user_id) : null, { versionTag: upTask.updated_at });
+    }
     return { task: dtoOf(ctx, task.task_id), replayed: false };
   };
 
@@ -210,8 +217,9 @@
     }
     if (oldC) Q.Assignments.deactivate(oldC);
     if (next) Q.Assignments.addAssignment(ctx, task, next, 'collaborator');
-    Q.Repo.tasks.update(task.task_id, { updated_at: U.isoNow() });
+    var upCol = Q.Repo.tasks.update(task.task_id, { updated_at: U.isoNow() });
     Q.Audit.log(ctx, 'task.update', 'Task', task.task_id, 'evt-task.collab-' + meta.requestId);
+    if (Q.MailService && next && primaryUser) Q.MailService.enqueueAssign(ctx, upCol, primaryUser, next, { versionTag: upCol.updated_at });
     return { task: dtoOf(ctx, task.task_id) };
   };
 
@@ -227,6 +235,7 @@
     if (archive) {
       Q.Repo.tasks.update(task.task_id, { archived_at: now, updated_at: now });
       Q.Audit.log(ctx, 'task.archive', 'Task', task.task_id, 'evt-task.archive-' + meta.requestId);
+      if (Q.MailService) Q.MailService.cancelForTask(task.task_id);
       return { task: dtoOf(ctx, task.task_id) };
     }
 
@@ -300,11 +309,11 @@
     var collabUser = collabA ? Q.Repo.users.find(collabA.user_id) : null;
     var unit = (primaryUser && primaryUser.org_unit) || ctx.user.org_unit || '';
 
-    var emailRecipients = [], smsRecipients = [];
+    var mailUsers = [], smsRecipients = [];
     active.forEach(function (a) {
       var u = Q.Repo.users.find(a.user_id);
       if (u && u.status === 'active') {
-        emailRecipients.push(u.email);
+        mailUsers.push(u);
         smsRecipients.push(u);
       }
       if (a.user_id === ctx.user.user_id || seen[a.user_id]) return;
@@ -313,12 +322,11 @@
       sent++;
     });
 
-    // Bổ sung toàn bộ KSV đang hoạt động trong Đơn vị vào danh sách nhận Email nhắc việc.
+    // KSV cùng đơn vị vẫn nhận thông báo trong app (không gửi Email để tiết kiệm quota 100 lượt/ngày).
     var ksvRoleId = Q.Repo.roles.idByCode('KSV');
     if (unit && ksvRoleId) {
       Q.Repo.users.byRole(ksvRoleId).forEach(function (ku) {
         if (ku.status !== 'active' || !P.sameUnit(ku.org_unit, unit)) return;
-        emailRecipients.push(ku.email);
         if (ku.user_id !== ctx.user.user_id && !seen[ku.user_id]) {
           seen[ku.user_id] = true;
           Q.Notify.send(ku.user_id, 'task_reminder', task.task_id, msg);
@@ -327,29 +335,20 @@
       });
     }
 
-    var extRes = { emailsSent: 0, smsSent: 0, smsStatus: 'not_configured' };
-    if (Q.NotifyExternal && Q.NotifyExternal.sendTaskReminders) {
-      extRes = Q.NotifyExternal.sendTaskReminders({
-        task: task,
-        customer: Q.Repo.customers.find(task.customer_id),
-        primary: primaryUser,
-        collaborator: collabUser,
-        actor: ctx.user,
-        unit: unit,
-        late: late,
-        note: note,
-        appUrl: Q.Env.prop('APP_URL') || '',
-        emailRecipients: emailRecipients,
-        smsRecipients: smsRecipients
-      });
-    }
+    var mailRes = Q.MailService ? Q.MailService.enqueueRemind(ctx, task, mailUsers, note) : { queued: 0, remindCount: 0 };
+    var smsRes = (Q.NotifyExternal && Q.NotifyExternal.sendSmsReminders)
+      ? Q.NotifyExternal.sendSmsReminders({ task: task, late: late, smsRecipients: smsRecipients })
+      : { smsSent: 0, smsStatus: 'not_configured' };
 
     Q.Audit.log(ctx, 'task.remind', 'Task', task.task_id, key);
     return {
       notified: sent,
-      emailsSent: extRes.emailsSent,
-      smsSent: extRes.smsSent,
-      smsStatus: extRes.smsStatus,
+      emailsSent: mailRes.queued,
+      queuedEmails: mailRes.queued,
+      remindCount: mailRes.remindCount,
+      mail: { status: mailRes.queued ? 'QUEUED' : 'SKIPPED' },
+      smsSent: smsRes.smsSent,
+      smsStatus: smsRes.smsStatus,
       replayed: false
     };
   };

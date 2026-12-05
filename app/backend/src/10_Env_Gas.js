@@ -42,11 +42,15 @@
       try { json = JSON.parse(r.getContentText()); } catch (e) { /* để json = null */ }
       return { status: r.getResponseCode(), json: json, text: r.getContentText() };
     },
-    sendEmail: function (to, subject, body, htmlBody) {
+    sendEmail: function (to, subject, body, htmlBody, opts) {
       if (typeof MailApp === 'undefined') return false;
-      MailApp.sendEmail({ to: to, subject: subject, body: body, htmlBody: htmlBody || undefined });
+      var arg = { to: to, subject: subject, body: body, htmlBody: htmlBody || undefined };
+      if (opts && opts.name) arg.name = opts.name;
+      if (opts && opts.replyTo) arg.replyTo = opts.replyTo;
+      MailApp.sendEmail(arg);
       return true;
     },
+    quotaLeft: function () { return typeof MailApp !== 'undefined' ? MailApp.getRemainingDailyQuota() : 100; },
     uuid: function () { return Utilities.getUuid(); },
     sleep: function (ms) { Utilities.sleep(ms); },
     log: function (o) { console.log(JSON.stringify(o)); },

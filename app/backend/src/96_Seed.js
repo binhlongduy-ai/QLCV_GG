@@ -340,7 +340,8 @@ QLCV.SeedData = {
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
     "updated_at": "2026-10-13T07:50:00Z",
-    "phone": ""
+    "phone": "",
+    "email_optout": ""
    },
    {
     "user_id": "USR-002",
@@ -352,7 +353,8 @@ QLCV.SeedData = {
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
     "updated_at": "2026-10-13T07:50:00Z",
-    "phone": ""
+    "phone": "",
+    "email_optout": ""
    },
    {
     "user_id": "USR-003",
@@ -364,7 +366,8 @@ QLCV.SeedData = {
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
     "updated_at": "2026-10-13T07:50:00Z",
-    "phone": ""
+    "phone": "",
+    "email_optout": ""
    },
    {
     "user_id": "USR-004",
@@ -376,7 +379,8 @@ QLCV.SeedData = {
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
     "updated_at": "2026-10-13T07:50:00Z",
-    "phone": ""
+    "phone": "",
+    "email_optout": ""
    },
    {
     "user_id": "USR-005",
@@ -388,7 +392,8 @@ QLCV.SeedData = {
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
     "updated_at": "2026-10-13T07:50:00Z",
-    "phone": ""
+    "phone": "",
+    "email_optout": ""
    },
    {
     "user_id": "USR-006",
@@ -400,7 +405,8 @@ QLCV.SeedData = {
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
     "updated_at": "2026-10-13T07:50:00Z",
-    "phone": ""
+    "phone": "",
+    "email_optout": ""
    },
    {
     "user_id": "USR-007",
@@ -412,7 +418,8 @@ QLCV.SeedData = {
     "status": "inactive",
     "created_at": "2026-10-13T07:50:00Z",
     "updated_at": "2026-10-13T07:50:00Z",
-    "phone": ""
+    "phone": "",
+    "email_optout": ""
    }
   ],
   "Customers": [

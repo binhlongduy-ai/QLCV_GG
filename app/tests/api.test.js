@@ -581,14 +581,21 @@ test('Đợt nâng cấp Email/SMS nhắc việc, Email+MST Khách hàng, Xử l
   assert.equal(ok(call(BGD, 'task.list', { orgUnit: 'KHCN' })).items.some((t) => t.taskId === tHigh.taskId), true);
   assert.equal(ok(call(BGD, 'task.list', { orgUnit: 'KHDN' })).items.some((t) => t.taskId === tHigh.taskId), false);
   const rem = ok(call(ADMIN, 'task.remind', { taskId: tHigh.taskId, note: 'Báo cáo trong ngày' }));
-  assert.equal(rem.emailsSent, 4); // cbtdKhcn + collabTd + ksv2 + ksv3 (cùng đơn vị KHCN)
+  assert.equal(rem.emailsSent, 2); // chỉ xếp hàng CBTD chính + Phối hợp (bỏ KSV đơn vị)
+  assert.equal(rem.queuedEmails, 2);
+  assert.equal(rem.mail.status, 'QUEUED');
   assert.equal(rem.smsSent, 2);    // SĐT cbtdKhcn + SĐT collabTd
   assert.equal(rem.smsStatus, 'sent');
+  const outBefore = plain(Q.Dev.outbox ? Q.Dev.outbox() : { emails: [], sms: [] });
+  assert.equal(outBefore.sms.length, 2);
+  assert.equal(outBefore.emails.length, 0, 'chưa gọi MailApp trong khóa ghi');
+
+  // Chạy dispatch ngoài khóa -> mới gửi Email, và nội dung không chứa thông tin KH
+  const disp = Q.MailService.dispatch({ ignoreTimeLimit: true });
+  assert.ok(disp.sent >= 2);
   const out = plain(Q.Dev.outbox ? Q.Dev.outbox() : { emails: [], sms: [] });
-  assert.equal(out.emails.length, 4);
-  assert.ok(out.emails[0].body.includes('Thu hồi nợ quá hạn'));
-  assert.ok(out.emails[0].body.includes('Công ty Xử lý nợ KHCN'));
-  assert.equal(out.sms.length, 2);
+  assert.ok(out.emails.some((e) => e.body.includes('Thu hồi nợ quá hạn')));
+  assert.equal(out.emails.some((e) => e.body.includes('Công ty Xử lý nợ KHCN')), false, 'không đưa tên khách hàng vào email');
 });
 
 test('Dashboard cột Lưu trữ, lọc Trạng thái Đã lưu trữ & phục hồi công việc giao lại CBTD + khôi phục KH', () => {
@@ -665,4 +672,59 @@ test('Thông báo nhóm (KSV/BGD) & Support gửi Admin từ Hướng dẫn', ()
   const admTop = ok(call(ADMIN, 'notification.list')).items[0];
   assert.equal(admTop.eventType, 'support_request');
   assert.ok(admTop.message.includes('Nhờ Admin mở khóa tài khoản phụ'));
+});
+
+test('EmailOutbox & Digest: xếp hàng ASSIGN/REMIND, giới hạn 3 lần/ngày, hủy khi đóng, dự trữ quota DIGEST', () => {
+  // 1. Tạo việc xếp hàng ASSIGN cho người chính; chuyển giao hủy thư cũ và xếp thư mới
+  const t1 = ok(call(KSV, 'task.create', { customerId: 'CUS-001', title: 'Việc <script>alert(1)</script> kiểm mail', priority: 'high', dueAt: dueIn(1), primaryUserId: 'USR-004' })).task;
+  const st1 = ok(call(KSV, 'mail.status', { taskIds: [t1.taskId] })).items[t1.taskId];
+  assert.equal(st1.kind, 'ASSIGN');
+  assert.equal(st1.status, 'PENDING');
+
+  // 2. Nhắc việc tối đa 3 lần/ngày; lần 4 trả CONFLICT
+  ok(call(KSV, 'task.remind', { taskId: t1.taskId, note: 'Lần 1' }));
+  ok(call(KSV, 'task.remind', { taskId: t1.taskId, note: 'Lần 2' }));
+  ok(call(KSV, 'task.remind', { taskId: t1.taskId, note: 'Lần 3' }));
+  err(call(KSV, 'task.remind', { taskId: t1.taskId, note: 'Lần 4' }), 'CONFLICT');
+
+  // 3. Lưu trữ việc đặt cancel_requested='Y' -> dispatch chuyển CANCELLED, không gửi MailApp
+  ok(call(KSV, 'task.archive', { taskId: t1.taskId, archived: true }));
+  const beforeCnt = Q.Dev.outbox().emails.length;
+  Q.MailService.dispatch({ ignoreTimeLimit: true });
+  const t1Rows = Q.Repo.outbox.forTask(t1.taskId);
+  assert.ok(t1Rows.every((r) => r.status === 'CANCELLED'));
+  assert.equal(ok(call(ADMIN, 'admin.mailStats')).counts.cancelled >= t1Rows.length, true);
+
+  // 4. Digest hằng ngày: ưu tiên quota cho DIGEST, tôn trọng email_optout, not_before = 08:05 VN
+  ok(call(KSV, 'task.create', { customerId: 'CUS-001', title: 'Việc sắp đến hạn cho Digest', priority: 'normal', dueAt: dueIn(1), primaryUserId: 'USR-005' }));
+  ok(call(C1, 'user.updateNotify', { emailOptOut: true }));
+  // Đặt thời điểm test lúc 08:10 sáng giờ VN (01:10Z) một ngày Thứ Ba
+  Q.Env.setNow('2026-10-13T01:10:00Z');
+  const dig = Q.MailService.buildDigest({ force: true });
+  assert.ok(dig.queued >= 1);
+  // C1 đã opt-out nên không có thư DIGEST trong outbox cho C1
+  assert.equal(Q.Repo.outbox.all().some((r) => r.kind === 'DIGEST' && r.recipient_email === C1), false);
+
+  // Giả lập quota thấp: chỉ đủ cho DIGEST, còn lại ASSIGN mới bị DEFERRED
+  const t2 = ok(call(KSV, 'task.create', { customerId: 'CUS-001', title: 'Việc bị hoãn do quota', priority: 'normal', dueAt: dueIn(2), primaryUserId: 'USR-005' })).task;
+  Q.Env.setQuotaLeft(dig.queued);
+  const sentBefore = Q.Dev.outbox().emails.length;
+  const dRes = Q.MailService.dispatch({ ignoreTimeLimit: true });
+  assert.equal(dRes.sent, dig.queued, 'chỉ DIGEST được gửi khi quota vừa đủ cho DIGEST');
+  const t2Mail = ok(call(KSV, 'mail.status', { taskIds: [t2.taskId] })).items[t2.taskId];
+  assert.equal(t2Mail.status, 'DEFERRED');
+  assert.equal(Q.Dev.outbox().emails.length, sentBefore + dig.queued);
+
+  // 5. Escape HTML trong nội dung thư
+  const t1Assign = t1Rows.find((r) => r.kind === 'ASSIGN');
+  assert.ok(t1Assign.html_body.includes('&lt;script&gt;'));
+  assert.equal(t1Assign.html_body.includes('<script>'), false);
+
+  // 6. DRYRUN mode không gọi MailApp nhưng đánh dấu SENT
+  Q.Env.setProp('MAIL_MODE', 'DRYRUN');
+  Q.Env.setQuotaLeft(50);
+  const dryBefore = Q.Dev.outbox().emails.length;
+  const dryRes = Q.MailService.dispatch({ ignoreTimeLimit: true });
+  assert.ok(dryRes.sent >= 1);
+  assert.equal(Q.Dev.outbox().emails.length, dryBefore, 'DRYRUN không gọi sendEmail');
 });

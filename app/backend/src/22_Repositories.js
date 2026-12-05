@@ -37,7 +37,8 @@
     updates: repoOf('TaskUpdates'),
     notifications: repoOf('Notifications'),
     audit: repoOf('AuditLogs'),
-    loginLogs: repoOf('LoginLogs')
+    loginLogs: repoOf('LoginLogs'),
+    outbox: repoOf('EmailOutbox')
   };
 
   /** Xóa bộ nhớ đệm dữ liệu của mọi bảng cho request hiện tại (đầu mỗi request). */
@@ -103,4 +104,7 @@
     for (var i = 0; i < rows.length; i++) if (rows[i].request_key === key) return rows[i];
     return null;
   };
+
+  Repo.outbox.byKey = function (key) { return Repo.outbox.findBy('dedupe_key', key)[0] || null; };
+  Repo.outbox.forTask = function (taskId) { return Repo.outbox.findBy('task_id', taskId); };
 })(QLCV);

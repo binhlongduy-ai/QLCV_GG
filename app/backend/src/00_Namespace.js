@@ -12,7 +12,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Config = {
     APP: 'QLCV_CBTD',
     VERSION: '1.1.0',
-    BUILD_ID: 'b90a16d-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
+    BUILD_ID: '2655e2f-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
     AUDIT_DEDUP_WINDOW: 2000,      // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
@@ -30,6 +30,12 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     PERF_SLOW_MS: 2000,            // ngưỡng ms coi là request chậm để ghi nhận vào PerfLogs
     ROW_WARN_THRESHOLD: 15000,     // cảnh báo dung lượng khi tab vượt ngưỡng dòng
     BACKUP_RETENTION_DAYS: 30,
+    MAIL_BATCH_SIZE: 20,
+    MAIL_MAX_ATTEMPTS: 3,
+    MAIL_LEASE_MIN: 10,
+    MAIL_QUOTA_ALERT_AT: 15,
+    MAIL_REMIND_MAX_PER_DAY: 3,
+    MAIL_DUE_SOON_DAYS: 2,
     LIMITS: { title: 200, description: 2000, narrative: 2000, comment: 1000, name: 200, phone: 20, org: 100 }
   };
 
@@ -54,7 +60,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     RolePermissions: { cols: ['role_id', 'permission_id', 'created_at'], pk: null, reference: true },
     Users: {
       cols: ['user_id', 'email', 'employee_code', 'full_name', 'role_id', 'org_unit', 'status', 'created_at', 'updated_at',
-        'unread_notifications', 'phone'],
+        'unread_notifications', 'phone', 'email_optout'],
       pk: 'user_id', prefix: 'USR', immutable: ['user_id', 'email', 'created_at'],
       derived: ['unread_notifications']   // tính từ Notifications (26_Derived.js), không có trong CSV/từ điển dữ liệu
     },
@@ -95,10 +101,20 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     LoginLogs: {
       cols: ['login_id', 'user_id', 'email', 'full_name', 'role_code', 'status', 'source', 'request_key', 'created_at'],
       pk: 'login_id', prefix: 'LGN', appendOnly: true
+    },
+    EmailOutbox: {
+      cols: ['msg_id', 'dedupe_key', 'kind', 'task_id', 'recipient_email', 'subject', 'html_body', 'text_body',
+        'priority', 'not_before', 'status', 'attempts', 'lease_until', 'sent_at', 'last_error',
+        'cancel_requested', 'retry_requested', 'created_at'],
+      pk: 'msg_id', prefix: 'MSG',
+      immutable: ['msg_id', 'dedupe_key', 'kind', 'created_at']
     }
   };
 
-  var INT_COLS = { 'TaskUpdates.progress_pct': 1, 'Tasks.approved_progress': 1, 'Tasks.pending_updates': 1, 'Users.unread_notifications': 1 };
+  var INT_COLS = {
+    'TaskUpdates.progress_pct': 1, 'Tasks.approved_progress': 1, 'Tasks.pending_updates': 1,
+    'Users.unread_notifications': 1, 'EmailOutbox.priority': 1, 'EmailOutbox.attempts': 1
+  };
   var BOOL_COLS = { 'TaskAssignees.active': 1 };
 
   function isoNoMs(d) { return d.toISOString().replace(/\.\d{3}Z$/, 'Z'); }

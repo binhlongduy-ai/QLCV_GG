@@ -37,8 +37,8 @@ function buildSeed() {
   const reference = {}, demo = {};
   ['Roles', 'Permissions', 'RolePermissions'].forEach((t) => { reference[t] = read(t); });
   ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'AuditLogs'].forEach((t) => { demo[t] = read(t); });
-  // Cột mở rộng: Users.phone, Customers (archived_at, company_representative, email, tax_code, org_unit).
-  demo.Users.forEach((u) => { u.phone = u.phone || ''; });
+  // Cột mở rộng: Users (phone, email_optout), Customers (archived_at, company_representative, email, tax_code, org_unit).
+  demo.Users.forEach((u) => { u.phone = u.phone || ''; u.email_optout = u.email_optout || ''; });
   demo.Customers.forEach((c) => {
     c.archived_at = '';
     c.company_representative = c.customer_id === 'CUS-002' ? 'Người đại diện mẫu B' : '';

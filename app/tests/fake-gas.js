@@ -69,9 +69,13 @@ function fakeGoogle(opts = {}) {
       getProjectTriggers: () => triggers.slice(),
       deleteTrigger: (tr) => { const idx = triggers.indexOf(tr); if (idx >= 0) triggers.splice(idx, 1); },
       newTrigger: (fn) => {
-        const spec = { getHandlerFunction: () => fn, timeBased: () => spec, everyDays: () => spec, atHour: () => spec, everyMinutes: () => spec, onWeekDay: () => spec, create: () => { triggers.push(spec); return spec; } };
+        const spec = { getHandlerFunction: () => fn, timeBased: () => spec, everyDays: () => spec, atHour: () => spec, nearMinute: () => spec, everyMinutes: () => spec, onWeekDay: () => spec, create: () => { triggers.push(spec); return spec; } };
         return spec;
       }
+    },
+    MailApp: {
+      sendEmail: () => {},
+      getRemainingDailyQuota: () => 100
     },
     Utilities: {
       DigestAlgorithm: { SHA_256: 'SHA_256' }, Charset: { UTF_8: 'UTF_8' },

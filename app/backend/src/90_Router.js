@@ -22,16 +22,16 @@
 
     'task.list': { fn: Q.TaskService.list },
     'task.get': { fn: Q.TaskService.get },
-    'task.create': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'AuditLogs'], fn: Q.TaskService.create },
+    'task.create': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.create },
     'task.update': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'AuditLogs'], fn: Q.TaskService.update },
     'task.start': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'AuditLogs'], fn: Q.TaskService.start },
-    'task.transfer': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'AuditLogs'], fn: Q.TaskService.transfer },
-    'task.setCollaborator': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'AuditLogs'], fn: Q.TaskService.setCollaborator },
-    'task.archive': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'AuditLogs'], fn: Q.TaskService.archive },
-    'task.remind': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'Notifications', 'AuditLogs'], fn: Q.TaskService.remind },
+    'task.transfer': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.transfer },
+    'task.setCollaborator': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.setCollaborator },
+    'task.archive': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.archive },
+    'task.remind': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.remind },
 
     'progress.submit': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'AuditLogs'], fn: Q.ProgressService.submit },
-    'progress.review': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'AuditLogs'], fn: Q.ProgressService.review },
+    'progress.review': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.ProgressService.review },
     'progress.pending': { fn: Q.ProgressService.pending },
 
     'customer.list': { fn: Q.CustomerService.list },
@@ -51,6 +51,11 @@
     'user.list': { fn: Q.UserService.list },
     'user.create': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.UserService.create },
     'user.update': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.UserService.update },
+    'user.updateNotify': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.MailService.updateNotify },
+
+    'mail.status': { fn: Q.MailService.status },
+    'mail.retry': { write: true, tables: ['Users', 'EmailOutbox', 'AuditLogs'], fn: Q.MailService.retry },
+    'admin.mailStats': { fn: Q.MailService.adminStats },
 
     'audit.list': { fn: Q.AuditService.list },
     'audit.clear': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.AuditService.clear },

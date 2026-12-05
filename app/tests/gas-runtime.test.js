@@ -236,11 +236,11 @@ test('Env.flush() chạy bên trong khóa và installTriggers() tạo đủ 3 tr
   assert.equal(r.ok, true);
   assert.deepEqual(events, ['lock_enter', 'flush', 'lock_exit'], 'Env.flush() phải chạy bên trong Env.lock()');
 
-  // 2. installTriggers() tạo đủ 4 trigger và chạy lại không nhân đôi
+  // 2. installTriggers() tạo đủ 6 trigger và chạy lại không nhân đôi
   b.run('installTriggers()');
   b.run('installTriggers()');
   const fns = b.f.triggers.map((t) => t.getHandlerFunction()).sort();
-  assert.deepEqual(fns, ['archiveOldLogs', 'dailyBackup', 'flushPerfLogs', 'keepWarm']);
+  assert.deepEqual(fns, ['archiveOldLogs', 'buildDigest', 'dailyBackup', 'dispatchMail', 'flushPerfLogs', 'keepWarm']);
 });
 
 test('Tối ưu DB Sheets: cắt ô/cột thừa, cảnh báo công thức và lưu trữ công việc đã đóng kèm bảng con', () => {

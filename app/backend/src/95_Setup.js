@@ -171,7 +171,7 @@
   };
 
   Setup.installTriggers = function () {
-    var managed = { dailyBackup: 1, keepWarm: 1, flushPerfLogs: 1, archiveOldLogs: 1 };
+    var managed = { dailyBackup: 1, keepWarm: 1, flushPerfLogs: 1, archiveOldLogs: 1, buildDigest: 1, dispatchMail: 1 };
     ScriptApp.getProjectTriggers().forEach(function (tr) {
       if (managed[tr.getHandlerFunction()]) ScriptApp.deleteTrigger(tr);
     });
@@ -179,6 +179,8 @@
     ScriptApp.newTrigger('keepWarm').timeBased().everyMinutes(5).create();
     ScriptApp.newTrigger('flushPerfLogs').timeBased().everyMinutes(5).create();
     ScriptApp.newTrigger('archiveOldLogs').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
+    ScriptApp.newTrigger('buildDigest').timeBased().everyDays(1).atHour(7).nearMinute(45).create();
+    ScriptApp.newTrigger('dispatchMail').timeBased().everyMinutes(10).create();
   };
 
   Setup.showConfig = function () {
@@ -274,6 +276,8 @@ function trimAllSheets() { return QLCV.Setup.trimAllSheets(); }
 function flushPerfLogs() { return QLCV.Perf ? QLCV.Perf.flush() : { flushed: 0 }; }
 function perfReport() { var r = QLCV.Perf ? QLCV.Perf.report() : null; console.log(JSON.stringify(r, null, 2)); return r; }
 function keepWarm() { return QLCV.Config.VERSION; }
+function buildDigest() { return QLCV.MailService ? QLCV.MailService.buildDigest() : { queued: 0 }; }
+function dispatchMail() { return QLCV.MailService ? QLCV.MailService.dispatch() : { sent: 0 }; }
 function onEdit(e) {
   try {
     if (e && e.range && QLCV.SheetDriver && QLCV.SheetDriver.invalidate) {

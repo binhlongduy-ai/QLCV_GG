@@ -9,7 +9,7 @@
    "status": "ok",
    "app": "QLCV_CBTD",
    "version": "1.1.0",
-   "buildId": "b90a16d-20261205",
+   "buildId": "2655e2f-20261205",
    "runtime": "memory",
    "time": "2026-10-13T12:00:00Z"
   },
@@ -61,7 +61,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "b90a16d-20261205"
+   "buildId": "2655e2f-20261205"
   },
   "error": null
  },
@@ -106,7 +106,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "b90a16d-20261205"
+   "buildId": "2655e2f-20261205"
   },
   "error": null
  },
@@ -144,7 +144,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "b90a16d-20261205"
+   "buildId": "2655e2f-20261205"
   },
   "error": null
  },
@@ -185,7 +185,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "b90a16d-20261205"
+   "buildId": "2655e2f-20261205"
   },
   "error": null
  },
@@ -1411,7 +1411,12 @@
   "ok": true,
   "data": {
    "notified": 2,
-   "emailsSent": 3,
+   "emailsSent": 2,
+   "queuedEmails": 2,
+   "remindCount": 1,
+   "mail": {
+    "status": "QUEUED"
+   },
    "smsSent": 0,
    "smsStatus": "missing_phone",
    "replayed": false
@@ -3084,6 +3089,90 @@
  },
  {
   "who": "cbtd01@example.com",
+  "action": "mail.status",
+  "params": {
+   "taskIds": [
+    "TSK-001"
+   ]
+  },
+  "requestId": null,
+  "ok": true,
+  "data": {
+   "items": {
+    "TSK-001": {
+     "msgId": "MSG-003",
+     "kind": "REMIND",
+     "status": "PENDING",
+     "sentAt": null,
+     "lastError": ""
+    }
+   }
+  },
+  "error": null
+ },
+ {
+  "who": "admin@example.com",
+  "action": "admin.mailStats",
+  "params": {},
+  "requestId": null,
+  "ok": true,
+  "data": {
+   "quotaLeft": 100,
+   "counts": {
+    "pending": 3,
+    "processing": 0,
+    "sent": 0,
+    "failed": 0,
+    "deferred": 0,
+    "cancelled": 0
+   },
+   "failed": []
+  },
+  "error": null
+ },
+ {
+  "who": "cbtd01@example.com",
+  "action": "user.updateNotify",
+  "params": {
+   "emailOptOut": true
+  },
+  "requestId": null,
+  "ok": true,
+  "data": {
+   "emailOptOut": true
+  },
+  "error": null
+ },
+ {
+  "who": "cbtd01@example.com",
+  "action": "user.updateNotify",
+  "params": {
+   "emailOptOut": false
+  },
+  "requestId": null,
+  "ok": true,
+  "data": {
+   "emailOptOut": false
+  },
+  "error": null
+ },
+ {
+  "who": "admin@example.com",
+  "action": "mail.retry",
+  "params": {
+   "msgId": "MSG-404"
+  },
+  "requestId": null,
+  "ok": false,
+  "data": null,
+  "error": {
+   "code": "NOT_FOUND",
+   "message": "Không tìm thấy thư.",
+   "details": null
+  }
+ },
+ {
+  "who": "cbtd01@example.com",
   "action": "user.options",
   "params": {},
   "requestId": null,
@@ -3247,7 +3336,7 @@
      "orgUnit": "DV-THU-NGHIEM",
      "status": "active",
      "createdAt": "2026-10-13T07:50:00Z",
-     "updatedAt": "2026-10-13T07:50:00Z"
+     "updatedAt": "2026-10-13T12:00:00Z"
     },
     {
      "userId": "USR-005",
@@ -3431,7 +3520,7 @@
      "orgUnit": "DV-THU-NGHIEM",
      "status": "active",
      "createdAt": "2026-10-13T07:50:00Z",
-     "updatedAt": "2026-10-13T07:50:00Z"
+     "updatedAt": "2026-10-13T12:00:00Z"
     },
     {
      "userId": "USR-005",
@@ -3838,7 +3927,7 @@
   "data": {
    "items": [
     {
-     "auditId": "AUD-031",
+     "auditId": "AUD-033",
      "actorUserId": "USR-001",
      "actorEmail": "admin@example.com",
      "action": "user.update",
@@ -3847,7 +3936,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-030",
+     "auditId": "AUD-032",
      "actorUserId": "USR-001",
      "actorEmail": "admin@example.com",
      "action": "user.create",
@@ -3856,12 +3945,30 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-029",
+     "auditId": "AUD-031",
      "actorUserId": "USR-001",
      "actorEmail": "admin@example.com",
      "action": "user.create",
      "entityType": "User",
      "entityId": "USR-008",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "auditId": "AUD-030",
+     "actorUserId": "USR-004",
+     "actorEmail": "cbtd01@example.com",
+     "action": "user.updateNotify",
+     "entityType": "User",
+     "entityId": "USR-004",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "auditId": "AUD-029",
+     "actorUserId": "USR-004",
+     "actorEmail": "cbtd01@example.com",
+     "action": "user.updateNotify",
+     "entityType": "User",
+     "entityId": "USR-004",
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
@@ -3998,29 +4105,11 @@
      "entityType": "Task",
      "entityId": "TSK-004",
      "createdAt": "2026-10-13T12:00:00Z"
-    },
-    {
-     "auditId": "AUD-013",
-     "actorUserId": "USR-003",
-     "actorEmail": "ksv01@example.com",
-     "action": "task.update",
-     "entityType": "Task",
-     "entityId": "TSK-002",
-     "createdAt": "2026-10-13T12:00:00Z"
-    },
-    {
-     "auditId": "AUD-012",
-     "actorUserId": "USR-004",
-     "actorEmail": "cbtd01@example.com",
-     "action": "task.start",
-     "entityType": "Task",
-     "entityId": "TSK-002",
-     "createdAt": "2026-10-13T12:00:00Z"
     }
    ],
    "page": 1,
    "pageSize": 20,
-   "total": 31
+   "total": 33
   },
   "error": null
  },
@@ -4148,8 +4237,9 @@
     "TaskAssignees": 7,
     "TaskUpdates": 6,
     "Notifications": 21,
-    "AuditLogs": 31,
-    "LoginLogs": 0
+    "AuditLogs": 33,
+    "LoginLogs": 0,
+    "EmailOutbox": 3
    },
    "warnings": [],
    "checkedAt": "2026-10-13T12:00:00Z"
@@ -5592,7 +5682,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "b90a16d-20261205"
+    "buildId": "2655e2f-20261205"
    },
    "initial": {
     "adminUsers": {
@@ -5695,7 +5785,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "b90a16d-20261205"
+    "buildId": "2655e2f-20261205"
    },
    "initial": {
     "overview": {
@@ -5922,7 +6012,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "b90a16d-20261205"
+    "buildId": "2655e2f-20261205"
    },
    "initial": {
     "reviews": {
@@ -5969,7 +6059,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "b90a16d-20261205"
+    "buildId": "2655e2f-20261205"
    },
    "initial": {
     "tasks": {

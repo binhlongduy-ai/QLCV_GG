@@ -68,6 +68,7 @@
       Object.keys(ids).forEach(function (uid) {
         Q.Notify.send(uid, 'task_completed', task.task_id, 'Công việc ' + task.task_code + ' đã hoàn thành 100%.');
       });
+      if (Q.MailService) Q.MailService.cancelForTask(task.task_id);
     }
   }
   G._ensureReviewEffects = ensureReviewEffects;

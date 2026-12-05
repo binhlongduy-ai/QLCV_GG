@@ -1,8 +1,7 @@
 /**
- * Hạ tầng gửi cảnh báo nhắc việc ra ngoài hệ thống:
- *  - Email qua Google Apps Script MailApp (hoạt động ngay, không cần dịch vụ ngoài).
- *  - SMS / Zalo ZNS qua Webhook / eSMS / Zalo OA API (cấu hình qua Script Properties).
- * Mọi lỗi mạng/hạn mức ngoài không làm hỏng giao dịch nhắc việc chính trong hệ thống.
+ * Hạ tầng mẫu thư điện tử an toàn (không chứa thông tin khách hàng/tín dụng) & gửi SMS/Zalo ZNS.
+ * - Mọi Email được xếp hàng qua MailService (50_Svc_Mail.js) vào EmailOutbox để gửi ngoài khóa ghi.
+ * - SMS / Zalo ZNS gửi qua Webhook / eSMS / Zalo OA API (cấu hình qua Script Properties).
  */
 (function (Q) {
   'use strict';
@@ -12,11 +11,182 @@
   function escHtml(s) {
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function cleanOneLine(s, maxLen) {
+    var out = String(s == null ? '' : s).replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return maxLen && out.length > maxLen ? out.slice(0, maxLen - 1) + '…' : out;
+  }
+
+  function fmtDateVi(ymd) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(ymd || ''));
+    return m ? (m[3] + '/' + m[2] + '/' + m[1]) : String(ymd || '—');
+  }
+
+  function daysText(dueYmd, todayYmd) {
+    if (!dueYmd || !todayYmd) return '';
+    var d1 = new Date(dueYmd + 'T00:00:00Z').getTime();
+    var d0 = new Date(todayYmd + 'T00:00:00Z').getTime();
+    var diff = Math.round((d1 - d0) / 86400000);
+    if (diff < 0) return 'đã quá hạn ' + Math.abs(diff) + ' ngày';
+    if (diff === 0) return 'hạn hôm nay';
+    return 'còn ' + diff + ' ngày';
   }
 
   function priorityLabel(p) { return p === 'high' ? 'Cao' : p === 'low' ? 'Thấp' : 'Bình thường'; }
   function statusLabel(s) { return s === 'completed' ? 'Đã hoàn thành' : s === 'in_progress' ? 'Đang thực hiện' : 'Chưa làm'; }
+
+  function wrapHtml(headerText, fullName, bodyBlocksHtml, ctaUrl, ctaLabel) {
+    var cta = ctaUrl
+      ? '<p style="margin-top:16px;"><a href="' + escHtml(ctaUrl) + '" style="display:inline-block;background:#1f4e79;color:#ffffff;padding:10px 18px;text-decoration:none;border-radius:4px;">' + escHtml(ctaLabel || 'Mở công việc') + '</a></p>'
+      : '';
+    return '<div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#1f2933;">' +
+      '<div style="background:#1f4e79;color:#ffffff;padding:12px 16px;font-size:16px;font-weight:bold;">QLCV – ' + escHtml(headerText) + '</div>' +
+      '<div style="padding:16px;font-size:14px;line-height:1.5;">' +
+      '<p>Kính gửi Anh/Chị ' + escHtml(fullName || '') + ',</p>' +
+      bodyBlocksHtml + cta +
+      '</div>' +
+      '<div style="padding:12px 16px;font-size:12px;color:#6b7280;border-top:1px solid #e5e7eb;">Thư tự động từ hệ thống QLCV. Vui lòng không trả lời thư này; mọi trao đổi thực hiện trong ứng dụng.</div>' +
+      '</div>';
+  }
+
+  function infoTableHtml(rows) {
+    return '<table style="border-collapse:collapse;width:100%;max-width:600px;margin:10px 0;">' +
+      rows.map(function (r) {
+        return '<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;background:#f8fafc;font-weight:bold;width:155px;">' +
+          escHtml(r[0]) + '</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">' + escHtml(r[1]) + '</td></tr>';
+      }).join('') + '</table>';
+  }
+
+  /** Mẫu 1 – Giao việc mới (ASSIGN): chỉ chứa mã việc, tiêu đề, hạn, mức ưu tiên, phối hợp, link. */
+  Ext.formatAssignEmail = function (d) {
+    var t = d.task, title = cleanOneLine(t.title, 120);
+    var dueVi = fmtDateVi(t.due_at), dTxt = daysText(t.due_at, d.today);
+    var subject = cleanOneLine('[QLCV] Giao việc mới: ' + title + ' (hạn ' + dueVi + ')', 150);
+    var taskUrl = d.appUrl ? (d.appUrl + '/#/tasks/' + t.task_id) : '';
+    var coords = d.collaborator ? d.collaborator.full_name : 'Không có';
+    var creator = d.actor ? d.actor.full_name : '—';
+
+    var text = [
+      'Kính gửi Anh/Chị ' + (d.recipientName || '') + ',',
+      '',
+      creator + ' vừa giao cho Anh/Chị một công việc trên hệ thống QLCV.',
+      'Mã việc:          ' + t.task_code,
+      'Nội dung:         ' + cleanOneLine(t.title, 200),
+      'Hạn hoàn thành:   ' + dueVi + (dTxt ? ' (' + dTxt + ')' : ''),
+      'Mức ưu tiên:      ' + priorityLabel(t.priority),
+      'Người phối hợp:   ' + coords
+    ];
+    if (taskUrl) text.push('Mở công việc:     ' + taskUrl);
+    text.push('', 'Thư tự động từ hệ thống QLCV. Vui lòng không trả lời thư này.');
+
+    var block = '<p>' + escHtml(creator) + ' vừa giao cho Anh/Chị một công việc trên hệ thống QLCV.</p>' +
+      infoTableHtml([
+        ['Mã việc', t.task_code],
+        ['Nội dung', cleanOneLine(t.title, 200)],
+        ['Hạn hoàn thành', dueVi + (dTxt ? ' (' + dTxt + ')' : '')],
+        ['Mức ưu tiên', priorityLabel(t.priority)],
+        ['Người phối hợp', coords]
+      ]);
+
+    return { subject: subject, text: text.join('\n'), html: wrapHtml('Giao việc mới', d.recipientName, block, taskUrl, 'Mở công việc') };
+  };
+
+  /** Mẫu 2 – Nhắc việc (REMIND): không chứa thông tin khách hàng/tín dụng. */
+  Ext.formatRemindEmail = function (d) {
+    var t = d.task, title = cleanOneLine(t.title, 120);
+    var dueVi = fmtDateVi(t.due_at), dTxt = daysText(t.due_at, d.today);
+    var subject = cleanOneLine('[QLCV] Nhắc việc: ' + title + (dTxt ? ' – ' + dTxt : ''), 150);
+    var taskUrl = d.appUrl ? (d.appUrl + '/#/tasks/' + t.task_id) : '';
+    var sender = d.actor ? d.actor.full_name : '—';
+    var note = cleanOneLine(d.note, 300);
+
+    var text = [
+      'Kính gửi Anh/Chị ' + (d.recipientName || '') + ',',
+      '',
+      sender + ' nhắc Anh/Chị về công việc dưới đây (lần nhắc thứ ' + (d.remindN || 1) + ' trong ngày).',
+      'Mã việc:          ' + t.task_code,
+      'Nội dung:         ' + cleanOneLine(t.title, 200),
+      'Hạn hoàn thành:   ' + dueVi + (dTxt ? ' (' + dTxt + ')' : ''),
+      'Mức ưu tiên:      ' + priorityLabel(t.priority),
+      'Trạng thái:       ' + statusLabel(t.status) + ' (' + (t.approved_progress || 0) + '%)'
+    ];
+    if (note) text.push('Lời nhắn:         ' + note);
+    if (taskUrl) text.push('Mở công việc:     ' + taskUrl);
+    text.push('', 'Nếu đã hoàn thành, Anh/Chị vui lòng cập nhật trạng thái trong ứng dụng để không nhận thêm nhắc nhở.');
+
+    var rows = [
+      ['Mã việc', t.task_code],
+      ['Nội dung', cleanOneLine(t.title, 200)],
+      ['Hạn hoàn thành', dueVi + (dTxt ? ' (' + dTxt + ')' : '')],
+      ['Mức ưu tiên', priorityLabel(t.priority)],
+      ['Trạng thái', statusLabel(t.status) + ' (' + (t.approved_progress || 0) + '%)']
+    ];
+    if (note) rows.push(['Lời nhắn', note]);
+    var block = '<p>' + escHtml(sender) + ' nhắc Anh/Chị về công việc dưới đây (lần nhắc thứ ' + (d.remindN || 1) + ' trong ngày).</p>' + infoTableHtml(rows);
+
+    return { subject: subject, text: text.join('\n'), html: wrapHtml('Nhắc việc', d.recipientName, block, taskUrl, 'Mở công việc') };
+  };
+
+  /** Mẫu 3 – Digest quá hạn / đến hạn hôm nay / sắp đến hạn (tối đa 15 việc/nhóm). */
+  Ext.formatDigestEmail = function (d) {
+    var parts = [];
+    if (d.overdue.length) parts.push(d.overdue.length + ' việc quá hạn');
+    if (d.dueToday.length) parts.push(d.dueToday.length + ' đến hạn hôm nay');
+    if (d.dueSoon.length) parts.push(d.dueSoon.length + ' sắp đến hạn');
+    var dateVi = fmtDateVi(d.today);
+    var subject = cleanOneLine('[QLCV] ' + dateVi + ': ' + parts.join(', '), 150);
+    var listUrl = d.appUrl ? (d.appUrl + '/#/tasks') : '';
+
+    var text = ['Kính gửi Anh/Chị ' + (d.recipientName || '') + ',', '', 'Tổng hợp công việc cần lưu ý ngày ' + dateVi + ':'];
+    var blocks = '<p>Tổng hợp công việc cần lưu ý ngày <strong>' + escHtml(dateVi) + '</strong>:</p>';
+
+    function addSection(title, items, diffLabelFn) {
+      if (!items.length) return;
+      var shown = items.slice(0, 15), extra = items.length - shown.length;
+      text.push('', title + ' (' + items.length + ')');
+      shown.forEach(function (it) {
+        text.push('  ' + it.taskCode + ' | ' + cleanOneLine(it.title, 80) + ' | hạn ' + fmtDateVi(it.dueAt) + ' | ' + diffLabelFn(it) + ' | ' + it.roleText);
+      });
+      if (extra > 0) text.push('  ... và ' + extra + ' việc khác, xem trong ứng dụng.');
+
+      blocks += '<h4 style="margin:14px 0 6px;color:#1f4e79;">' + escHtml(title + ' (' + items.length + ')') + '</h4>' +
+        '<table style="border-collapse:collapse;width:100%;font-size:13px;">' +
+        '<tr style="background:#f1f5f9;"><th style="padding:6px;border:1px solid #e5e7eb;text-align:left;">Mã</th>' +
+        '<th style="padding:6px;border:1px solid #e5e7eb;text-align:left;">Công việc</th>' +
+        '<th style="padding:6px;border:1px solid #e5e7eb;text-align:left;">Hạn</th>' +
+        '<th style="padding:6px;border:1px solid #e5e7eb;text-align:left;">Chênh lệch</th>' +
+        '<th style="padding:6px;border:1px solid #e5e7eb;text-align:left;">Vai trò</th></tr>' +
+        shown.map(function (it) {
+          return '<tr><td style="padding:6px;border:1px solid #e5e7eb;">' + escHtml(it.taskCode) + '</td>' +
+            '<td style="padding:6px;border:1px solid #e5e7eb;">' + escHtml(cleanOneLine(it.title, 80)) + '</td>' +
+            '<td style="padding:6px;border:1px solid #e5e7eb;">' + escHtml(fmtDateVi(it.dueAt)) + '</td>' +
+            '<td style="padding:6px;border:1px solid #e5e7eb;">' + escHtml(diffLabelFn(it)) + '</td>' +
+            '<td style="padding:6px;border:1px solid #e5e7eb;">' + escHtml(it.roleText) + '</td></tr>';
+        }).join('') + '</table>';
+      if (extra > 0) blocks += '<p style="font-size:12px;color:#6b7280;">… và ' + extra + ' việc khác, xem trong ứng dụng.</p>';
+    }
+
+    addSection('I. QUÁ HẠN', d.overdue, function (it) { return 'quá ' + Math.abs(it.diffDays) + ' ngày'; });
+    addSection('II. ĐẾN HẠN HÔM NAY', d.dueToday, function () { return 'hôm nay'; });
+    addSection('III. SẮP ĐẾN HẠN TRONG ' + (d.dueSoonDays || 2) + ' NGÀY', d.dueSoon, function (it) { return 'còn ' + it.diffDays + ' ngày'; });
+    if (listUrl) text.push('', 'Mở danh sách công việc: ' + listUrl);
+
+    return { subject: subject, text: text.join('\n'), html: wrapHtml('Tổng hợp công việc hằng ngày', d.recipientName, blocks, listUrl, 'Mở danh sách công việc') };
+  };
+
+  /** Mẫu 4 – Cảnh báo quản trị viên khi quota gửi mail xuống thấp. */
+  Ext.formatAdminAlertEmail = function (d) {
+    var subject = cleanOneLine('[QLCV] Cảnh báo: hạn mức gửi mail còn ' + d.quotaLeft + ' lượt', 150);
+    var lines = [
+      'Hạn mức gửi mail hôm nay còn ' + d.quotaLeft + ' lượt (ngưỡng cảnh báo ' + d.alertAt + ').',
+      'Thư đang chờ: ' + d.pending + '. Thư hoãn do hết hạn mức: ' + d.deferred + '. Thư lỗi: ' + d.failed + '.',
+      'Giờ chạy gần nhất: ' + d.lastRun + '.'
+    ];
+    if (d.appUrl) lines.push('Xem chi tiết trong màn hình Quản trị: ' + d.appUrl + '/#/admin');
+    return { subject: subject, text: lines.join('\n'), html: '' };
+  };
 
   function normPhone(tel) {
     var s = String(tel || '').replace(/[^\d+]/g, '');
@@ -25,65 +195,6 @@
     else if (s.indexOf('+') === 0) s = s.slice(1);
     return s;
   }
-
-  /** Tạo nội dung Email (text + HTML) đầy đủ toàn bộ thông tin công việc bị nhắc. */
-  Ext.formatTaskEmail = function (d) {
-    var t = d.task, c = d.customer;
-    var tag = d.late ? 'QUÁ HẠN' : 'ƯU TIÊN CAO';
-    var subject = '[QLCV CBTD - Nhắc việc ' + tag + '] ' + t.task_code + ' · ' + t.title;
-    var custText = c ? (c.name + ' (' + c.customer_code + (c.phone ? ' · ĐT: ' + c.phone : '') + (c.email ? ' · Email: ' + c.email : '') + ')') : '—';
-    var lines = [
-      'Kính gửi Anh/Chị,',
-      '',
-      'Hệ thống Quản lý Công việc CBTD gửi thông báo NHẮC VIỆC [' + tag + ']:',
-      '- Mã công việc: ' + t.task_code,
-      '- Tiêu đề: ' + t.title,
-      '- Mô tả: ' + (t.description || '(Không có)'),
-      '- Khách hàng: ' + custText,
-      '- Đơn vị: ' + (d.unit || '—'),
-      '- Mức ưu tiên: ' + priorityLabel(t.priority),
-      '- Trạng thái: ' + statusLabel(t.status) + ' (Tiến độ đã duyệt: ' + (t.approved_progress || 0) + '%)',
-      '- Hạn xử lý: ' + t.due_at + (d.late ? ' (ĐÃ QUÁ HẠN)' : ''),
-      '- Phụ trách chính: ' + (d.primary ? d.primary.full_name + ' (' + d.primary.email + ')' : '—'),
-      '- Cán bộ phối hợp: ' + (d.collaborator ? d.collaborator.full_name + ' (' + d.collaborator.email + ')' : 'Không có'),
-      '- Người nhắc việc: ' + (d.actor ? d.actor.full_name + ' (' + d.actor.email + ')' : '—'),
-      '- Ghi chú nhắc nhở: ' + (d.note || '(Không có)')
-    ];
-    if (d.appUrl) lines.push('- Xem chi tiết: ' + d.appUrl + '/#/tasks/' + t.task_id);
-    lines.push('', 'Trân trọng,', 'Hệ thống QLCV CBTD');
-
-    var rowsHtml = [
-      ['Mã công việc', t.task_code],
-      ['Tiêu đề', t.title],
-      ['Mô tả', t.description || '(Không có)'],
-      ['Khách hàng', custText],
-      ['Đơn vị', d.unit || '—'],
-      ['Mức ưu tiên', priorityLabel(t.priority)],
-      ['Trạng thái', statusLabel(t.status) + ' (' + (t.approved_progress || 0) + '%)'],
-      ['Hạn xử lý', t.due_at + (d.late ? ' — ĐÃ QUÁ HẠN' : '')],
-      ['Phụ trách chính', d.primary ? (d.primary.full_name + ' (' + d.primary.email + ')') : '—'],
-      ['Cán bộ phối hợp', d.collaborator ? (d.collaborator.full_name + ' (' + d.collaborator.email + ')') : 'Không có'],
-      ['Người nhắc việc', d.actor ? (d.actor.full_name + ' (' + d.actor.email + ')') : '—'],
-      ['Ghi chú nhắc nhở', d.note || '(Không có)']
-    ].map(function (r) {
-      return '<tr><td style="padding:6px 10px;border:1px solid #d1d5db;background:#f4f8f6;font-weight:bold;width:160px;">' +
-        escHtml(r[0]) + '</td><td style="padding:6px 10px;border:1px solid #d1d5db;">' + escHtml(r[1]) + '</td></tr>';
-    }).join('');
-
-    var linkHtml = d.appUrl
-      ? '<p style="margin-top:14px;"><a href="' + escHtml(d.appUrl + '/#/tasks/' + t.task_id) +
-        '" style="display:inline-block;padding:8px 14px;background:#0e5a3e;color:#ffffff;text-decoration:none;border-radius:4px;">Mở công việc trên QLCV CBTD</a></p>'
-      : '';
-
-    var htmlBody = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2937;">' +
-      '<p>Kính gửi Anh/Chị,</p>' +
-      '<p>Hệ thống <strong>QLCV CBTD</strong> gửi cảnh báo <strong style="color:#b91c1c;">NHẮC VIỆC [' + escHtml(tag) + ']</strong>:</p>' +
-      '<table style="border-collapse:collapse;width:100%;max-width:680px;">' + rowsHtml + '</table>' +
-      linkHtml +
-      '<p style="color:#6b7280;font-size:12px;margin-top:16px;">Email tự động từ Hệ thống QLCV CBTD.</p></div>';
-
-    return { subject: subject, body: lines.join('\n'), htmlBody: htmlBody };
-  };
 
   function sendSmsOne(phone, smsText, payload) {
     var Env = Q.Env;
@@ -100,12 +211,12 @@
       return { sent: r && r.status >= 200 && r.status < 300, status: r && r.status >= 200 && r.status < 300 ? 'sent' : 'error_' + (r && r.status) };
     }
     if (provider === 'esms') {
-      var apiKey = Env.prop('SMS_API_KEY'), secret = Env.prop('SMS_SECRET_KEY'), brand = Env.prop('SMS_BRANDNAME') || '';
+      var apiKey = Env.prop('ESMS_API_KEY'), secret = Env.prop('ESMS_SECRET_KEY'), brand = Env.prop('ESMS_BRANDNAME') || 'QLCV_CBTD';
       if (!apiKey || !secret || !Env.postJson) return { sent: false, status: 'missing_esms_keys' };
-      var res = Env.postJson('https://rest.esms.vn/MainService.svc/json/SendMultipleMessage_V4_post_json/', {
-        ApiKey: apiKey, SecretKey: secret, Phone: p, Content: smsText, Brandname: brand, SmsType: brand ? '2' : '8'
+      var er = Env.postJson('https://rest.esms.vn/MainService.svc/json/SendMultipleMessage_V4_post_json/', {
+        ApiKey: apiKey, SecretKey: secret, Phone: p, Content: smsText, Brandname: brand, SmsType: '2'
       });
-      var ok = res && res.json && String(res.json.CodeResult) === '100';
+      var ok = er && er.json && String(er.json.CodeResult) === '100';
       return { sent: !!ok, status: ok ? 'sent' : 'esms_error' };
     }
     if (provider === 'zalo_zns') {
@@ -120,26 +231,8 @@
     return { sent: false, status: 'unsupported_provider' };
   }
 
-  /** Gửi Email (CBTD + Phối hợp + KSV cùng đơn vị) và SMS/Zalo (SĐT CBTD + Phối hợp). */
-  Ext.sendTaskReminders = function (d) {
-    var Env = Q.Env;
-    var emailsSent = 0, emailErrors = 0;
-    if (Env && typeof Env.sendEmail === 'function' && d.emailRecipients && d.emailRecipients.length) {
-      var msg = Ext.formatTaskEmail(d);
-      var seenEmail = {};
-      d.emailRecipients.forEach(function (email) {
-        var em = String(email || '').trim().toLowerCase();
-        if (!em || seenEmail[em]) return;
-        seenEmail[em] = true;
-        try {
-          if (Env.sendEmail(em, msg.subject, msg.body, msg.htmlBody)) emailsSent++;
-        } catch (e) {
-          emailErrors++;
-          if (Env.logError) Env.logError({ type: 'REMIND_EMAIL_ERR', to: em, message: String(e && e.message) });
-        }
-      });
-    }
-
+  /** Gửi SMS / Zalo ZNS cho CBTD chính và Người phối hợp (giai đoạn 1 giữ gửi trực tiếp). */
+  Ext.sendSmsReminders = function (d) {
     var smsSent = 0, smsStatus = 'not_configured', seenPhone = {};
     var smsText = '[QLCV CBTD] Nhac viec ' + (d.late ? 'QUA HAN' : 'UU TIEN CAO') + ': ' + d.task.task_code + ' - ' + d.task.title + ' (han ' + d.task.due_at + ')';
     var smsPayload = { taskCode: d.task.task_code, title: d.task.title, dueAt: d.task.due_at, priority: d.task.priority };
@@ -157,7 +250,6 @@
       }
     });
     if (!d.smsRecipients || !d.smsRecipients.length) smsStatus = 'no_recipients';
-
-    return { emailsSent: emailsSent, emailErrors: emailErrors, smsSent: smsSent, smsStatus: smsStatus };
+    return { smsSent: smsSent, smsStatus: smsStatus };
   };
 })(QLCV);

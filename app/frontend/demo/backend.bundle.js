@@ -14,7 +14,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Config = {
     APP: 'QLCV_CBTD',
     VERSION: '1.1.0',
-    BUILD_ID: 'b90a16d-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
+    BUILD_ID: '2655e2f-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
     AUDIT_DEDUP_WINDOW: 2000,      // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
@@ -32,6 +32,12 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     PERF_SLOW_MS: 2000,            // ngưỡng ms coi là request chậm để ghi nhận vào PerfLogs
     ROW_WARN_THRESHOLD: 15000,     // cảnh báo dung lượng khi tab vượt ngưỡng dòng
     BACKUP_RETENTION_DAYS: 30,
+    MAIL_BATCH_SIZE: 20,
+    MAIL_MAX_ATTEMPTS: 3,
+    MAIL_LEASE_MIN: 10,
+    MAIL_QUOTA_ALERT_AT: 15,
+    MAIL_REMIND_MAX_PER_DAY: 3,
+    MAIL_DUE_SOON_DAYS: 2,
     LIMITS: { title: 200, description: 2000, narrative: 2000, comment: 1000, name: 200, phone: 20, org: 100 }
   };
 
@@ -56,7 +62,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     RolePermissions: { cols: ['role_id', 'permission_id', 'created_at'], pk: null, reference: true },
     Users: {
       cols: ['user_id', 'email', 'employee_code', 'full_name', 'role_id', 'org_unit', 'status', 'created_at', 'updated_at',
-        'unread_notifications', 'phone'],
+        'unread_notifications', 'phone', 'email_optout'],
       pk: 'user_id', prefix: 'USR', immutable: ['user_id', 'email', 'created_at'],
       derived: ['unread_notifications']   // tính từ Notifications (26_Derived.js), không có trong CSV/từ điển dữ liệu
     },
@@ -97,10 +103,20 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     LoginLogs: {
       cols: ['login_id', 'user_id', 'email', 'full_name', 'role_code', 'status', 'source', 'request_key', 'created_at'],
       pk: 'login_id', prefix: 'LGN', appendOnly: true
+    },
+    EmailOutbox: {
+      cols: ['msg_id', 'dedupe_key', 'kind', 'task_id', 'recipient_email', 'subject', 'html_body', 'text_body',
+        'priority', 'not_before', 'status', 'attempts', 'lease_until', 'sent_at', 'last_error',
+        'cancel_requested', 'retry_requested', 'created_at'],
+      pk: 'msg_id', prefix: 'MSG',
+      immutable: ['msg_id', 'dedupe_key', 'kind', 'created_at']
     }
   };
 
-  var INT_COLS = { 'TaskUpdates.progress_pct': 1, 'Tasks.approved_progress': 1, 'Tasks.pending_updates': 1, 'Users.unread_notifications': 1 };
+  var INT_COLS = {
+    'TaskUpdates.progress_pct': 1, 'Tasks.approved_progress': 1, 'Tasks.pending_updates': 1,
+    'Users.unread_notifications': 1, 'EmailOutbox.priority': 1, 'EmailOutbox.attempts': 1
+  };
   var BOOL_COLS = { 'TaskAssignees.active': 1 };
 
   function isoNoMs(d) { return d.toISOString().replace(/\.\d{3}Z$/, 'Z'); }
@@ -561,11 +577,15 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       try { json = JSON.parse(r.getContentText()); } catch (e) { /* để json = null */ }
       return { status: r.getResponseCode(), json: json, text: r.getContentText() };
     },
-    sendEmail: function (to, subject, body, htmlBody) {
+    sendEmail: function (to, subject, body, htmlBody, opts) {
       if (typeof MailApp === 'undefined') return false;
-      MailApp.sendEmail({ to: to, subject: subject, body: body, htmlBody: htmlBody || undefined });
+      var arg = { to: to, subject: subject, body: body, htmlBody: htmlBody || undefined };
+      if (opts && opts.name) arg.name = opts.name;
+      if (opts && opts.replyTo) arg.replyTo = opts.replyTo;
+      MailApp.sendEmail(arg);
       return true;
     },
+    quotaLeft: function () { return typeof MailApp !== 'undefined' ? MailApp.getRemainingDailyQuota() : 100; },
     uuid: function () { return Utilities.getUuid(); },
     sleep: function (ms) { Utilities.sleep(ms); },
     log: function (o) { console.log(JSON.stringify(o)); },
@@ -1092,10 +1112,9 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
 /* ---- 14_NotifyExternal.js ---- */
 /**
- * Hạ tầng gửi cảnh báo nhắc việc ra ngoài hệ thống:
- *  - Email qua Google Apps Script MailApp (hoạt động ngay, không cần dịch vụ ngoài).
- *  - SMS / Zalo ZNS qua Webhook / eSMS / Zalo OA API (cấu hình qua Script Properties).
- * Mọi lỗi mạng/hạn mức ngoài không làm hỏng giao dịch nhắc việc chính trong hệ thống.
+ * Hạ tầng mẫu thư điện tử an toàn (không chứa thông tin khách hàng/tín dụng) & gửi SMS/Zalo ZNS.
+ * - Mọi Email được xếp hàng qua MailService (50_Svc_Mail.js) vào EmailOutbox để gửi ngoài khóa ghi.
+ * - SMS / Zalo ZNS gửi qua Webhook / eSMS / Zalo OA API (cấu hình qua Script Properties).
  */
 (function (Q) {
   'use strict';
@@ -1105,11 +1124,182 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   function escHtml(s) {
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function cleanOneLine(s, maxLen) {
+    var out = String(s == null ? '' : s).replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return maxLen && out.length > maxLen ? out.slice(0, maxLen - 1) + '…' : out;
+  }
+
+  function fmtDateVi(ymd) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(ymd || ''));
+    return m ? (m[3] + '/' + m[2] + '/' + m[1]) : String(ymd || '—');
+  }
+
+  function daysText(dueYmd, todayYmd) {
+    if (!dueYmd || !todayYmd) return '';
+    var d1 = new Date(dueYmd + 'T00:00:00Z').getTime();
+    var d0 = new Date(todayYmd + 'T00:00:00Z').getTime();
+    var diff = Math.round((d1 - d0) / 86400000);
+    if (diff < 0) return 'đã quá hạn ' + Math.abs(diff) + ' ngày';
+    if (diff === 0) return 'hạn hôm nay';
+    return 'còn ' + diff + ' ngày';
   }
 
   function priorityLabel(p) { return p === 'high' ? 'Cao' : p === 'low' ? 'Thấp' : 'Bình thường'; }
   function statusLabel(s) { return s === 'completed' ? 'Đã hoàn thành' : s === 'in_progress' ? 'Đang thực hiện' : 'Chưa làm'; }
+
+  function wrapHtml(headerText, fullName, bodyBlocksHtml, ctaUrl, ctaLabel) {
+    var cta = ctaUrl
+      ? '<p style="margin-top:16px;"><a href="' + escHtml(ctaUrl) + '" style="display:inline-block;background:#1f4e79;color:#ffffff;padding:10px 18px;text-decoration:none;border-radius:4px;">' + escHtml(ctaLabel || 'Mở công việc') + '</a></p>'
+      : '';
+    return '<div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#1f2933;">' +
+      '<div style="background:#1f4e79;color:#ffffff;padding:12px 16px;font-size:16px;font-weight:bold;">QLCV – ' + escHtml(headerText) + '</div>' +
+      '<div style="padding:16px;font-size:14px;line-height:1.5;">' +
+      '<p>Kính gửi Anh/Chị ' + escHtml(fullName || '') + ',</p>' +
+      bodyBlocksHtml + cta +
+      '</div>' +
+      '<div style="padding:12px 16px;font-size:12px;color:#6b7280;border-top:1px solid #e5e7eb;">Thư tự động từ hệ thống QLCV. Vui lòng không trả lời thư này; mọi trao đổi thực hiện trong ứng dụng.</div>' +
+      '</div>';
+  }
+
+  function infoTableHtml(rows) {
+    return '<table style="border-collapse:collapse;width:100%;max-width:600px;margin:10px 0;">' +
+      rows.map(function (r) {
+        return '<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;background:#f8fafc;font-weight:bold;width:155px;">' +
+          escHtml(r[0]) + '</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">' + escHtml(r[1]) + '</td></tr>';
+      }).join('') + '</table>';
+  }
+
+  /** Mẫu 1 – Giao việc mới (ASSIGN): chỉ chứa mã việc, tiêu đề, hạn, mức ưu tiên, phối hợp, link. */
+  Ext.formatAssignEmail = function (d) {
+    var t = d.task, title = cleanOneLine(t.title, 120);
+    var dueVi = fmtDateVi(t.due_at), dTxt = daysText(t.due_at, d.today);
+    var subject = cleanOneLine('[QLCV] Giao việc mới: ' + title + ' (hạn ' + dueVi + ')', 150);
+    var taskUrl = d.appUrl ? (d.appUrl + '/#/tasks/' + t.task_id) : '';
+    var coords = d.collaborator ? d.collaborator.full_name : 'Không có';
+    var creator = d.actor ? d.actor.full_name : '—';
+
+    var text = [
+      'Kính gửi Anh/Chị ' + (d.recipientName || '') + ',',
+      '',
+      creator + ' vừa giao cho Anh/Chị một công việc trên hệ thống QLCV.',
+      'Mã việc:          ' + t.task_code,
+      'Nội dung:         ' + cleanOneLine(t.title, 200),
+      'Hạn hoàn thành:   ' + dueVi + (dTxt ? ' (' + dTxt + ')' : ''),
+      'Mức ưu tiên:      ' + priorityLabel(t.priority),
+      'Người phối hợp:   ' + coords
+    ];
+    if (taskUrl) text.push('Mở công việc:     ' + taskUrl);
+    text.push('', 'Thư tự động từ hệ thống QLCV. Vui lòng không trả lời thư này.');
+
+    var block = '<p>' + escHtml(creator) + ' vừa giao cho Anh/Chị một công việc trên hệ thống QLCV.</p>' +
+      infoTableHtml([
+        ['Mã việc', t.task_code],
+        ['Nội dung', cleanOneLine(t.title, 200)],
+        ['Hạn hoàn thành', dueVi + (dTxt ? ' (' + dTxt + ')' : '')],
+        ['Mức ưu tiên', priorityLabel(t.priority)],
+        ['Người phối hợp', coords]
+      ]);
+
+    return { subject: subject, text: text.join('\n'), html: wrapHtml('Giao việc mới', d.recipientName, block, taskUrl, 'Mở công việc') };
+  };
+
+  /** Mẫu 2 – Nhắc việc (REMIND): không chứa thông tin khách hàng/tín dụng. */
+  Ext.formatRemindEmail = function (d) {
+    var t = d.task, title = cleanOneLine(t.title, 120);
+    var dueVi = fmtDateVi(t.due_at), dTxt = daysText(t.due_at, d.today);
+    var subject = cleanOneLine('[QLCV] Nhắc việc: ' + title + (dTxt ? ' – ' + dTxt : ''), 150);
+    var taskUrl = d.appUrl ? (d.appUrl + '/#/tasks/' + t.task_id) : '';
+    var sender = d.actor ? d.actor.full_name : '—';
+    var note = cleanOneLine(d.note, 300);
+
+    var text = [
+      'Kính gửi Anh/Chị ' + (d.recipientName || '') + ',',
+      '',
+      sender + ' nhắc Anh/Chị về công việc dưới đây (lần nhắc thứ ' + (d.remindN || 1) + ' trong ngày).',
+      'Mã việc:          ' + t.task_code,
+      'Nội dung:         ' + cleanOneLine(t.title, 200),
+      'Hạn hoàn thành:   ' + dueVi + (dTxt ? ' (' + dTxt + ')' : ''),
+      'Mức ưu tiên:      ' + priorityLabel(t.priority),
+      'Trạng thái:       ' + statusLabel(t.status) + ' (' + (t.approved_progress || 0) + '%)'
+    ];
+    if (note) text.push('Lời nhắn:         ' + note);
+    if (taskUrl) text.push('Mở công việc:     ' + taskUrl);
+    text.push('', 'Nếu đã hoàn thành, Anh/Chị vui lòng cập nhật trạng thái trong ứng dụng để không nhận thêm nhắc nhở.');
+
+    var rows = [
+      ['Mã việc', t.task_code],
+      ['Nội dung', cleanOneLine(t.title, 200)],
+      ['Hạn hoàn thành', dueVi + (dTxt ? ' (' + dTxt + ')' : '')],
+      ['Mức ưu tiên', priorityLabel(t.priority)],
+      ['Trạng thái', statusLabel(t.status) + ' (' + (t.approved_progress || 0) + '%)']
+    ];
+    if (note) rows.push(['Lời nhắn', note]);
+    var block = '<p>' + escHtml(sender) + ' nhắc Anh/Chị về công việc dưới đây (lần nhắc thứ ' + (d.remindN || 1) + ' trong ngày).</p>' + infoTableHtml(rows);
+
+    return { subject: subject, text: text.join('\n'), html: wrapHtml('Nhắc việc', d.recipientName, block, taskUrl, 'Mở công việc') };
+  };
+
+  /** Mẫu 3 – Digest quá hạn / đến hạn hôm nay / sắp đến hạn (tối đa 15 việc/nhóm). */
+  Ext.formatDigestEmail = function (d) {
+    var parts = [];
+    if (d.overdue.length) parts.push(d.overdue.length + ' việc quá hạn');
+    if (d.dueToday.length) parts.push(d.dueToday.length + ' đến hạn hôm nay');
+    if (d.dueSoon.length) parts.push(d.dueSoon.length + ' sắp đến hạn');
+    var dateVi = fmtDateVi(d.today);
+    var subject = cleanOneLine('[QLCV] ' + dateVi + ': ' + parts.join(', '), 150);
+    var listUrl = d.appUrl ? (d.appUrl + '/#/tasks') : '';
+
+    var text = ['Kính gửi Anh/Chị ' + (d.recipientName || '') + ',', '', 'Tổng hợp công việc cần lưu ý ngày ' + dateVi + ':'];
+    var blocks = '<p>Tổng hợp công việc cần lưu ý ngày <strong>' + escHtml(dateVi) + '</strong>:</p>';
+
+    function addSection(title, items, diffLabelFn) {
+      if (!items.length) return;
+      var shown = items.slice(0, 15), extra = items.length - shown.length;
+      text.push('', title + ' (' + items.length + ')');
+      shown.forEach(function (it) {
+        text.push('  ' + it.taskCode + ' | ' + cleanOneLine(it.title, 80) + ' | hạn ' + fmtDateVi(it.dueAt) + ' | ' + diffLabelFn(it) + ' | ' + it.roleText);
+      });
+      if (extra > 0) text.push('  ... và ' + extra + ' việc khác, xem trong ứng dụng.');
+
+      blocks += '<h4 style="margin:14px 0 6px;color:#1f4e79;">' + escHtml(title + ' (' + items.length + ')') + '</h4>' +
+        '<table style="border-collapse:collapse;width:100%;font-size:13px;">' +
+        '<tr style="background:#f1f5f9;"><th style="padding:6px;border:1px solid #e5e7eb;text-align:left;">Mã</th>' +
+        '<th style="padding:6px;border:1px solid #e5e7eb;text-align:left;">Công việc</th>' +
+        '<th style="padding:6px;border:1px solid #e5e7eb;text-align:left;">Hạn</th>' +
+        '<th style="padding:6px;border:1px solid #e5e7eb;text-align:left;">Chênh lệch</th>' +
+        '<th style="padding:6px;border:1px solid #e5e7eb;text-align:left;">Vai trò</th></tr>' +
+        shown.map(function (it) {
+          return '<tr><td style="padding:6px;border:1px solid #e5e7eb;">' + escHtml(it.taskCode) + '</td>' +
+            '<td style="padding:6px;border:1px solid #e5e7eb;">' + escHtml(cleanOneLine(it.title, 80)) + '</td>' +
+            '<td style="padding:6px;border:1px solid #e5e7eb;">' + escHtml(fmtDateVi(it.dueAt)) + '</td>' +
+            '<td style="padding:6px;border:1px solid #e5e7eb;">' + escHtml(diffLabelFn(it)) + '</td>' +
+            '<td style="padding:6px;border:1px solid #e5e7eb;">' + escHtml(it.roleText) + '</td></tr>';
+        }).join('') + '</table>';
+      if (extra > 0) blocks += '<p style="font-size:12px;color:#6b7280;">… và ' + extra + ' việc khác, xem trong ứng dụng.</p>';
+    }
+
+    addSection('I. QUÁ HẠN', d.overdue, function (it) { return 'quá ' + Math.abs(it.diffDays) + ' ngày'; });
+    addSection('II. ĐẾN HẠN HÔM NAY', d.dueToday, function () { return 'hôm nay'; });
+    addSection('III. SẮP ĐẾN HẠN TRONG ' + (d.dueSoonDays || 2) + ' NGÀY', d.dueSoon, function (it) { return 'còn ' + it.diffDays + ' ngày'; });
+    if (listUrl) text.push('', 'Mở danh sách công việc: ' + listUrl);
+
+    return { subject: subject, text: text.join('\n'), html: wrapHtml('Tổng hợp công việc hằng ngày', d.recipientName, blocks, listUrl, 'Mở danh sách công việc') };
+  };
+
+  /** Mẫu 4 – Cảnh báo quản trị viên khi quota gửi mail xuống thấp. */
+  Ext.formatAdminAlertEmail = function (d) {
+    var subject = cleanOneLine('[QLCV] Cảnh báo: hạn mức gửi mail còn ' + d.quotaLeft + ' lượt', 150);
+    var lines = [
+      'Hạn mức gửi mail hôm nay còn ' + d.quotaLeft + ' lượt (ngưỡng cảnh báo ' + d.alertAt + ').',
+      'Thư đang chờ: ' + d.pending + '. Thư hoãn do hết hạn mức: ' + d.deferred + '. Thư lỗi: ' + d.failed + '.',
+      'Giờ chạy gần nhất: ' + d.lastRun + '.'
+    ];
+    if (d.appUrl) lines.push('Xem chi tiết trong màn hình Quản trị: ' + d.appUrl + '/#/admin');
+    return { subject: subject, text: lines.join('\n'), html: '' };
+  };
 
   function normPhone(tel) {
     var s = String(tel || '').replace(/[^\d+]/g, '');
@@ -1118,65 +1308,6 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     else if (s.indexOf('+') === 0) s = s.slice(1);
     return s;
   }
-
-  /** Tạo nội dung Email (text + HTML) đầy đủ toàn bộ thông tin công việc bị nhắc. */
-  Ext.formatTaskEmail = function (d) {
-    var t = d.task, c = d.customer;
-    var tag = d.late ? 'QUÁ HẠN' : 'ƯU TIÊN CAO';
-    var subject = '[QLCV CBTD - Nhắc việc ' + tag + '] ' + t.task_code + ' · ' + t.title;
-    var custText = c ? (c.name + ' (' + c.customer_code + (c.phone ? ' · ĐT: ' + c.phone : '') + (c.email ? ' · Email: ' + c.email : '') + ')') : '—';
-    var lines = [
-      'Kính gửi Anh/Chị,',
-      '',
-      'Hệ thống Quản lý Công việc CBTD gửi thông báo NHẮC VIỆC [' + tag + ']:',
-      '- Mã công việc: ' + t.task_code,
-      '- Tiêu đề: ' + t.title,
-      '- Mô tả: ' + (t.description || '(Không có)'),
-      '- Khách hàng: ' + custText,
-      '- Đơn vị: ' + (d.unit || '—'),
-      '- Mức ưu tiên: ' + priorityLabel(t.priority),
-      '- Trạng thái: ' + statusLabel(t.status) + ' (Tiến độ đã duyệt: ' + (t.approved_progress || 0) + '%)',
-      '- Hạn xử lý: ' + t.due_at + (d.late ? ' (ĐÃ QUÁ HẠN)' : ''),
-      '- Phụ trách chính: ' + (d.primary ? d.primary.full_name + ' (' + d.primary.email + ')' : '—'),
-      '- Cán bộ phối hợp: ' + (d.collaborator ? d.collaborator.full_name + ' (' + d.collaborator.email + ')' : 'Không có'),
-      '- Người nhắc việc: ' + (d.actor ? d.actor.full_name + ' (' + d.actor.email + ')' : '—'),
-      '- Ghi chú nhắc nhở: ' + (d.note || '(Không có)')
-    ];
-    if (d.appUrl) lines.push('- Xem chi tiết: ' + d.appUrl + '/#/tasks/' + t.task_id);
-    lines.push('', 'Trân trọng,', 'Hệ thống QLCV CBTD');
-
-    var rowsHtml = [
-      ['Mã công việc', t.task_code],
-      ['Tiêu đề', t.title],
-      ['Mô tả', t.description || '(Không có)'],
-      ['Khách hàng', custText],
-      ['Đơn vị', d.unit || '—'],
-      ['Mức ưu tiên', priorityLabel(t.priority)],
-      ['Trạng thái', statusLabel(t.status) + ' (' + (t.approved_progress || 0) + '%)'],
-      ['Hạn xử lý', t.due_at + (d.late ? ' — ĐÃ QUÁ HẠN' : '')],
-      ['Phụ trách chính', d.primary ? (d.primary.full_name + ' (' + d.primary.email + ')') : '—'],
-      ['Cán bộ phối hợp', d.collaborator ? (d.collaborator.full_name + ' (' + d.collaborator.email + ')') : 'Không có'],
-      ['Người nhắc việc', d.actor ? (d.actor.full_name + ' (' + d.actor.email + ')') : '—'],
-      ['Ghi chú nhắc nhở', d.note || '(Không có)']
-    ].map(function (r) {
-      return '<tr><td style="padding:6px 10px;border:1px solid #d1d5db;background:#f4f8f6;font-weight:bold;width:160px;">' +
-        escHtml(r[0]) + '</td><td style="padding:6px 10px;border:1px solid #d1d5db;">' + escHtml(r[1]) + '</td></tr>';
-    }).join('');
-
-    var linkHtml = d.appUrl
-      ? '<p style="margin-top:14px;"><a href="' + escHtml(d.appUrl + '/#/tasks/' + t.task_id) +
-        '" style="display:inline-block;padding:8px 14px;background:#0e5a3e;color:#ffffff;text-decoration:none;border-radius:4px;">Mở công việc trên QLCV CBTD</a></p>'
-      : '';
-
-    var htmlBody = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2937;">' +
-      '<p>Kính gửi Anh/Chị,</p>' +
-      '<p>Hệ thống <strong>QLCV CBTD</strong> gửi cảnh báo <strong style="color:#b91c1c;">NHẮC VIỆC [' + escHtml(tag) + ']</strong>:</p>' +
-      '<table style="border-collapse:collapse;width:100%;max-width:680px;">' + rowsHtml + '</table>' +
-      linkHtml +
-      '<p style="color:#6b7280;font-size:12px;margin-top:16px;">Email tự động từ Hệ thống QLCV CBTD.</p></div>';
-
-    return { subject: subject, body: lines.join('\n'), htmlBody: htmlBody };
-  };
 
   function sendSmsOne(phone, smsText, payload) {
     var Env = Q.Env;
@@ -1193,12 +1324,12 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       return { sent: r && r.status >= 200 && r.status < 300, status: r && r.status >= 200 && r.status < 300 ? 'sent' : 'error_' + (r && r.status) };
     }
     if (provider === 'esms') {
-      var apiKey = Env.prop('SMS_API_KEY'), secret = Env.prop('SMS_SECRET_KEY'), brand = Env.prop('SMS_BRANDNAME') || '';
+      var apiKey = Env.prop('ESMS_API_KEY'), secret = Env.prop('ESMS_SECRET_KEY'), brand = Env.prop('ESMS_BRANDNAME') || 'QLCV_CBTD';
       if (!apiKey || !secret || !Env.postJson) return { sent: false, status: 'missing_esms_keys' };
-      var res = Env.postJson('https://rest.esms.vn/MainService.svc/json/SendMultipleMessage_V4_post_json/', {
-        ApiKey: apiKey, SecretKey: secret, Phone: p, Content: smsText, Brandname: brand, SmsType: brand ? '2' : '8'
+      var er = Env.postJson('https://rest.esms.vn/MainService.svc/json/SendMultipleMessage_V4_post_json/', {
+        ApiKey: apiKey, SecretKey: secret, Phone: p, Content: smsText, Brandname: brand, SmsType: '2'
       });
-      var ok = res && res.json && String(res.json.CodeResult) === '100';
+      var ok = er && er.json && String(er.json.CodeResult) === '100';
       return { sent: !!ok, status: ok ? 'sent' : 'esms_error' };
     }
     if (provider === 'zalo_zns') {
@@ -1213,26 +1344,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     return { sent: false, status: 'unsupported_provider' };
   }
 
-  /** Gửi Email (CBTD + Phối hợp + KSV cùng đơn vị) và SMS/Zalo (SĐT CBTD + Phối hợp). */
-  Ext.sendTaskReminders = function (d) {
-    var Env = Q.Env;
-    var emailsSent = 0, emailErrors = 0;
-    if (Env && typeof Env.sendEmail === 'function' && d.emailRecipients && d.emailRecipients.length) {
-      var msg = Ext.formatTaskEmail(d);
-      var seenEmail = {};
-      d.emailRecipients.forEach(function (email) {
-        var em = String(email || '').trim().toLowerCase();
-        if (!em || seenEmail[em]) return;
-        seenEmail[em] = true;
-        try {
-          if (Env.sendEmail(em, msg.subject, msg.body, msg.htmlBody)) emailsSent++;
-        } catch (e) {
-          emailErrors++;
-          if (Env.logError) Env.logError({ type: 'REMIND_EMAIL_ERR', to: em, message: String(e && e.message) });
-        }
-      });
-    }
-
+  /** Gửi SMS / Zalo ZNS cho CBTD chính và Người phối hợp (giai đoạn 1 giữ gửi trực tiếp). */
+  Ext.sendSmsReminders = function (d) {
     var smsSent = 0, smsStatus = 'not_configured', seenPhone = {};
     var smsText = '[QLCV CBTD] Nhac viec ' + (d.late ? 'QUA HAN' : 'UU TIEN CAO') + ': ' + d.task.task_code + ' - ' + d.task.title + ' (han ' + d.task.due_at + ')';
     var smsPayload = { taskCode: d.task.task_code, title: d.task.title, dueAt: d.task.due_at, priority: d.task.priority };
@@ -1250,8 +1363,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       }
     });
     if (!d.smsRecipients || !d.smsRecipients.length) smsStatus = 'no_recipients';
-
-    return { emailsSent: emailsSent, emailErrors: emailErrors, smsSent: smsSent, smsStatus: smsStatus };
+    return { smsSent: smsSent, smsStatus: smsStatus };
   };
 })(QLCV);
 
@@ -1623,7 +1735,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     updates: repoOf('TaskUpdates'),
     notifications: repoOf('Notifications'),
     audit: repoOf('AuditLogs'),
-    loginLogs: repoOf('LoginLogs')
+    loginLogs: repoOf('LoginLogs'),
+    outbox: repoOf('EmailOutbox')
   };
 
   /** Xóa bộ nhớ đệm dữ liệu của mọi bảng cho request hiện tại (đầu mỗi request). */
@@ -1689,6 +1802,9 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     for (var i = 0; i < rows.length; i++) if (rows[i].request_key === key) return rows[i];
     return null;
   };
+
+  Repo.outbox.byKey = function (key) { return Repo.outbox.findBy('dedupe_key', key)[0] || null; };
+  Repo.outbox.forTask = function (taskId) { return Repo.outbox.findBy('task_id', taskId); };
 })(QLCV);
 
 /* ---- 23_Presenters.js ---- */
@@ -2090,6 +2206,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     Q.Audit.log(ctx, 'task.create', 'Task', task.task_id, key);
     Q.Assignments.addAssignment(ctx, task, primary, 'primary');
     if (collab) Q.Assignments.addAssignment(ctx, task, collab, 'collaborator');
+    if (Q.MailService) Q.MailService.enqueueAssign(ctx, task, primary, collab, { versionTag: 'v1' });
     return { task: dtoOf(ctx, task.task_id), replayed: false };
   };
 
@@ -2152,8 +2269,14 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       if (a.assignment_role === 'primary' || a.user_id === next.user_id) Q.Assignments.deactivate(a);
     });
     Q.Assignments.addAssignment(ctx, task, next, 'primary');
-    Q.Repo.tasks.update(task.task_id, { updated_at: U.isoNow() });
+    var upTask = Q.Repo.tasks.update(task.task_id, { updated_at: U.isoNow() });
     Q.Audit.log(ctx, 'task.transfer', 'Task', task.task_id, key);
+    if (Q.MailService) {
+      Q.MailService.cancelForTask(task.task_id);
+      var activeAfter = Q.Assignments.activeOf(task.task_id);
+      var colAfter = D.Assignment.collaboratorOf(activeAfter);
+      Q.MailService.enqueueAssign(ctx, upTask, next, colAfter ? Q.Repo.users.find(colAfter.user_id) : null, { versionTag: upTask.updated_at });
+    }
     return { task: dtoOf(ctx, task.task_id), replayed: false };
   };
 
@@ -2175,8 +2298,9 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     }
     if (oldC) Q.Assignments.deactivate(oldC);
     if (next) Q.Assignments.addAssignment(ctx, task, next, 'collaborator');
-    Q.Repo.tasks.update(task.task_id, { updated_at: U.isoNow() });
+    var upCol = Q.Repo.tasks.update(task.task_id, { updated_at: U.isoNow() });
     Q.Audit.log(ctx, 'task.update', 'Task', task.task_id, 'evt-task.collab-' + meta.requestId);
+    if (Q.MailService && next && primaryUser) Q.MailService.enqueueAssign(ctx, upCol, primaryUser, next, { versionTag: upCol.updated_at });
     return { task: dtoOf(ctx, task.task_id) };
   };
 
@@ -2192,6 +2316,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     if (archive) {
       Q.Repo.tasks.update(task.task_id, { archived_at: now, updated_at: now });
       Q.Audit.log(ctx, 'task.archive', 'Task', task.task_id, 'evt-task.archive-' + meta.requestId);
+      if (Q.MailService) Q.MailService.cancelForTask(task.task_id);
       return { task: dtoOf(ctx, task.task_id) };
     }
 
@@ -2265,11 +2390,11 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var collabUser = collabA ? Q.Repo.users.find(collabA.user_id) : null;
     var unit = (primaryUser && primaryUser.org_unit) || ctx.user.org_unit || '';
 
-    var emailRecipients = [], smsRecipients = [];
+    var mailUsers = [], smsRecipients = [];
     active.forEach(function (a) {
       var u = Q.Repo.users.find(a.user_id);
       if (u && u.status === 'active') {
-        emailRecipients.push(u.email);
+        mailUsers.push(u);
         smsRecipients.push(u);
       }
       if (a.user_id === ctx.user.user_id || seen[a.user_id]) return;
@@ -2278,12 +2403,11 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       sent++;
     });
 
-    // Bổ sung toàn bộ KSV đang hoạt động trong Đơn vị vào danh sách nhận Email nhắc việc.
+    // KSV cùng đơn vị vẫn nhận thông báo trong app (không gửi Email để tiết kiệm quota 100 lượt/ngày).
     var ksvRoleId = Q.Repo.roles.idByCode('KSV');
     if (unit && ksvRoleId) {
       Q.Repo.users.byRole(ksvRoleId).forEach(function (ku) {
         if (ku.status !== 'active' || !P.sameUnit(ku.org_unit, unit)) return;
-        emailRecipients.push(ku.email);
         if (ku.user_id !== ctx.user.user_id && !seen[ku.user_id]) {
           seen[ku.user_id] = true;
           Q.Notify.send(ku.user_id, 'task_reminder', task.task_id, msg);
@@ -2292,29 +2416,20 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       });
     }
 
-    var extRes = { emailsSent: 0, smsSent: 0, smsStatus: 'not_configured' };
-    if (Q.NotifyExternal && Q.NotifyExternal.sendTaskReminders) {
-      extRes = Q.NotifyExternal.sendTaskReminders({
-        task: task,
-        customer: Q.Repo.customers.find(task.customer_id),
-        primary: primaryUser,
-        collaborator: collabUser,
-        actor: ctx.user,
-        unit: unit,
-        late: late,
-        note: note,
-        appUrl: Q.Env.prop('APP_URL') || '',
-        emailRecipients: emailRecipients,
-        smsRecipients: smsRecipients
-      });
-    }
+    var mailRes = Q.MailService ? Q.MailService.enqueueRemind(ctx, task, mailUsers, note) : { queued: 0, remindCount: 0 };
+    var smsRes = (Q.NotifyExternal && Q.NotifyExternal.sendSmsReminders)
+      ? Q.NotifyExternal.sendSmsReminders({ task: task, late: late, smsRecipients: smsRecipients })
+      : { smsSent: 0, smsStatus: 'not_configured' };
 
     Q.Audit.log(ctx, 'task.remind', 'Task', task.task_id, key);
     return {
       notified: sent,
-      emailsSent: extRes.emailsSent,
-      smsSent: extRes.smsSent,
-      smsStatus: extRes.smsStatus,
+      emailsSent: mailRes.queued,
+      queuedEmails: mailRes.queued,
+      remindCount: mailRes.remindCount,
+      mail: { status: mailRes.queued ? 'QUEUED' : 'SKIPPED' },
+      smsSent: smsRes.smsSent,
+      smsStatus: smsRes.smsStatus,
       replayed: false
     };
   };
@@ -2391,6 +2506,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       Object.keys(ids).forEach(function (uid) {
         Q.Notify.send(uid, 'task_completed', task.task_id, 'Công việc ' + task.task_code + ' đã hoàn thành 100%.');
       });
+      if (Q.MailService) Q.MailService.cancelForTask(task.task_id);
     }
   }
   G._ensureReviewEffects = ensureReviewEffects;
@@ -3266,6 +3382,506 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   };
 })(QLCV);
 
+/* ---- 50_Svc_Mail.js ---- */
+/**
+ * Use case: hàng đợi EmailOutbox, Digest hằng ngày và điều phối gửi thư ngoài khóa ghi.
+ * - Không chạm Q.Store trực tiếp (chỉ qua Q.Repo để giữ ranh giới kiến trúc).
+ * - Ghi hàng đợi chạy cùng giao dịch trong Env.lock; gửi MailApp chạy ngoài khóa theo lô.
+ */
+(function (Q) {
+  'use strict';
+  var U = Q.Util, P = Q.Policy, D = Q.Domain, Ext = Q.NotifyExternal;
+
+  var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  var Mail = Q.MailService = {};
+
+  function cfgInt(propKey, defVal) {
+    var raw = Q.Env && Q.Env.prop ? Q.Env.prop(propKey) : null;
+    var n = parseInt(raw, 10);
+    return isFinite(n) && n > 0 ? n : defVal;
+  }
+
+  function cfgStr(propKey, defVal) {
+    var raw = Q.Env && Q.Env.prop ? Q.Env.prop(propKey) : null;
+    return raw !== null && raw !== undefined && String(raw).trim() !== '' ? String(raw).trim() : defVal;
+  }
+
+  function isOptOut(u) { return !u || String(u.email_optout || '').toUpperCase() === 'Y'; }
+  function compactYmd(ymd) { return String(ymd || U.today()).replace(/-/g, ''); }
+  function vnYmdOf(isoOrDate) {
+    var ms = isoOrDate ? new Date(isoOrDate).getTime() : Q.Env.now().getTime();
+    var off = ((Q.Config && Q.Config.TZ_OFFSET_MIN) || 420) * 60000;
+    return new Date(ms + off).toISOString().slice(0, 10);
+  }
+  function vnDayOfWeek() {
+    var off = ((Q.Config && Q.Config.TZ_OFFSET_MIN) || 420) * 60000;
+    return new Date(Q.Env.now().getTime() + off).getUTCDay();   // 0 = Chủ nhật
+  }
+
+  function isQuotaErr(msg) { return /too many times|quota|limit|exceeded/i.test(String(msg || '')); }
+
+  /** Xếp hàng các thư vào EmailOutbox (chống trùng theo dedupe_key). */
+  Mail.enqueue = function (items) {
+    if (!items || !items.length) return 0;
+    var now = U.isoNow(), added = 0;
+    items.forEach(function (it) {
+      if (!it || !it.dedupeKey || !it.to) return;
+      if (Q.Repo.outbox.byKey(it.dedupeKey)) return;
+      Q.Repo.outbox.insert({
+        msg_id: Q.Repo.outbox.nextId(),
+        dedupe_key: it.dedupeKey,
+        kind: it.kind,
+        task_id: it.taskId || '',
+        recipient_email: String(it.to).trim().toLowerCase(),
+        subject: String(it.subject || '').slice(0, 150),
+        html_body: it.html || '',
+        text_body: it.text || '',
+        priority: Number(it.priority) || 2,
+        not_before: it.notBefore || '',
+        status: 'PENDING',
+        attempts: 0,
+        lease_until: '',
+        sent_at: '',
+        last_error: '',
+        cancel_requested: '',
+        retry_requested: '',
+        created_at: now
+      });
+      added++;
+    });
+    return added;
+  };
+
+  /** Đặt cờ hủy các thư còn chờ (chưa SENT/CANCELLED) của một công việc khi hoàn thành hoặc lưu trữ. */
+  Mail.cancelForTask = function (taskId) {
+    if (!taskId) return 0;
+    var count = 0;
+    Q.Repo.outbox.forTask(taskId).forEach(function (r) {
+      if (r.status !== 'SENT' && r.status !== 'CANCELLED' && r.cancel_requested !== 'Y') {
+        Q.Repo.outbox.update(r.msg_id, { cancel_requested: 'Y' });
+        count++;
+      }
+    });
+    return count;
+  };
+
+  /** Xếp thư ASSIGN cho người phụ trách chính khi giao việc / chuyển giao / cập nhật phối hợp. */
+  Mail.enqueueAssign = function (ctx, task, primaryUser, collabUser, opts) {
+    if (!primaryUser || !primaryUser.email || isOptOut(primaryUser)) return 0;
+    var email = String(primaryUser.email).trim().toLowerCase();
+    var today = U.today();
+    var verTag = (opts && opts.versionTag) || task.updated_at || U.isoNow();
+    var dedupeKey = 'ASSIGN|' + task.task_id + '|' + email + '|' + verTag;
+    var msg = Ext.formatAssignEmail({
+      task: task,
+      recipientName: primaryUser.full_name,
+      actor: ctx.user,
+      collaborator: collabUser || null,
+      today: today,
+      appUrl: cfgStr('APP_URL', '')
+    });
+    return Mail.enqueue([{
+      dedupeKey: dedupeKey, kind: 'ASSIGN', priority: 2, taskId: task.task_id,
+      to: email, subject: msg.subject, html: msg.html, text: msg.text
+    }]);
+  };
+
+  /** Xếp thư REMIND cho Phụ trách chính & Phối hợp; tối đa MAIL_REMIND_MAX_PER_DAY lần/việc/ngày. */
+  Mail.enqueueRemind = function (ctx, task, recipients, note) {
+    var today = U.today(), dayCompact = compactYmd(today);
+    var maxPerDay = cfgInt('REMIND_MAX_PER_DAY', (Q.Config && Q.Config.MAIL_REMIND_MAX_PER_DAY) || 3);
+    var prefix = 'REMIND|' + task.task_id + '|';
+    var dayMarker = '|' + dayCompact + '|';
+    var maxSeq = 0;
+    Q.Repo.outbox.forTask(task.task_id).forEach(function (r) {
+      if (r.kind !== 'REMIND') return;
+      var dk = String(r.dedupe_key || '');
+      if (dk.indexOf(prefix) === 0 && dk.indexOf(dayMarker) > 0) {
+        var seq = parseInt(dk.split('|').pop(), 10) || 0;
+        if (seq > maxSeq) maxSeq = seq;
+      }
+    });
+    var nextN = maxSeq + 1;
+    if (nextN > maxPerDay) {
+      U.fail('CONFLICT', 'Công việc này đã được nhắc đủ ' + maxPerDay + ' lần trong ngày.');
+    }
+
+    var items = [], seen = {};
+    (recipients || []).forEach(function (u) {
+      if (!u || !u.email || isOptOut(u)) return;
+      var email = String(u.email).trim().toLowerCase();
+      if (!email || seen[email]) return;
+      seen[email] = true;
+      var msg = Ext.formatRemindEmail({
+        task: task,
+        recipientName: u.full_name,
+        actor: ctx.user,
+        note: note || '',
+        remindN: nextN,
+        today: today,
+        appUrl: cfgStr('APP_URL', '')
+      });
+      items.push({
+        dedupeKey: 'REMIND|' + task.task_id + '|' + email + '|' + dayCompact + '|' + nextN,
+        kind: 'REMIND', priority: 3, taskId: task.task_id,
+        to: email, subject: msg.subject, html: msg.html, text: msg.text
+      });
+    });
+    return { queued: Mail.enqueue(items), remindCount: nextN };
+  };
+
+  /** Dựng digest hằng ngày (Thứ Hai – Thứ Bảy, not_before = 08:05 giờ VN). */
+  Mail.buildDigest = function (opts) {
+    opts = opts || {};
+    if (!opts.force && vnDayOfWeek() === 0) return { skipped: 'sunday', queued: 0 };
+
+    return Q.Env.lock(function () {
+      Q.Repo.resetCache();
+      Q.Repo.beginBatch();
+      try {
+        var today = U.today(), dayCompact = compactYmd(today);
+        var soonDays = cfgInt('DUE_SOON_DAYS', (Q.Config && Q.Config.MAIL_DUE_SOON_DAYS) || 2);
+        var todayMs = new Date(today + 'T00:00:00Z').getTime();
+        var soonLimit = new Date(todayMs + soonDays * 86400000).toISOString().slice(0, 10);
+        // 08:05 giờ VN (UTC+7) = 01:05:00Z cùng ngày.
+        var notBefore = today + 'T01:05:00Z';
+        var appUrl = cfgStr('APP_URL', '');
+
+        var dueTasks = Q.Repo.tasks.all().filter(function (t) {
+          return D.Task.isOpen(t) && t.due_at && t.due_at <= soonLimit;
+        });
+        if (!dueTasks.length) { Q.Repo.commitBatch(); return { queued: 0, recipients: 0 }; }
+
+        var byUser = {};
+        function ensureUserBucket(u) {
+          if (!u || !u.email || u.status !== 'active' || isOptOut(u)) return null;
+          if (!byUser[u.user_id]) byUser[u.user_id] = { user: u, overdue: [], dueToday: [], dueSoon: [], seenTask: {} };
+          return byUser[u.user_id];
+        }
+        function pushToBucket(bucket, t, roleText) {
+          if (!bucket || bucket.seenTask[t.task_id]) return;
+          bucket.seenTask[t.task_id] = true;
+          var diff = Math.round((new Date(t.due_at + 'T00:00:00Z').getTime() - todayMs) / 86400000);
+          var item = { taskId: t.task_id, taskCode: t.task_code, title: t.title, dueAt: t.due_at, diffDays: diff, roleText: roleText };
+          if (diff < 0) bucket.overdue.push(item);
+          else if (diff === 0) bucket.dueToday.push(item);
+          else bucket.dueSoon.push(item);
+        }
+
+        // 1) Gắn việc cho Phụ trách chính & Phối hợp; đồng thời gom việc theo đơn vị cho KSV.
+        var ksvRoleId = Q.Repo.roles.idByCode('KSV');
+        var ksvsByUnit = {};
+        Q.Repo.users.byRole(ksvRoleId).forEach(function (u) {
+          if (u.status === 'active' && u.org_unit) {
+            var k = String(u.org_unit).trim().toLowerCase();
+            (ksvsByUnit[k] = ksvsByUnit[k] || []).push(u);
+          }
+        });
+
+        dueTasks.forEach(function (t) {
+          var active = Q.Assignments.activeOf(t.task_id);
+          var primaryUser = null;
+          active.forEach(function (a) {
+            var u = Q.Repo.users.find(a.user_id);
+            if (a.assignment_role === 'primary') primaryUser = u;
+            pushToBucket(ensureUserBucket(u), t, a.assignment_role === 'primary' ? 'Phụ trách' : 'Phối hợp');
+          });
+          if (primaryUser && primaryUser.org_unit) {
+            var ksvs = ksvsByUnit[String(primaryUser.org_unit).trim().toLowerCase()] || [];
+            ksvs.forEach(function (ksv) {
+              pushToBucket(ensureUserBucket(ksv), t, 'KSV đơn vị');
+            });
+          }
+        });
+
+        var items = [];
+        Object.keys(byUser).forEach(function (uid) {
+          var b = byUser[uid];
+          if (!b.overdue.length && !b.dueToday.length && !b.dueSoon.length) return;
+          b.overdue.sort(function (x, y) { return x.diffDays - y.diffDays; });
+          b.dueToday.sort(function (x, y) { return x.taskCode < y.taskCode ? -1 : 1; });
+          b.dueSoon.sort(function (x, y) { return x.diffDays - y.diffDays; });
+          var email = String(b.user.email).trim().toLowerCase();
+          var msg = Ext.formatDigestEmail({
+            recipientName: b.user.full_name,
+            overdue: b.overdue,
+            dueToday: b.dueToday,
+            dueSoon: b.dueSoon,
+            dueSoonDays: soonDays,
+            today: today,
+            appUrl: appUrl
+          });
+          items.push({
+            dedupeKey: 'DIGEST|' + email + '|' + dayCompact,
+            kind: 'DIGEST', priority: 1, taskId: '',
+            to: email, subject: msg.subject, html: msg.html, text: msg.text,
+            notBefore: notBefore
+          });
+        });
+
+        var queued = Mail.enqueue(items);
+        Q.Repo.commitBatch();
+        Q.Env.flush();
+        return { queued: queued, recipients: items.length };
+      } catch (err) {
+        Q.Repo.rollbackBatch();
+        throw err;
+      }
+    });
+  };
+
+  /** Thuật toán chọn lô gửi trong giới hạn quota, luôn ưu tiên dự trữ cho DIGEST. */
+  Mail.pickBatch = function (rows, quota, cfg, nowIso) {
+    var due = rows.filter(function (r) {
+      return (r.status === '' || r.status === 'PENDING' || r.status === 'DEFERRED') &&
+        (!r.not_before || r.not_before <= nowIso) &&
+        (Number(r.attempts) || 0) < cfg.maxAttempts &&
+        r.cancel_requested !== 'Y';
+    });
+    due.sort(function (a, b) {
+      var pa = Number(a.priority) || 2, pb = Number(b.priority) || 2;
+      if (pa !== pb) return pa - pb;
+      return String(a.created_at || '') < String(b.created_at || '') ? -1 : 1;
+    });
+    var reserve = due.filter(function (r) { return r.kind === 'DIGEST'; }).length;
+    var left = Math.max(0, Number(quota) || 0), proactiveLeft = Math.max(0, left - reserve);
+    var picked = [], deferred = [];
+    due.forEach(function (r) {
+      var isDigest = r.kind === 'DIGEST';
+      var pool = isDigest ? left : Math.min(left, proactiveLeft);
+      if (pool < 1) { deferred.push(r); return; }
+      if (picked.length >= cfg.batchSize) return;
+      picked.push(r);
+      left--;
+      if (!isDigest) proactiveLeft--;
+    });
+    return { picked: picked, deferred: deferred };
+  };
+
+  /** Xử lý hàng đợi ngoài khóa ghi: giữ chỗ ngắn -> gửi MailApp ngoài khóa -> ghi kết quả theo nhóm 5 thư. */
+  Mail.dispatch = function (opts) {
+    opts = opts || {};
+    if (String(cfgStr('MAIL_ENABLED', 'Y')).toUpperCase() === 'N') return { skipped: 'disabled', sent: 0 };
+    var lock = null;
+    if (typeof LockService !== 'undefined') {
+      lock = LockService.getScriptLock();
+      if (!lock.tryLock(5000)) return { skipped: 'busy', sent: 0 };
+    }
+
+    var mode = String(cfgStr('MAIL_MODE', 'LIVE')).toUpperCase();
+    var allowList = {};
+    String(cfgStr('MAIL_TEST_ALLOWLIST', '')).split(',').forEach(function (s) {
+      var em = s.trim().toLowerCase();
+      if (em) allowList[em] = true;
+    });
+    var senderName = cfgStr('SENDER_NAME', 'QLCV CBTD');
+    var replyTo = cfgStr('REPLY_TO', '');
+    var cfg = {
+      batchSize: cfgInt('BATCH_SIZE', (Q.Config && Q.Config.MAIL_BATCH_SIZE) || 20),
+      maxAttempts: cfgInt('MAX_ATTEMPTS', (Q.Config && Q.Config.MAIL_MAX_ATTEMPTS) || 3),
+      leaseMin: cfgInt('LEASE_MIN', (Q.Config && Q.Config.MAIL_LEASE_MIN) || 10),
+      alertAt: cfgInt('QUOTA_ALERT_AT', (Q.Config && Q.Config.MAIL_QUOTA_ALERT_AT) || 15)
+    };
+
+    var t0 = Q.Env.now().getTime();
+    var nowIso = U.isoNow();
+    var todayVn = vnYmdOf(t0);
+    var leaseUntil = new Date(t0 + cfg.leaseMin * 60000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    var picked = [], quota = 100;
+
+    try {
+      Q.Repo.resetCache();
+      Q.Repo.beginBatch();
+      quota = Q.Env.quotaLeft ? Q.Env.quotaLeft() : 100;
+      var all = Q.Repo.outbox.all().map(function (r) { return Object.assign({}, r); });
+
+      // 1) Thu hồi lease hết hạn, áp cờ hủy/gửi lại, hủy REMIND quá hạn từ ngày trước.
+      all.forEach(function (r) {
+        var patch = null;
+        if (r.status === 'PROCESSING' && r.lease_until && r.lease_until < nowIso) {
+          patch = { status: (Number(r.attempts) || 0) >= cfg.maxAttempts ? 'FAILED' : 'PENDING', lease_until: '', last_error: 'RECOVERED' };
+        }
+        if (r.cancel_requested === 'Y' && r.status !== 'SENT') {
+          patch = Object.assign(patch || {}, { status: 'CANCELLED', cancel_requested: '' });
+        } else if (r.retry_requested === 'Y' && r.status === 'FAILED') {
+          patch = Object.assign(patch || {}, { status: 'PENDING', attempts: 0, retry_requested: '', last_error: '' });
+        } else if (r.kind === 'REMIND' && (r.status === '' || r.status === 'PENDING' || r.status === 'DEFERRED') && vnYmdOf(r.created_at) < todayVn) {
+          patch = Object.assign(patch || {}, { status: 'CANCELLED', last_error: 'EXPIRED_DAY' });
+        }
+        if (patch) {
+          Q.Repo.outbox.update(r.msg_id, patch);
+          Object.assign(r, patch);
+        }
+      });
+
+      var sel = Mail.pickBatch(all, quota, cfg, nowIso);
+      sel.deferred.forEach(function (r) {
+        if (r.status !== 'DEFERRED') Q.Repo.outbox.update(r.msg_id, { status: 'DEFERRED' });
+      });
+      sel.picked.forEach(function (r) {
+        var nextAtt = (Number(r.attempts) || 0) + 1;
+        Q.Repo.outbox.update(r.msg_id, { status: 'PROCESSING', attempts: nextAtt, lease_until: leaseUntil });
+        r.attempts = nextAtt;
+        picked.push(r);
+      });
+      Q.Repo.commitBatch();
+      Q.Env.flush();
+    } catch (err) {
+      Q.Repo.rollbackBatch();
+      throw err;
+    } finally {
+      if (lock) { try { lock.releaseLock(); } catch (e) { /* bỏ qua */ } lock = null; }
+    }
+
+    // 2) Gửi thư ngoài khóa, ghi kết quả theo từng nhóm 5 thư.
+    var sentCount = 0, failedCount = 0, deferredCount = 0, quotaStopped = false;
+    var results = [];
+
+    function flushResults() {
+      if (!results.length) return;
+      var wr = results.splice(0, results.length);
+      Q.Env.lock(function () {
+        Q.Repo.resetTables(['EmailOutbox']);
+        Q.Repo.beginBatch();
+        try {
+          wr.forEach(function (x) { Q.Repo.outbox.update(x.msgId, x.patch); });
+          Q.Repo.commitBatch();
+          Q.Env.flush();
+        } catch (e) { Q.Repo.rollbackBatch(); throw e; }
+      });
+    }
+
+    for (var i = 0; i < picked.length; i++) {
+      var r = picked[i];
+      var elapsed = Q.Env.now().getTime() - t0;
+      if (quotaStopped || (!opts.ignoreTimeLimit && elapsed > 270000)) {
+        results.push({ msgId: r.msg_id, patch: { status: quotaStopped ? 'DEFERRED' : 'PENDING', lease_until: '' } });
+        if (quotaStopped) deferredCount++;
+        continue;
+      }
+      var to = String(r.recipient_email || '').trim().toLowerCase();
+      if (!EMAIL_RE.test(to)) {
+        results.push({ msgId: r.msg_id, patch: { status: 'FAILED', lease_until: '', last_error: 'INVALID_EMAIL' } });
+        failedCount++;
+      } else if (mode === 'DRYRUN') {
+        results.push({ msgId: r.msg_id, patch: { status: 'SENT', sent_at: U.isoNow(), lease_until: '', last_error: 'DRYRUN' } });
+        sentCount++;
+      } else if (mode === 'TEST' && !allowList[to]) {
+        results.push({ msgId: r.msg_id, patch: { status: 'CANCELLED', lease_until: '', last_error: 'TEST_FILTERED' } });
+      } else {
+        try {
+          Q.Env.sendEmail(to, r.subject, r.text_body, r.html_body, { name: senderName, replyTo: replyTo || undefined });
+          results.push({ msgId: r.msg_id, patch: { status: 'SENT', sent_at: U.isoNow(), lease_until: '', last_error: '' } });
+          sentCount++;
+        } catch (err) {
+          var msgErr = String((err && err.message) || err);
+          if (isQuotaErr(msgErr)) {
+            quotaStopped = true;
+            results.push({ msgId: r.msg_id, patch: { status: 'DEFERRED', lease_until: '', last_error: msgErr.slice(0, 200) } });
+            deferredCount++;
+          } else if ((Number(r.attempts) || 0) >= cfg.maxAttempts) {
+            results.push({ msgId: r.msg_id, patch: { status: 'FAILED', lease_until: '', last_error: msgErr.slice(0, 200) } });
+            failedCount++;
+          } else {
+            var backoffMs = 5 * Math.pow(2, Number(r.attempts) || 1) * 60000;
+            var nb = new Date(Q.Env.now().getTime() + backoffMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
+            results.push({ msgId: r.msg_id, patch: { status: 'PENDING', not_before: nb, lease_until: '', last_error: msgErr.slice(0, 200) } });
+          }
+        }
+      }
+      if (results.length >= 5) flushResults();
+    }
+    flushResults();
+
+    // 3) Cảnh báo quản trị viên khi quota còn thấp (tối đa 1 lần/ngày).
+    var quotaAfter = Q.Env.quotaLeft ? Q.Env.quotaLeft() : quota;
+    if (mode !== 'DRYRUN' && quotaAfter < cfg.alertAt) {
+      var adminEmail = cfgStr('ADMIN_EMAIL', '');
+      var alertKey = 'ADMIN_ALERT|' + compactYmd(todayVn);
+      if (adminEmail && EMAIL_RE.test(adminEmail)) {
+        Q.Env.lock(function () {
+          Q.Repo.resetTables(['EmailOutbox']);
+          if (!Q.Repo.outbox.byKey(alertKey)) {
+            var rowsNow = Q.Repo.outbox.all();
+            var alertMsg = Ext.formatAdminAlertEmail({
+              quotaLeft: quotaAfter, alertAt: cfg.alertAt,
+              pending: rowsNow.filter(function (x) { return x.status === 'PENDING'; }).length,
+              deferred: rowsNow.filter(function (x) { return x.status === 'DEFERRED'; }).length,
+              failed: rowsNow.filter(function (x) { return x.status === 'FAILED'; }).length,
+              lastRun: U.isoNow(), appUrl: cfgStr('APP_URL', '')
+            });
+            Q.Repo.beginBatch();
+            Mail.enqueue([{ dedupeKey: alertKey, kind: 'ADMIN_ALERT', priority: 1, to: adminEmail, subject: alertMsg.subject, text: alertMsg.text }]);
+            try {
+              Q.Env.sendEmail(adminEmail, alertMsg.subject, alertMsg.text, '', { name: senderName });
+              var rec = Q.Repo.outbox.byKey(alertKey);
+              if (rec) Q.Repo.outbox.update(rec.msg_id, { status: 'SENT', sent_at: U.isoNow(), attempts: 1 });
+            } catch (e) { /* bỏ qua nếu hết hẳn quota */ }
+            Q.Repo.commitBatch();
+            Q.Env.flush();
+          }
+        });
+      }
+    }
+
+    return { sent: sentCount, failed: failedCount, deferred: deferredCount, quotaLeft: quotaAfter };
+  };
+
+  /** Trả về trạng thái thư mới nhất cho danh sách taskIds (dùng cho giao diện Đợt 2). */
+  Mail.status = function (ctx, p) {
+    P.require(ctx, 'task.view');
+    var ids = Array.isArray(p && p.taskIds) ? p.taskIds.slice(0, 100) : [];
+    var out = {};
+    ids.forEach(function (tid) {
+      var rows = Q.Repo.outbox.forTask(tid);
+      if (!rows.length) return;
+      var latest = rows[rows.length - 1];
+      out[tid] = { msgId: latest.msg_id, kind: latest.kind, status: latest.status || 'PENDING', sentAt: latest.sent_at || null, lastError: latest.last_error || '' };
+    });
+    return { items: out };
+  };
+
+  /** Đặt cờ gửi lại một thư FAILED (chỉ Admin hoặc người có quyền task.update). */
+  Mail.retry = function (ctx, p, meta) {
+    if (ctx.role !== 'Admin' && !P.has(ctx, 'task.update')) U.fail('FORBIDDEN', 'Bạn không có quyền gửi lại thư.');
+    var rec = Q.Repo.outbox.find(p && p.msgId);
+    if (!rec) U.fail('NOT_FOUND', 'Không tìm thấy thư.');
+    if (rec.status !== 'FAILED') U.fail('CONFLICT', 'Chỉ có thể gửi lại thư đang ở trạng thái Lỗi.');
+    Q.Repo.outbox.update(rec.msg_id, { retry_requested: 'Y' });
+    Q.Audit.log(ctx, 'mail.retry', 'EmailOutbox', rec.msg_id, 'evt-mail.retry-' + meta.requestId);
+    return { ok: true, msgId: rec.msg_id };
+  };
+
+  /** Thống kê hàng đợi & quota cho Admin. */
+  Mail.adminStats = function (ctx) {
+    P.require(ctx, 'user.manage');
+    var rows = Q.Repo.outbox.all();
+    var counts = { pending: 0, processing: 0, sent: 0, failed: 0, deferred: 0, cancelled: 0 };
+    var failedList = [];
+    rows.forEach(function (r) {
+      var k = String(r.status || 'PENDING').toLowerCase();
+      if (counts[k] !== undefined) counts[k]++;
+      if (r.status === 'FAILED') {
+        failedList.push({ msgId: r.msg_id, kind: r.kind, taskId: r.task_id, to: r.recipient_email, lastError: r.last_error, createdAt: r.created_at });
+      }
+    });
+    return {
+      quotaLeft: Q.Env.quotaLeft ? Q.Env.quotaLeft() : null,
+      counts: counts,
+      failed: failedList.slice(-30).reverse()
+    };
+  };
+
+  /** Chính người dùng bật/tắt nhận thư (email_optout). */
+  Mail.updateNotify = function (ctx, p, meta) {
+    var optOut = U.bool(p && p.emailOptOut) ? 'Y' : '';
+    Q.Repo.users.update(ctx.user.user_id, { email_optout: optOut, updated_at: U.isoNow() });
+    Q.UserCache.clear(ctx.user.email);
+    Q.Audit.log(ctx, 'user.updateNotify', 'User', ctx.user.user_id, 'evt-user.notify-' + meta.requestId);
+    return { emailOptOut: optOut === 'Y' };
+  };
+})(QLCV);
+
 /* ---- 80_Pipeline.js ---- */
 /**
  * Lớp giao tiếp: đường xử lý chung của mọi request (không biết tới từng action cụ thể).
@@ -3406,16 +4022,16 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
     'task.list': { fn: Q.TaskService.list },
     'task.get': { fn: Q.TaskService.get },
-    'task.create': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'AuditLogs'], fn: Q.TaskService.create },
+    'task.create': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.create },
     'task.update': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'AuditLogs'], fn: Q.TaskService.update },
     'task.start': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'AuditLogs'], fn: Q.TaskService.start },
-    'task.transfer': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'AuditLogs'], fn: Q.TaskService.transfer },
-    'task.setCollaborator': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'AuditLogs'], fn: Q.TaskService.setCollaborator },
-    'task.archive': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'AuditLogs'], fn: Q.TaskService.archive },
-    'task.remind': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'Notifications', 'AuditLogs'], fn: Q.TaskService.remind },
+    'task.transfer': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.transfer },
+    'task.setCollaborator': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.setCollaborator },
+    'task.archive': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.archive },
+    'task.remind': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.remind },
 
     'progress.submit': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'AuditLogs'], fn: Q.ProgressService.submit },
-    'progress.review': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'AuditLogs'], fn: Q.ProgressService.review },
+    'progress.review': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.ProgressService.review },
     'progress.pending': { fn: Q.ProgressService.pending },
 
     'customer.list': { fn: Q.CustomerService.list },
@@ -3435,6 +4051,11 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     'user.list': { fn: Q.UserService.list },
     'user.create': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.UserService.create },
     'user.update': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.UserService.update },
+    'user.updateNotify': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.MailService.updateNotify },
+
+    'mail.status': { fn: Q.MailService.status },
+    'mail.retry': { write: true, tables: ['Users', 'EmailOutbox', 'AuditLogs'], fn: Q.MailService.retry },
+    'admin.mailStats': { fn: Q.MailService.adminStats },
 
     'audit.list': { fn: Q.AuditService.list },
     'audit.clear': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.AuditService.clear },
@@ -3644,7 +4265,7 @@ function doGet(e) { return QLCV.doGet(e); }
   };
 
   Setup.installTriggers = function () {
-    var managed = { dailyBackup: 1, keepWarm: 1, flushPerfLogs: 1, archiveOldLogs: 1 };
+    var managed = { dailyBackup: 1, keepWarm: 1, flushPerfLogs: 1, archiveOldLogs: 1, buildDigest: 1, dispatchMail: 1 };
     ScriptApp.getProjectTriggers().forEach(function (tr) {
       if (managed[tr.getHandlerFunction()]) ScriptApp.deleteTrigger(tr);
     });
@@ -3652,6 +4273,8 @@ function doGet(e) { return QLCV.doGet(e); }
     ScriptApp.newTrigger('keepWarm').timeBased().everyMinutes(5).create();
     ScriptApp.newTrigger('flushPerfLogs').timeBased().everyMinutes(5).create();
     ScriptApp.newTrigger('archiveOldLogs').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
+    ScriptApp.newTrigger('buildDigest').timeBased().everyDays(1).atHour(7).nearMinute(45).create();
+    ScriptApp.newTrigger('dispatchMail').timeBased().everyMinutes(10).create();
   };
 
   Setup.showConfig = function () {
@@ -3747,6 +4370,8 @@ function trimAllSheets() { return QLCV.Setup.trimAllSheets(); }
 function flushPerfLogs() { return QLCV.Perf ? QLCV.Perf.flush() : { flushed: 0 }; }
 function perfReport() { var r = QLCV.Perf ? QLCV.Perf.report() : null; console.log(JSON.stringify(r, null, 2)); return r; }
 function keepWarm() { return QLCV.Config.VERSION; }
+function buildDigest() { return QLCV.MailService ? QLCV.MailService.buildDigest() : { queued: 0 }; }
+function dispatchMail() { return QLCV.MailService ? QLCV.MailService.dispatch() : { sent: 0 }; }
 function onEdit(e) {
   try {
     if (e && e.range && QLCV.SheetDriver && QLCV.SheetDriver.invalidate) {
@@ -4110,7 +4735,8 @@ QLCV.SeedData = {
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
     "updated_at": "2026-10-13T07:50:00Z",
-    "phone": ""
+    "phone": "",
+    "email_optout": ""
    },
    {
     "user_id": "USR-002",
@@ -4122,7 +4748,8 @@ QLCV.SeedData = {
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
     "updated_at": "2026-10-13T07:50:00Z",
-    "phone": ""
+    "phone": "",
+    "email_optout": ""
    },
    {
     "user_id": "USR-003",
@@ -4134,7 +4761,8 @@ QLCV.SeedData = {
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
     "updated_at": "2026-10-13T07:50:00Z",
-    "phone": ""
+    "phone": "",
+    "email_optout": ""
    },
    {
     "user_id": "USR-004",
@@ -4146,7 +4774,8 @@ QLCV.SeedData = {
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
     "updated_at": "2026-10-13T07:50:00Z",
-    "phone": ""
+    "phone": "",
+    "email_optout": ""
    },
    {
     "user_id": "USR-005",
@@ -4158,7 +4787,8 @@ QLCV.SeedData = {
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
     "updated_at": "2026-10-13T07:50:00Z",
-    "phone": ""
+    "phone": "",
+    "email_optout": ""
    },
    {
     "user_id": "USR-006",
@@ -4170,7 +4800,8 @@ QLCV.SeedData = {
     "status": "active",
     "created_at": "2026-10-13T07:50:00Z",
     "updated_at": "2026-10-13T07:50:00Z",
-    "phone": ""
+    "phone": "",
+    "email_optout": ""
    },
    {
     "user_id": "USR-007",
@@ -4182,7 +4813,8 @@ QLCV.SeedData = {
     "status": "inactive",
     "created_at": "2026-10-13T07:50:00Z",
     "updated_at": "2026-10-13T07:50:00Z",
-    "phone": ""
+    "phone": "",
+    "email_optout": ""
    }
   ],
   "Customers": [
@@ -4677,7 +5309,7 @@ function benchPerformance(spreadsheetId) { return QLCV.Bench.run(spreadsheetId);
   'use strict';
   if (typeof SpreadsheetApp !== 'undefined') return;   // đang ở Apps Script: bỏ qua
 
-  var props = {}, cache = {}, fixed = null, tables = {}, clock = 0, flushHook = null, outbox = { emails: [], sms: [] };
+  var props = {}, cache = {}, fixed = null, tables = {}, clock = 0, flushHook = null, outbox = { emails: [], sms: [] }, mailQuota = 100;
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
@@ -4701,7 +5333,14 @@ function benchPerformance(spreadsheetId) { return QLCV.Bench.run(spreadsheetId);
     sha256: function (s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return 'h' + (h >>> 0).toString(16); },
     fetchJson: function () { return { status: 503, json: null }; },
     postJson: function (url, payload) { outbox.sms.push({ url: url, payload: payload }); return { status: 200, json: { ok: true } }; },
-    sendEmail: function (to, subject, body, htmlBody) { outbox.emails.push({ to: to, subject: subject, body: body, htmlBody: htmlBody }); return true; },
+    sendEmail: function (to, subject, body, htmlBody, opts) {
+      if (mailQuota <= 0) throw new Error('Service invoked too many times for one day: email');
+      mailQuota--;
+      outbox.emails.push({ to: to, subject: subject, body: body, htmlBody: htmlBody, name: opts && opts.name, replyTo: opts && opts.replyTo });
+      return true;
+    },
+    quotaLeft: function () { return mailQuota; },
+    setQuotaLeft: function (n) { mailQuota = Number(n); },
     uuid: function () { return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }); },
     log: function () {},
     logError: function (o) { if (Q.Env.verbose) console.error(JSON.stringify(o)); },
@@ -4720,7 +5359,7 @@ function benchPerformance(spreadsheetId) { return QLCV.Bench.run(spreadsheetId);
   Q.Dev = {
     /** Nạp lại dữ liệu mẫu (đồng bộ với tab trong Google Sheets). */
     reset: function () {
-      tables = {}; cache = {}; outbox = { emails: [], sms: [] };
+      tables = {}; cache = {}; outbox = { emails: [], sms: [] }; mailQuota = 100;
       Q.Schema.names.forEach(function (t) { tables[t] = []; });
       var R = Q.SeedData.reference, D = Q.SeedData.demo;
       Object.keys(R).forEach(function (t) { tables[t] = clone(R[t]); });
