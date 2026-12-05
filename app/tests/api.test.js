@@ -773,3 +773,44 @@ test('Email Thông báo nhóm (BROADCAST): nội dung đầy đủ, sender_name/
   assert.ok(getRes.mailStatus);
   assert.equal(getRes.mailStatus.status, 'PENDING');
 });
+
+test('Admin Lưu trữ & Xóa EmailOutbox (Lựa chọn A): phân quyền, bắt buộc xuất file, chỉ xóa SENT/CANCELLED, giữ PENDING', () => {
+  const { Q, call } = fresh();
+  ok(call(KSV, 'notification.broadcastUnit', { message: 'Thông báo cần gửi' }));
+  Q.Env.setQuotaLeft(50);
+  const d1 = Q.MailService.dispatch({ ignoreTimeLimit: true });
+  assert.ok(d1.sent >= 1);
+
+  // Tạo thêm 1 thư PENDING chưa gửi
+  const tNew = ok(call(KSV, 'task.create', { customerId: 'CUS-001', title: 'Việc mới chờ gửi', priority: 'normal', dueAt: dueIn(2), primaryUserId: 'USR-005' })).task;
+  err(call(KSV, 'admin.mailExport', {}), 'FORBIDDEN');
+  err(call(KSV, 'admin.mailClear', { fileName: 'x.xlsx', savedAt: '2026-12-06T00:00:00Z', exportedCount: 1 }), 'FORBIDDEN');
+  err(call(ADMIN, 'admin.mailClear', {}), 'VALIDATION');
+
+  const exp = ok(call(ADMIN, 'admin.mailExport', {}));
+  assert.equal(exp.items.length, d1.sent + 1);
+
+  const clr = ok(call(ADMIN, 'admin.mailClear', {
+    fileName: 'QLCV_EmailOutbox_truoc_xoa.xlsx',
+    filePath: 'Downloads',
+    savedAt: '2026-12-06T00:00:00Z',
+    exportedCount: exp.items.length
+  }, 'rq-mailclr-1'));
+  assert.equal(clr.cleared, d1.sent);
+  assert.equal(clr.kept, 1);
+  assert.equal(clr.replayed, false);
+
+  const replay = ok(call(ADMIN, 'admin.mailClear', {
+    fileName: 'QLCV_EmailOutbox_truoc_xoa.xlsx',
+    filePath: 'Downloads',
+    savedAt: '2026-12-06T00:00:00Z',
+    exportedCount: exp.items.length
+  }, 'rq-mailclr-1'));
+  assert.equal(replay.replayed, true);
+
+  const st = ok(call(KSV, 'mail.status', { taskIds: [tNew.taskId] })).items[tNew.taskId];
+  assert.equal(st.status, 'PENDING');
+
+  const aud = ok(call(ADMIN, 'audit.list', { action: 'mail.clearOutbox' }));
+  assert.equal(aud.items.length, 1);
+});

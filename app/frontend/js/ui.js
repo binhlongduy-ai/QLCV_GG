@@ -31,6 +31,7 @@ export const L = {
     'notification.broadcastUnit': 'Thông báo nhóm',
     'notification.support': 'Gửi hỗ trợ tới Admin',
     'mail.retry': 'Gửi lại email',
+    'mail.clearOutbox': 'Xuất & xóa EmailOutbox',
     'user.updateNotify': 'Cài đặt nhận email'
   }
 };

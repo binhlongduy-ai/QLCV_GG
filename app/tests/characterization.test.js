@@ -119,6 +119,8 @@ const SCENARIO = [
   [ADMIN, 'user.options', {}],
   [C1, 'mail.status', { taskIds: ['TSK-001'] }],
   [ADMIN, 'admin.mailStats', {}],
+  [ADMIN, 'admin.mailExport', {}],
+  [ADMIN, 'admin.mailClear', {}],
   [C1, 'user.updateNotify', { emailOptOut: true }],
   [C1, 'user.updateNotify', { emailOptOut: false }],
   [ADMIN, 'mail.retry', { msgId: 'MSG-404' }],

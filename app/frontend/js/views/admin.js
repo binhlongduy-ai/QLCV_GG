@@ -321,8 +321,58 @@ export async function adminSystemView(app, root) {
     };
     const mc = (mail && mail.counts) || {};
     const mailWarn = (mail && (mail.error || mail.warning)) || '';
+    const outboxCols = ['Mã thư', 'Loại', 'Mã CV', 'Người nhận', 'Tiêu đề', 'Trạng thái', 'Số lần thử', 'Giờ gửi', 'Lỗi', 'Tên người gửi', 'Reply-To', 'Ngày tạo'];
+    const mapOutboxRow = (x) => [x.msgId, x.kind, x.taskId, x.to, x.subject, x.status, x.attempts, x.sentAt ? fmtDateTime(x.sentAt) : '', x.lastError, x.senderName, x.replyTo, fmtDateTime(x.createdAt)];
+    const exportOutboxOnly = async (btn) => {
+      const orig = btn.textContent;
+      btn.disabled = true; btn.textContent = 'Đang xuất…';
+      try {
+        const res = await api.call('admin.mailExport');
+        const items = (res && res.items) || [];
+        exportFile({ filenameBase: 'QLCV_EmailOutbox', format: 'xlsx', sheetName: 'EmailOutbox', headers: outboxCols, rows: items.map(mapOutboxRow) });
+        toast(`Đã xuất ${items.length} dòng EmailOutbox (.xlsx)`, 'ok');
+      } catch (e) { toast(e.message || 'Không xuất được EmailOutbox', 'error'); }
+      finally { btn.disabled = false; btn.textContent = orig; }
+    };
+    const archiveAndClearOutbox = async (btn) => {
+      const okConfirm = await confirmDialog(
+        'Lưu trữ & Xóa EmailOutbox',
+        'Hệ thống BẮT BUỘC xuất toàn bộ bảng EmailOutbox ra file Excel (.xlsx) trước khi xóa. Sau khi lưu file, hệ thống chỉ xóa các thư đã kết thúc (SENT, CANCELLED) và tự động giữ lại các thư đang chờ/lỗi (PENDING, PROCESSING, DEFERRED, FAILED). Bạn có chắc muốn tiếp tục?',
+        'Xuất file & Xóa thư đã xong',
+        true
+      );
+      if (!okConfirm) return;
+      const orig = btn.textContent;
+      btn.disabled = true; btn.textContent = 'Đang xuất file…';
+      try {
+        const res = await api.call('admin.mailExport');
+        const items = (res && res.items) || [];
+        const saved = await saveExportFile({
+          filenameBase: 'QLCV_EmailOutbox_truoc_xoa',
+          format: 'xlsx',
+          sheetName: 'EmailOutbox',
+          headers: outboxCols,
+          rows: items.map(mapOutboxRow)
+        });
+        if (saved.cancelled) { toast('Đã hủy xóa EmailOutbox do chưa lưu file.', 'info'); return; }
+        btn.textContent = 'Đang xóa…';
+        const clr = await api.call('admin.mailClear', {
+          fileName: saved.fileName,
+          filePath: saved.filePath,
+          savedAt: saved.savedAt,
+          exportedCount: items.length
+        });
+        toast(`Đã lưu trữ ${items.length} dòng, xóa ${clr.cleared} thư đã xong (giữ ${clr.kept} thư chờ/lỗi).`, 'ok');
+        reload();
+      } catch (e) { toast(e.message || 'Không thể xóa EmailOutbox', 'error'); }
+      finally { btn.disabled = false; btn.textContent = orig; }
+    };
     const mailCard = h('div', { class: 'card' },
-      h('div', { class: 'page-h' }, h('h3', null, 'Hàng đợi Email & Quota Gmail'), h('button', { class: 'btn sm', onclick: reload }, 'Làm mới')),
+      h('div', { class: 'page-h' }, h('h3', null, 'Hàng đợi Email & Quota Gmail'),
+        h('div', { class: 'actions' },
+          h('button', { class: 'btn sm', onclick: (e) => exportOutboxOnly(e.currentTarget) }, 'Xuất .xlsx'),
+          h('button', { class: 'btn sm danger', onclick: (e) => archiveAndClearOutbox(e.currentTarget) }, 'Lưu trữ & Xóa'),
+          h('button', { class: 'btn sm', onclick: reload }, 'Làm mới'))),
       mailWarn && h('p', { class: 'notice bad' }, mailWarn),
       h('div', { class: 'kpis' },
         kpi('Quota Gmail còn lại', mail && mail.quotaLeft !== null && mail.quotaLeft !== undefined ? mail.quotaLeft : '—', { tone: mail && mail.quotaLeft !== null && mail.quotaLeft < 15 ? 'late' : undefined }),

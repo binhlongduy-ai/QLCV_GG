@@ -540,6 +540,55 @@
     };
   };
 
+  /** Xuất toàn bộ danh sách EmailOutbox để Admin lưu trữ trước khi xóa (chỉ Admin). */
+  Mail.adminExport = function (ctx) {
+    P.require(ctx, 'user.manage');
+    var rows = Q.Repo.outbox.all();
+    return {
+      items: rows.map(function (r) {
+        return {
+          msgId: r.msg_id,
+          kind: r.kind,
+          taskId: r.task_id || '',
+          to: r.recipient_email,
+          subject: r.subject || '',
+          status: r.status || 'PENDING',
+          attempts: Number(r.attempts) || 0,
+          sentAt: r.sent_at || '',
+          lastError: r.last_error || '',
+          senderName: r.sender_name || '',
+          replyTo: r.reply_to || '',
+          createdAt: r.created_at || ''
+        };
+      })
+    };
+  };
+
+  /** Lưu trữ & xóa các thư đã kết thúc (SENT, CANCELLED) trong EmailOutbox; giữ lại thư chờ/lỗi (Lựa chọn A). */
+  Mail.adminClear = function (ctx, p, meta) {
+    P.require(ctx, 'user.manage');
+    var key = 'evt-mail.clearOutbox-' + meta.requestId;
+    var dup = Q.Audit.find(key);
+    if (dup) {
+      return { cleared: 0, kept: Q.Repo.outbox.count(), replayed: true };
+    }
+    var fileName = U.str(p && p.fileName, { field: 'fileName', label: 'Tên file đã xuất', required: true, max: 200 });
+    var filePath = U.str(p && p.filePath, { field: 'filePath', label: 'Đường dẫn / nơi lưu', max: 300 }) || 'Thư mục Tải xuống (Downloads)';
+    var savedAt = U.str(p && p.savedAt, { field: 'savedAt', label: 'Ngày giờ lưu file', required: true, max: 60 });
+    var exportedCount = Math.max(0, parseInt(p && p.exportedCount, 10) || 0);
+
+    var all = Q.Repo.outbox.all().map(function (r) { return Object.assign({}, r); });
+    var kept = all.filter(function (r) { return r.status !== 'SENT' && r.status !== 'CANCELLED'; });
+    var cleared = all.length - kept.length;
+    if (cleared > 0) {
+      Q.Repo.outbox.clearAll();
+      if (kept.length) Q.Repo.outbox.insertMany(kept);
+    }
+    var info = fileName + ' | ' + filePath + ' | ' + savedAt + ' (xuất ' + exportedCount + ', xóa ' + cleared + ', giữ ' + kept.length + ')';
+    Q.Audit.log(ctx, 'mail.clearOutbox', 'EmailOutboxExport', info, key);
+    return { cleared: cleared, kept: kept.length, replayed: false };
+  };
+
   /** Chính người dùng bật/tắt nhận thư (email_optout). */
   Mail.updateNotify = function (ctx, p, meta) {
     var optOut = U.bool(p && p.emailOptOut) ? 'Y' : '';

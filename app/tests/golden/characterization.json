@@ -9,7 +9,7 @@
    "status": "ok",
    "app": "QLCV_CBTD",
    "version": "1.1.0",
-   "buildId": "e814f41-20261205",
+   "buildId": "3344805-20261205",
    "runtime": "memory",
    "time": "2026-10-13T12:00:00Z"
   },
@@ -62,7 +62,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "e814f41-20261205"
+   "buildId": "3344805-20261205"
   },
   "error": null
  },
@@ -108,7 +108,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "e814f41-20261205"
+   "buildId": "3344805-20261205"
   },
   "error": null
  },
@@ -147,7 +147,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "e814f41-20261205"
+   "buildId": "3344805-20261205"
   },
   "error": null
  },
@@ -189,7 +189,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "e814f41-20261205"
+   "buildId": "3344805-20261205"
   },
   "error": null
  },
@@ -3143,6 +3143,145 @@
   "error": null
  },
  {
+  "who": "admin@example.com",
+  "action": "admin.mailExport",
+  "params": {},
+  "requestId": null,
+  "ok": true,
+  "data": {
+   "items": [
+    {
+     "msgId": "MSG-001",
+     "kind": "ASSIGN",
+     "taskId": "TSK-005",
+     "to": "cbtd01@example.com",
+     "subject": "[QLCV] Giao việc mới: Việc mới của CBTD01 (hạn 30/11/2026)",
+     "status": "PENDING",
+     "attempts": 0,
+     "sentAt": "",
+     "lastError": "",
+     "senderName": "",
+     "replyTo": "",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "msgId": "MSG-002",
+     "kind": "REMIND",
+     "taskId": "TSK-001",
+     "to": "cbtd01@example.com",
+     "subject": "[QLCV] Nhắc việc: Thẩm định hồ sơ mẫu A – còn 7 ngày",
+     "status": "PENDING",
+     "attempts": 0,
+     "sentAt": "",
+     "lastError": "",
+     "senderName": "",
+     "replyTo": "",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "msgId": "MSG-003",
+     "kind": "REMIND",
+     "taskId": "TSK-001",
+     "to": "cbtd02@example.com",
+     "subject": "[QLCV] Nhắc việc: Thẩm định hồ sơ mẫu A – còn 7 ngày",
+     "status": "PENDING",
+     "attempts": 0,
+     "sentAt": "",
+     "lastError": "",
+     "senderName": "",
+     "replyTo": "",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "msgId": "MSG-004",
+     "kind": "BROADCAST",
+     "taskId": "",
+     "to": "admin@example.com",
+     "subject": "[QLCV] Thông báo nhóm (DV-THU-NGHIEM) – KSV mẫu 01",
+     "status": "PENDING",
+     "attempts": 0,
+     "sentAt": "",
+     "lastError": "",
+     "senderName": "KSV mẫu 01 (QLCV CBTD)",
+     "replyTo": "ksv01@example.com",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "msgId": "MSG-005",
+     "kind": "BROADCAST",
+     "taskId": "",
+     "to": "bgd@example.com",
+     "subject": "[QLCV] Thông báo nhóm (DV-THU-NGHIEM) – KSV mẫu 01",
+     "status": "PENDING",
+     "attempts": 0,
+     "sentAt": "",
+     "lastError": "",
+     "senderName": "KSV mẫu 01 (QLCV CBTD)",
+     "replyTo": "ksv01@example.com",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "msgId": "MSG-006",
+     "kind": "BROADCAST",
+     "taskId": "",
+     "to": "cbtd01@example.com",
+     "subject": "[QLCV] Thông báo nhóm (DV-THU-NGHIEM) – KSV mẫu 01",
+     "status": "PENDING",
+     "attempts": 0,
+     "sentAt": "",
+     "lastError": "",
+     "senderName": "KSV mẫu 01 (QLCV CBTD)",
+     "replyTo": "ksv01@example.com",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "msgId": "MSG-007",
+     "kind": "BROADCAST",
+     "taskId": "",
+     "to": "cbtd02@example.com",
+     "subject": "[QLCV] Thông báo nhóm (DV-THU-NGHIEM) – KSV mẫu 01",
+     "status": "PENDING",
+     "attempts": 0,
+     "sentAt": "",
+     "lastError": "",
+     "senderName": "KSV mẫu 01 (QLCV CBTD)",
+     "replyTo": "ksv01@example.com",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "msgId": "MSG-008",
+     "kind": "BROADCAST",
+     "taskId": "",
+     "to": "cbtd03@example.com",
+     "subject": "[QLCV] Thông báo nhóm (DV-THU-NGHIEM) – KSV mẫu 01",
+     "status": "PENDING",
+     "attempts": 0,
+     "sentAt": "",
+     "lastError": "",
+     "senderName": "KSV mẫu 01 (QLCV CBTD)",
+     "replyTo": "ksv01@example.com",
+     "createdAt": "2026-10-13T12:00:00Z"
+    }
+   ]
+  },
+  "error": null
+ },
+ {
+  "who": "admin@example.com",
+  "action": "admin.mailClear",
+  "params": {},
+  "requestId": null,
+  "ok": false,
+  "data": null,
+  "error": {
+   "code": "VALIDATION",
+   "message": "Tên file đã xuất là bắt buộc.",
+   "details": {
+    "field": "fileName"
+   }
+  }
+ },
+ {
   "who": "cbtd01@example.com",
   "action": "user.updateNotify",
   "params": {
@@ -5716,7 +5855,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "e814f41-20261205"
+    "buildId": "3344805-20261205"
    },
    "initial": {
     "adminUsers": {
@@ -5820,7 +5959,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "e814f41-20261205"
+    "buildId": "3344805-20261205"
    },
    "initial": {
     "overview": {
@@ -6048,7 +6187,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "e814f41-20261205"
+    "buildId": "3344805-20261205"
    },
    "initial": {
     "reviews": {
@@ -6096,7 +6235,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "e814f41-20261205"
+    "buildId": "3344805-20261205"
    },
    "initial": {
     "tasks": {
