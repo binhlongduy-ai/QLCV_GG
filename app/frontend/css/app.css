@@ -26,6 +26,9 @@ p{margin:.4rem 0} ul.plain,ol.timeline{list-style:none;margin:0;padding:0}
 .userbox .btn{background:transparent;color:#fff;border-color:rgba(255,255,255,.5)}
 main{max-width:1180px;margin:0 auto;padding:1rem 1rem 3rem;outline:none}
 .page-h{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap;margin-bottom:.4rem} .page-h h1{margin-bottom:.2rem}
+.page-h-dash{align-items:flex-end;margin-bottom:.75rem}
+.page-h-left{display:flex;align-items:flex-end;gap:.85rem;flex-wrap:wrap}
+.page-h-left h1{margin:0;white-space:nowrap}
 .back{display:inline-block;margin-bottom:.4rem;text-decoration:none;color:var(--muted)}
 
 /* Thành phần */

@@ -12,7 +12,7 @@ const ROLE_GUIDES = {
       ['3. Bắt đầu thực hiện', 'Mở chi tiết công việc ở trạng thái "Chưa làm" → bấm "Bắt đầu thực hiện" để chuyển sang "Đang thực hiện".'],
       ['4. Tự tạo công việc (kể cả từ Chi tiết khách hàng)', 'Bấm "+ Tạo công việc" ở danh sách Công việc, hoặc vào Chi tiết khách hàng → bấm "+ Tạo việc" để tự động điền sẵn đầy đủ thông tin khách hàng. CBTD bắt buộc là Người phụ trách chính; ô "Cán bộ phối hợp" sẽ được làm mờ (khóa) — việc thêm/đổi người phối hợp do KSV đơn vị thực hiện khi phê duyệt hoặc chỉnh phân công.'],
       ['5. Gửi báo cáo tiến độ lũy kế', 'Trong chi tiết công việc → bấm "Gửi tiến độ" → chọn % lũy kế (0–100%) và nhập diễn giải kết quả. Hệ thống sẽ gửi thông báo tới KSV đơn vị và cả Cán bộ phối hợp (hoặc Người phụ trách chính nếu bạn là người phối hợp).'],
-      ['6. Hoàn thành, thông báo & công việc Đã lưu trữ', 'Khi gửi tiến độ 100% và được KSV duyệt, công việc tự động chuyển sang "Đã hoàn thành" (khóa chỉnh sửa). Biểu tượng số đỏ ở mục "Thông báo" báo tin giao việc, kết quả duyệt, tiến độ mới, nhắc việc và Thông báo nhóm từ KSV/BGD. Để xem lại việc cũ đã lưu trữ, chọn Trạng thái → "Đã lưu trữ".'],
+      ['6. Hoàn thành, thông báo & công việc Đã lưu trữ', 'Khi gửi tiến độ 100% và được KSV duyệt, công việc tự động chuyển sang "Đã hoàn thành" (khóa chỉnh sửa). Biểu tượng số đỏ ở mục "Thông báo" báo tin giao việc, kết quả duyệt, tiến độ mới, nhắc việc và Thông báo nhóm từ KSV/BGD. Để xem lại việc cũ đã lưu trữ, chọn Trạng thái → "Đã lưu trữ" (CBTD chỉ có quyền xem, không tự lưu trữ hay khôi phục).'],
       ['7. Khách hàng & Hỗ trợ (Support)', 'Tại mục "Khách hàng", CBTD xem được khách hàng thuộc phạm vi công việc (kèm Email, Mã số thuế doanh nghiệp). Khi cần báo lỗi hoặc nhờ Admin hỗ trợ, bấm nút "Support" ở góc trên màn hình Hướng dẫn sử dụng.']
     ]
   },
@@ -26,7 +26,7 @@ const ROLE_GUIDES = {
       ['3. Giao việc nhanh từ Khách hàng & chọn Người phối hợp', 'Vào "Công việc" → "+ Tạo công việc", hoặc vào "Khách hàng" → Chi tiết khách hàng → bấm "+ Tạo việc" để tự động điền thông tin KH và chọn "Phụ trách chính" trong danh sách CBTD/KSV cùng đơn vị. Danh sách "Cán bộ phối hợp" gồm toàn bộ KSV/CBTD cùng đơn vị cộng thêm toàn bộ cán bộ đơn vị Thẩm Định.'],
       ['4. Chuyển giao người chính & Khôi phục việc Đã lưu trữ', 'Trong chi tiết công việc đang mở, KSV chuyển giao được cho KSV/CBTD cùng đơn vị. Tại danh sách Công việc, lọc Trạng thái → "Đã lưu trữ" để xem các việc đã lưu trữ; bấm "Khôi phục" để mở lại, giữ nguyên trạng thái & tỷ lệ hoàn thành cuối, giao lại cho CBTD và tự động khôi phục khách hàng nếu khách hàng đang bị lưu trữ.'],
       ['5. Tổng quan đơn vị, cột Lưu trữ & Nhắc việc Email/SMS', 'Vào "Tổng quan" để xem KPI đơn vị, % hoàn thành việc đang thực hiện và bảng "Khối lượng theo cán bộ phụ trách" (gồm Đang mở, Quá hạn, Lưu trữ). Với các việc "Ưu tiên cao" hoặc "Quá hạn", bấm "Nhắc việc" để gửi thông báo app kèm Email và SMS/Zalo tới CBTD phụ trách và người phối hợp.'],
-      ['6. Thông báo nhóm & Hỗ trợ (Support)', 'Tại mục "Thông báo", KSV có nút "+ Thông báo nhóm" để đẩy thông báo tới toàn bộ cán bộ đang hoạt động trong cùng đơn vị. Khi cần liên hệ Admin, bấm nút "Support" ở góc trên trang Hướng dẫn sử dụng.'],
+      ['6. Thông báo nhóm & Hỗ trợ (Support)', 'KSV có nút "+ Thông báo nhóm" ở cả góc trái màn hình "Tổng quan" và trong tab "Thông báo" để đẩy thông báo tới toàn bộ cán bộ đang hoạt động trong cùng đơn vị. Khi cần liên hệ Admin, bấm nút "Support" ở góc trên trang Hướng dẫn sử dụng.'],
       ['7. Quản lý Khách hàng (Email, MST, Xử lý nợ)', 'Vào "Khách hàng" → "+ Thêm khách hàng" hoặc Sửa (chỉ xem được khách hàng thuộc đơn vị mình). Hỗ trợ lưu Email, Mã số thuế & Người đại diện (cho Doanh nghiệp) và phân nhóm "Xử lý nợ".']
     ]
   },
@@ -36,7 +36,7 @@ const ROLE_GUIDES = {
     startView: 'Tổng quan (#/dashboard)',
     steps: [
       ['1. Lọc Dashboard Tổng quan theo Đơn vị & cột Lưu trữ', 'Tại "Tổng quan", BGD có thể xem toàn bộ chi nhánh hoặc lọc theo từng đơn vị (BGD, KHDN, KHCN, Thẩm Định, PGD 01/02/03/05). Các việc Đang thực hiện hiển thị kèm % hoàn thành và bảng khối lượng cán bộ có đủ 3 cột: Đang mở, Quá hạn, Lưu trữ.'],
-      ['2. Chỉ đạo, Nhắc việc Email/SMS & Thông báo nhóm', 'Tại "Công việc ưu tiên cần chỉ đạo" (hoặc "Sắp đến hạn" / chi tiết công việc), bấm "Nhắc việc" trên các việc Mức ưu tiên Cao hoặc Quá hạn để gửi thông báo app + Email + SMS/Zalo. Tại mục "Thông báo", BGD có nút "+ Thông báo nhóm" để chọn đơn vị và đẩy thông báo tới toàn bộ cán bộ trong đơn vị đó.'],
+      ['2. Chỉ đạo, Nhắc việc Email/SMS & Thông báo nhóm', 'Tại "Công việc ưu tiên cần chỉ đạo" (hoặc "Sắp đến hạn" / chi tiết công việc), bấm "Nhắc việc" trên các việc Mức ưu tiên Cao hoặc Quá hạn để gửi thông báo app + Email + SMS/Zalo. BGD có nút "+ Thông báo nhóm" ở cả góc trái màn hình "Tổng quan" (mặc định lấy theo đơn vị đang lọc) và trong tab "Thông báo" để chọn đơn vị và đẩy thông báo tới toàn bộ cán bộ trong đơn vị đó.'],
       ['3. Giao việc toàn hệ thống & từ Chi tiết khách hàng', 'Có thể bấm "+ Tạo công việc" (hoặc "+ Tạo việc" ngay tại Chi tiết khách hàng để điền sẵn thông tin KH) để giao việc cho toàn bộ KSV và CBTD ở mọi đơn vị. Danh sách Người phối hợp gồm KSV/CBTD cùng đơn vị với người phụ trách chính + toàn bộ cán bộ Thẩm Định.'],
       ['4. Chuyển giao, Khôi phục việc Đã lưu trữ & Support', 'Giám đốc có quyền "Chuyển giao người chính", lọc Trạng thái → "Đã lưu trữ" để "Khôi phục" công việc (giữ nguyên trạng thái & tỷ lệ hoàn thành cuối, giao lại CBTD và đồng thời khôi phục khách hàng nếu đang lưu trữ). Khi cần báo Admin, bấm nút "Support" trên trang Hướng dẫn sử dụng.']
     ]
@@ -83,8 +83,8 @@ function renderMobileInstallSection() {
 
 function renderFaqSection() {
   const faqs = [
-    ['1. Phân quyền xem dữ liệu giữa "Tổng quan" và "Công việc" khác nhau thế nào?',
-      '• Ban Giám đốc (BGD): xem toàn chi nhánh và lọc được theo từng đơn vị ở màn hình Tổng quan; xem toàn bộ Công việc & Khách hàng.\n• Kiểm soát viên (KSV): chỉ giao việc, theo dõi, kiểm soát, nhắc việc và duyệt báo cáo của các KSV/CBTD cùng đơn vị mình.\n• CBTD: ở màn hình "Tổng quan" được xem số liệu chung của đơn vị mình (tương đương KSV) để nắm tiến độ phòng; ở màn hình "Công việc" và "Khách hàng" chỉ xem các công việc mình là Phụ trách chính hoặc Cán bộ phối hợp (hợp công).'],
+    ['1. Phân quyền xem dữ liệu giữa "Tổng quan", "Công việc" và "Khách hàng" khác nhau thế nào?',
+      '• Ban Giám đốc (BGD): xem toàn chi nhánh và lọc được theo từng đơn vị ở màn hình Tổng quan; xem toàn bộ Công việc & Khách hàng.\n• Kiểm soát viên (KSV): chỉ giao việc, theo dõi, kiểm soát, nhắc việc và duyệt báo cáo của các KSV/CBTD cùng đơn vị; xem được toàn bộ Khách hàng thuộc đơn vị mình.\n• CBTD: ở màn hình "Tổng quan" được xem số liệu chung của đơn vị mình (tương đương KSV) để nắm tiến độ phòng; ở màn hình "Công việc" và "Khách hàng" chỉ xem các công việc mình là Phụ trách chính hoặc Cán bộ phối hợp (hợp công) và các Khách hàng gắn với các công việc đó.'],
     ['2. Ai có thể được giao việc và chuyển giao công việc?',
       '• Ban Giám đốc (BGD) có quyền giao việc cho toàn bộ KSV và CBTD trên toàn hệ thống.\n• KSV chỉ được giao việc cho KSV khác hoặc CBTD thuộc cùng đơn vị mình.\n• CBTD khi tự tạo việc chỉ được tạo cho chính mình làm Phụ trách chính.\n• Chuyển giao người phụ trách chính: chỉ được chuyển giao cho KSV hoặc CBTD trong cùng đơn vị với người phụ trách hiện tại.'],
     ['3. Vì sao ô "Cán bộ phối hợp" bị mờ khi CBTD tự tạo công việc?',
@@ -94,7 +94,7 @@ function renderFaqSection() {
     ['5. Khi gửi tiến độ thì những ai nhận được thông báo?',
       'Hệ thống tự động gửi thông báo tới KSV cùng đơn vị (để duyệt), và đồng thời gửi tới cả Cán bộ phối hợp / Người phụ trách chính còn lại của công việc (trừ chính người gửi).'],
     ['6. Chức năng "Nhắc việc" hoạt động như thế nào?',
-      'BGD và KSV có nút "Nhắc việc" tại Dashboard Tổng quan và Chi tiết công việc đối với các việc đang mở có Mức ưu tiên Cao hoặc đang Quá hạn. Khi bấm gửi nhắc việc, hệ thống đẩy thông báo cảnh báo trực tiếp tới cả CBTD phụ trách chính và Cán bộ phối hợp.'],
+      'BGD và KSV có nút "Nhắc việc" tại Dashboard Tổng quan và Chi tiết công việc đối với các việc đang mở có Mức ưu tiên Cao hoặc đang Quá hạn. Khi bấm gửi nhắc việc, hệ thống đẩy thông báo trong app + Email (có nút mở thẳng công việc) tới CBTD phụ trách chính, Cán bộ phối hợp và toàn bộ KSV cùng đơn vị; đồng thời gửi SMS/Zalo (nếu cấu hình) tới CBTD chính và Người phối hợp.'],
     ['7. Vì sao không thấy nút tự chuyển công việc sang "Đã hoàn thành"?',
       'Để đảm bảo kiểm soát chất lượng, trạng thái "Đã hoàn thành" không đặt thủ công: CBTD phải gửi báo cáo tiến độ 100% và được KSV bấm Duyệt thì hệ thống mới tự động chuyển sang "Đã hoàn thành" (trạng thái cuối, khóa chỉnh sửa).'],
     ['8. Nguyên tắc tách người lập – người duyệt (ai được tự duyệt)?',
@@ -106,7 +106,7 @@ function renderFaqSection() {
     ['11. Công việc "Đã lưu trữ" xem ở đâu và khôi phục thế nào?',
       'Vào "Công việc" → chọn Trạng thái "Đã lưu trữ". Khi bấm "Khôi phục" ở chi tiết công việc, hệ thống giữ nguyên trạng thái và tỷ lệ hoàn thành cuối cùng lúc lưu trữ, cho phép giao lại CBTD phụ trách chính và tự động phục hồi khách hàng nếu khách hàng đang bị lưu trữ.'],
     ['12. Khi nào dùng "Thông báo nhóm" và nút "Support"?',
-      'KSV/BGD dùng "+ Thông báo nhóm" trong tab "Thông báo" để gửi tin nhanh cho toàn bộ cán bộ cùng đơn vị. Mọi người dùng có thể bấm "Support" ở đầu trang "Hướng dẫn sử dụng" để gửi thông báo trực tiếp tới Admin khi cần hỗ trợ.']
+      'KSV/BGD dùng "+ Thông báo nhóm" ở góc trái màn hình "Tổng quan" hoặc trong tab "Thông báo" để gửi tin nhanh cho toàn bộ cán bộ cùng đơn vị (BGD có thể chọn đơn vị nhận). Mọi người dùng có thể bấm "Support" ở đầu trang "Hướng dẫn sử dụng" để gửi thông báo trực tiếp tới Admin khi cần hỗ trợ.']
   ];
   return h('div', { class: 'card' },
     h('h3', null, 'Quy tắc nghiệp vụ & Câu hỏi thường gặp'),
