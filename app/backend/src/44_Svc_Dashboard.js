@@ -68,20 +68,27 @@
         { status: 'completed', count: kpis.completed }]
     };
 
-    var visible = {};
-    tasks.forEach(function (t) { visible[t.task_id] = true; });
+    var unitIds = scoped.selectedOrgUnit ? P.taskIdsForUnit(scoped.selectedOrgUnit) : null;
     if (P.has(ctx, 'progress.review')) {
       kpis.pendingReviews = tasks.reduce(function (s, t) { return s + (t.pending_updates || 0); }, 0);
     }
     var rows = {};
     Q.Repo.assignments.all().forEach(function (a) {
-      if (!a.active || a.assignment_role !== 'primary' || !visible[a.task_id]) return;
+      if (!a.active || a.assignment_role !== 'primary') return;
+      if (unitIds && !unitIds[a.task_id]) return;
       var t = Q.Repo.tasks.find(a.task_id), u = Q.Repo.users.find(a.user_id);
-      if (t.status === 'completed') return;
-      var r = rows[a.user_id] = rows[a.user_id] || { userId: a.user_id, name: u ? u.full_name : a.user_id, open: 0, overdue: 0 };
-      r.open++; if (t.due_at < today) r.overdue++;
+      if (!t) return;
+      var archived = !!t.archived_at;
+      if (!archived && t.status === 'completed') return;
+      var r = rows[a.user_id] = rows[a.user_id] || { userId: a.user_id, name: u ? u.full_name : a.user_id, open: 0, overdue: 0, archived: 0 };
+      if (archived) {
+        r.archived++;
+      } else {
+        r.open++;
+        if (t.due_at < today) r.overdue++;
+      }
     });
-    out.byAssignee = Object.keys(rows).map(function (k) { return rows[k]; }).sort(function (a, b) { return b.open - a.open; });
+    out.byAssignee = Object.keys(rows).map(function (k) { return rows[k]; }).sort(function (a, b) { return (b.open - a.open) || (b.archived - a.archived); });
     var soon = U.sortBy(open, function (t) { return t.due_at + t.task_code; }, 'asc').slice(0, 5);
     out.upcoming = Q.Presenters.tasks(ctx, soon);
     return out;

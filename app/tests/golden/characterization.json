@@ -9,7 +9,7 @@
    "status": "ok",
    "app": "QLCV_CBTD",
    "version": "1.1.0",
-   "buildId": "cfa2ddb-20261204",
+   "buildId": "2fecca0-20261205",
    "runtime": "memory",
    "time": "2026-10-13T12:00:00Z"
   },
@@ -61,7 +61,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "cfa2ddb-20261204"
+   "buildId": "2fecca0-20261205"
   },
   "error": null
  },
@@ -106,7 +106,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "cfa2ddb-20261204"
+   "buildId": "2fecca0-20261205"
   },
   "error": null
  },
@@ -144,7 +144,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "cfa2ddb-20261204"
+   "buildId": "2fecca0-20261205"
   },
   "error": null
  },
@@ -185,7 +185,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "cfa2ddb-20261204"
+   "buildId": "2fecca0-20261205"
   },
   "error": null
  },
@@ -692,6 +692,7 @@
     "edit": false,
     "transfer": false,
     "archive": false,
+    "restore": false,
     "review": false,
     "remind": false
    }
@@ -769,6 +770,7 @@
     "edit": true,
     "transfer": true,
     "archive": true,
+    "restore": false,
     "review": true,
     "remind": false
    }
@@ -4238,13 +4240,15 @@
      "userId": "USR-004",
      "name": "CBTD mẫu 01 (đã sửa)",
      "open": 1,
-     "overdue": 0
+     "overdue": 0,
+     "archived": 0
     },
     {
      "userId": "USR-006",
      "name": "CBTD mẫu 03",
      "open": 1,
-     "overdue": 0
+     "overdue": 0,
+     "archived": 0
     }
    ],
    "upcoming": [
@@ -4363,13 +4367,15 @@
      "userId": "USR-004",
      "name": "CBTD mẫu 01 (đã sửa)",
      "open": 3,
-     "overdue": 0
+     "overdue": 0,
+     "archived": 0
     },
     {
      "userId": "USR-006",
      "name": "CBTD mẫu 03",
      "open": 1,
-     "overdue": 0
+     "overdue": 0,
+     "archived": 0
     }
    ],
    "upcoming": [
@@ -4580,13 +4586,15 @@
       "userId": "USR-004",
       "name": "CBTD mẫu 01 (đã sửa)",
       "open": 1,
-      "overdue": 0
+      "overdue": 0,
+      "archived": 0
      },
      {
       "userId": "USR-006",
       "name": "CBTD mẫu 03",
       "open": 1,
-      "overdue": 0
+      "overdue": 0,
+      "archived": 0
      }
     ],
     "upcoming": [
@@ -4708,13 +4716,15 @@
       "userId": "USR-004",
       "name": "CBTD mẫu 01 (đã sửa)",
       "open": 3,
-      "overdue": 0
+      "overdue": 0,
+      "archived": 0
      },
      {
       "userId": "USR-006",
       "name": "CBTD mẫu 03",
       "open": 1,
-      "overdue": 0
+      "overdue": 0,
+      "archived": 0
      }
     ],
     "upcoming": [
@@ -4896,7 +4906,8 @@
       "userId": "USR-004",
       "name": "CBTD mẫu 01 (đã sửa)",
       "open": 3,
-      "overdue": 0
+      "overdue": 0,
+      "archived": 0
      }
     ],
     "upcoming": [
@@ -5047,13 +5058,15 @@
      "userId": "USR-004",
      "name": "CBTD mẫu 01 (đã sửa)",
      "open": 1,
-     "overdue": 0
+     "overdue": 0,
+     "archived": 0
     },
     {
      "userId": "USR-006",
      "name": "CBTD mẫu 03",
      "open": 1,
-     "overdue": 0
+     "overdue": 0,
+     "archived": 0
     }
    ],
    "upcoming": [
@@ -5173,13 +5186,15 @@
      "userId": "USR-004",
      "name": "CBTD mẫu 01 (đã sửa)",
      "open": 3,
-     "overdue": 0
+     "overdue": 0,
+     "archived": 0
     },
     {
      "userId": "USR-006",
      "name": "CBTD mẫu 03",
      "open": 1,
-     "overdue": 0
+     "overdue": 0,
+     "archived": 0
     }
    ],
    "upcoming": [
@@ -5533,7 +5548,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "cfa2ddb-20261204"
+    "buildId": "2fecca0-20261205"
    },
    "initial": {
     "adminUsers": {
@@ -5636,7 +5651,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "cfa2ddb-20261204"
+    "buildId": "2fecca0-20261205"
    },
    "initial": {
     "overview": {
@@ -5682,13 +5697,15 @@
         "userId": "USR-004",
         "name": "CBTD mẫu 01 (đã sửa)",
         "open": 3,
-        "overdue": 0
+        "overdue": 0,
+        "archived": 0
        },
        {
         "userId": "USR-006",
         "name": "CBTD mẫu 03",
         "open": 1,
-        "overdue": 0
+        "overdue": 0,
+        "archived": 0
        }
       ],
       "upcoming": [
@@ -5861,7 +5878,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "cfa2ddb-20261204"
+    "buildId": "2fecca0-20261205"
    },
    "initial": {
     "reviews": {
@@ -5908,7 +5925,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "cfa2ddb-20261204"
+    "buildId": "2fecca0-20261205"
    },
    "initial": {
     "tasks": {

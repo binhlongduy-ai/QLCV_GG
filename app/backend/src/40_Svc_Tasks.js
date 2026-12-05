@@ -15,8 +15,12 @@
     P.require(ctx, 'task.view');
     p = p || {};
     var today = U.today(), tasks = P.visibleTasks(ctx);
-    if (!U.bool(p.includeArchived)) tasks = tasks.filter(function (t) { return !t.archived_at; });
-    if (p.status) tasks = tasks.filter(function (t) { return t.status === p.status; });
+    if (p.status === 'archived') {
+      tasks = tasks.filter(function (t) { return !!t.archived_at; });
+    } else {
+      if (!U.bool(p.includeArchived)) tasks = tasks.filter(function (t) { return !t.archived_at; });
+      if (p.status) tasks = tasks.filter(function (t) { return t.status === p.status; });
+    }
     if (p.priority) tasks = tasks.filter(function (t) { return t.priority === p.priority; });
     if (p.customerId) tasks = tasks.filter(function (t) { return t.customer_id === p.customerId; });
     if (U.bool(p.overdue)) tasks = tasks.filter(function (t) { return D.Task.isLate(t, today); });
@@ -70,6 +74,7 @@
         edit: open && P.has(ctx, 'task.update'),
         transfer: open && P.has(ctx, 'task.transfer'),
         archive: !t.archived_at && P.has(ctx, 'task.update'),
+        restore: !!t.archived_at && P.has(ctx, 'task.update'),
         review: P.has(ctx, 'progress.review'),
         remind: open && ['Admin', 'BGD', 'KSV'].indexOf(ctx.role) >= 0 && (t.priority === 'high' || D.Task.isLate(t, U.today()))
       }
@@ -206,15 +211,66 @@
     return { task: dtoOf(ctx, task.task_id) };
   };
 
-  /** Lưu trữ / khôi phục (không xóa cứng vì lịch sử còn tham chiếu). */
+  /** Lưu trữ / khôi phục (không xóa cứng). Khi khôi phục: giữ trạng thái & tiến độ cuối, cho phép giao lại CBTD và đồng thời khôi phục khách hàng nếu đang lưu trữ. */
   T.archive = function (ctx, p, meta) {
     P.require(ctx, 'task.update');
     var task = P.taskOrFail(ctx, p.taskId);
     var archive = p.archived === undefined ? true : U.bool(p.archived);
-    if (archive === !!task.archived_at) return { task: dtoOf(ctx, task.task_id) };
-    Q.Repo.tasks.update(task.task_id, { archived_at: archive ? U.isoNow() : '', updated_at: U.isoNow() });
-    Q.Audit.log(ctx, archive ? 'task.archive' : 'task.restore', 'Task', task.task_id, 'evt-task.archive-' + meta.requestId);
-    return { task: dtoOf(ctx, task.task_id) };
+    if (archive && !!task.archived_at) return { task: dtoOf(ctx, task.task_id) };
+    if (!archive && !task.archived_at) return { task: dtoOf(ctx, task.task_id) };
+
+    var now = U.isoNow();
+    if (archive) {
+      Q.Repo.tasks.update(task.task_id, { archived_at: now, updated_at: now });
+      Q.Audit.log(ctx, 'task.archive', 'Task', task.task_id, 'evt-task.archive-' + meta.requestId);
+      return { task: dtoOf(ctx, task.task_id) };
+    }
+
+    var restoredCustomer = false;
+    var cust = Q.Repo.customers.find(task.customer_id);
+    if (cust && cust.archived_at) {
+      Q.Repo.customers.update(cust.customer_id, { archived_at: '', updated_at: now });
+      Q.Audit.log(ctx, 'customer.restore', 'Customer', cust.customer_id, 'evt-task.restore-cust-' + cust.customer_id + '-' + meta.requestId);
+      restoredCustomer = true;
+    }
+
+    var active = Q.Assignments.activeOf(task.task_id);
+    var curPrimary = D.Assignment.primaryOf(active);
+    var curCollab = D.Assignment.collaboratorOf(active);
+    var primaryUser = curPrimary ? Q.Repo.users.find(curPrimary.user_id) : null;
+
+    if (p.primaryUserId && (!curPrimary || curPrimary.user_id !== p.primaryUserId)) {
+      var nextPrimary = Q.Assignments.assigneeOrFail(p.primaryUserId, 'primaryUserId');
+      P.assertUserInUnitScope(ctx, nextPrimary, 'primaryUserId');
+      active.forEach(function (a) {
+        if (a.assignment_role === 'primary' || a.user_id === nextPrimary.user_id) Q.Assignments.deactivate(a);
+      });
+      Q.Assignments.addAssignment(ctx, task, nextPrimary, 'primary');
+      Q.Audit.log(ctx, 'task.transfer', 'Task', task.task_id, 'evt-task.restore-transfer-' + meta.requestId);
+      primaryUser = nextPrimary;
+      active = Q.Assignments.activeOf(task.task_id);
+      curCollab = D.Assignment.collaboratorOf(active);
+    }
+
+    if (p.collaboratorUserId !== undefined) {
+      var nextCollabId = p.collaboratorUserId || '';
+      var curCollabId = curCollab ? curCollab.user_id : '';
+      if (nextCollabId !== curCollabId) {
+        if (curCollab) Q.Assignments.deactivate(curCollab);
+        if (nextCollabId) {
+          var nextCollab = Q.Assignments.assigneeOrFail(nextCollabId, 'collaboratorUserId');
+          P.assertCollaboratorInScope(ctx, primaryUser, nextCollab, 'collaboratorUserId');
+          D.Assignment.assertCollaboratorDiffers(D.Assignment.primaryOf(active), nextCollab.user_id);
+          Q.Assignments.addAssignment(ctx, task, nextCollab, 'collaborator');
+        }
+      }
+    }
+
+    Q.Repo.tasks.update(task.task_id, { archived_at: '', updated_at: now });
+    Q.Audit.log(ctx, 'task.restore', 'Task', task.task_id, 'evt-task.archive-' + meta.requestId);
+    var out = { task: dtoOf(ctx, task.task_id) };
+    if (restoredCustomer) out.restoredCustomer = true;
+    return out;
   };
 
   /** Nhắc việc / cảnh báo đến CBTD và người phối hợp đối với việc ưu tiên cao hoặc quá hạn (Admin/BGD/KSV). */

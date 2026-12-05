@@ -30,7 +30,7 @@ export async function taskListView(app, root, _p, query, afterRender) {
           h('td', { 'data-label': 'Khách hàng' }, t.customer ? t.customer.name : '—'),
           h('td', { 'data-label': 'Phụ trách' }, t.primary ? t.primary.name : '—'),
           h('td', { 'data-label': 'Ưu tiên' }, priorityBadge(t.priority)),
-          h('td', { 'data-label': 'Trạng thái' }, statusBadge(t.status)),
+          h('td', { 'data-label': 'Trạng thái' }, statusBadge(t.status), t.archived ? h('span', { class: 'chip' }, 'Đã lưu trữ') : null),
           h('td', { 'data-label': 'Hạn', class: t.overdue ? 'late' : '' }, fmtDate(t.dueAt) + (t.overdue ? ' · quá hạn' : '')),
           h('td', { 'data-label': 'Tiến độ' }, progressBar(t.approvedProgress)))))),
       pager(res, (p) => { f.page = p; fetchPage(); }));
@@ -45,7 +45,7 @@ export async function taskListView(app, root, _p, query, afterRender) {
     h('div', { class: 'filters' },
       h('label', { class: 'filter grow' }, h('span', null, 'Tìm kiếm'), h('input', { type: 'search', placeholder: 'Mã, tiêu đề, khách hàng…', value: f.q, maxlength: 100,
         oninput: (e) => { clearTimeout(timer); const v = e.target.value; timer = setTimeout(() => set('q', v), 300); } })),
-      select('status', 'Trạng thái', [{ value: '', label: 'Tất cả' }, ...Object.entries(L.status).map(([value, label]) => ({ value, label }))]),
+      select('status', 'Trạng thái', [{ value: '', label: 'Tất cả' }, ...Object.entries(L.status).map(([value, label]) => ({ value, label })), { value: 'archived', label: 'Đã lưu trữ' }]),
       select('priority', 'Ưu tiên', [{ value: '', label: 'Tất cả' }, ...Object.entries(L.priority).map(([value, label]) => ({ value, label }))]),
       h('label', { class: 'filter check' }, h('input', { type: 'checkbox', checked: f.overdue, onchange: (e) => set('overdue', e.target.checked) }), h('span', null, 'Quá hạn')),
       !scoped && h('label', { class: 'filter check' }, h('input', { type: 'checkbox', onchange: (e) => set('mine', e.target.checked) }), h('span', null, 'Của tôi'))),
@@ -150,7 +150,8 @@ export async function taskDetailView(app, root, [taskId]) {
     const patchTask = (nextTask) => {
       d.task = nextTask;
       d.can.start = nextTask.status === 'not_started' && !nextTask.archived && d.can.start;
-      d.can.archive = !nextTask.archived && d.can.archive;
+      d.can.archive = !nextTask.archived && app.can('task.update');
+      d.can.restore = !!nextTask.archived && app.can('task.update');
       mount(root, renderDetail());
     };
     const act = async (fn, okMsg, onOk) => {
@@ -171,8 +172,9 @@ export async function taskDetailView(app, root, [taskId]) {
         can.transfer && h('button', { class: 'btn', onclick: () => transfer(t, reload) }, 'Chuyển giao người chính'),
         can.edit && h('button', { class: 'btn', onclick: () => collaborator(t, reload) }, 'Người phối hợp'),
         can.remind && h('button', { class: 'btn', onclick: () => remindTask(t, reload) }, 'Nhắc việc'),
-        can.archive && h('button', { class: 'btn', onclick: async () => { if (await confirmDialog(t.archived ? 'Khôi phục công việc' : 'Lưu trữ công việc',
-          t.archived ? 'Khôi phục công việc này?' : 'Công việc sẽ ẩn khỏi danh sách mặc định nhưng lịch sử vẫn được giữ.', 'Đồng ý')) act(() => api.call('task.archive', { taskId, archived: !t.archived }), t.archived ? 'Đã khôi phục' : 'Đã lưu trữ', patchTask); } }, t.archived ? 'Khôi phục' : 'Lưu trữ')
+        can.archive && h('button', { class: 'btn', onclick: async () => { if (await confirmDialog('Lưu trữ công việc',
+          'Công việc sẽ ẩn khỏi danh sách mặc định nhưng lịch sử vẫn được giữ.', 'Đồng ý')) act(() => api.call('task.archive', { taskId, archived: true }), 'Đã lưu trữ', patchTask); } }, 'Lưu trữ'),
+        can.restore && h('button', { class: 'btn primary', onclick: () => restoreTask(t, reload) }, 'Khôi phục')
       ].filter(Boolean);
 
       const meta = (k, v) => h('div', { class: 'meta' }, h('dt', null, k), h('dd', null, v));
@@ -262,6 +264,33 @@ export async function taskDetailView(app, root, [taskId]) {
       intro: 'Danh sách gồm KSV/CBTD cùng đơn vị và toàn bộ cán bộ Thẩm Định.',
       fields: [{ name: 'userId', label: 'Cán bộ phối hợp', type: 'select', value: t.collaborator ? t.collaborator.userId : '', options: opts(users, 'userId', userLabel, '— Không có —') }],
       onSubmit: async (v, { requestId }) => { await api.call('task.setCollaborator', { taskId: t.taskId, userId: v.userId || null }, { requestId }); toast('Đã cập nhật', 'ok'); reload(); }
+    });
+  }
+
+  async function restoreTask(t, reload) {
+    const primaryId = t.primary && t.primary.userId;
+    const [users, collabs] = await Promise.all([
+      pickUsers({}),
+      pickUsers({ mode: 'collaborator', primaryUserId: primaryId || '' })
+    ]);
+    formDialog({
+      title: 'Khôi phục công việc đã lưu trữ',
+      submitLabel: 'Khôi phục & Lưu phân công',
+      intro: `Trạng thái cuối: ${lbl(L.status, t.status)} (${t.approvedProgress}%). Hệ thống giữ nguyên trạng thái và tỷ lệ hoàn thành này khi mở lại; nếu khách hàng tương ứng đang bị lưu trữ sẽ được phục hồi đồng thời.`,
+      fields: [
+        { name: 'primaryUserId', label: 'Cán bộ phụ trách chính (CBTD)', type: 'select', required: true, value: primaryId || '', options: opts(users, 'userId', userLabel, '— Chọn cán bộ —') },
+        { name: 'collaboratorUserId', label: 'Cán bộ phối hợp', type: 'select', value: t.collaborator ? t.collaborator.userId : '', options: opts(collabs, 'userId', userLabel, '— Không có —') }
+      ],
+      onSubmit: async (v, { requestId }) => {
+        const res = await api.call('task.archive', {
+          taskId: t.taskId,
+          archived: false,
+          primaryUserId: v.primaryUserId,
+          collaboratorUserId: v.collaboratorUserId || null
+        }, { requestId });
+        toast(res.restoredCustomer ? 'Đã khôi phục công việc và khách hàng tương ứng' : 'Đã khôi phục công việc', 'ok');
+        reload();
+      }
     });
   }
 }

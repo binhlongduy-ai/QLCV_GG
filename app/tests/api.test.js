@@ -582,3 +582,48 @@ test('Đợt nâng cấp Email/SMS nhắc việc, Email+MST Khách hàng, Xử l
   assert.ok(out.emails[0].body.includes('Công ty Xử lý nợ KHCN'));
   assert.equal(out.sms.length, 2);
 });
+
+test('Dashboard cột Lưu trữ, lọc Trạng thái Đã lưu trữ & phục hồi công việc giao lại CBTD + khôi phục KH', () => {
+  // 1. Lưu trữ một công việc đang có tiến độ đã duyệt (TSK-001 có approvedProgress=40, status='in_progress', primary=USR-004)
+  ok(call(ADMIN, 'task.archive', { taskId: 'TSK-001', archived: true }));
+
+  // Dashboard byAssignee có trường archived >= 1 cho USR-004
+  const dash = ok(call(ADMIN, 'dashboard.get'));
+  const rowU4 = dash.byAssignee.find((r) => r.userId === 'USR-004');
+  assert.ok(rowU4 && rowU4.archived >= 1, 'byAssignee phải đếm công việc đã lưu trữ');
+
+  // task.list với status='archived' trả TSK-001
+  const arcList = ok(call(ADMIN, 'task.list', { status: 'archived' }));
+  assert.equal(arcList.items.some((t) => t.taskId === 'TSK-001' && t.archived === true), true);
+
+  // task.get cho phép restore khi đã lưu trữ
+  const detailArc = ok(call(ADMIN, 'task.get', { taskId: 'TSK-001' }));
+  assert.equal(detailArc.can.restore, true);
+  assert.equal(detailArc.can.archive, false);
+
+  // Lưu trữ luôn khách hàng của TSK-001 (CUS-001) sau khi đóng/lưu trữ hết việc mở của CUS-001
+  ok(call(ADMIN, 'customer.archive', { customerId: 'CUS-001', archived: true, archiveTasks: true }));
+  assert.equal(ok(call(ADMIN, 'customer.list')).items.some((c) => c.customerId === 'CUS-001'), false);
+
+  // 2. Khôi phục TSK-001 kèm giao lại cho USR-005 (CBTD khác cùng đơn vị) -> đồng thời khôi phục CUS-001 và giữ nguyên trạng thái/tiến độ cuối
+  const res = ok(call(ADMIN, 'task.archive', { taskId: 'TSK-001', archived: false, primaryUserId: 'USR-005' }));
+  assert.equal(res.task.archived, false);
+  assert.equal(res.task.status, 'in_progress');
+  assert.equal(res.task.approvedProgress, 30);
+  assert.equal(res.task.primary.userId, 'USR-005');
+  assert.equal(res.restoredCustomer, true);
+  assert.equal(ok(call(ADMIN, 'customer.list')).items.some((c) => c.customerId === 'CUS-001'), true);
+
+  // 3. Công việc completed (100%) bị lưu trữ rồi khôi phục vẫn giữ nguyên status='completed', approvedProgress=100, completedAt
+  const tComp = ok(call(KSV, 'task.create', { customerId: 'CUS-001', title: 'Việc hoàn thành lưu trữ', dueAt: dueIn(3), primaryUserId: 'USR-004' })).task;
+  const upd = ok(call(C1, 'progress.submit', { taskId: tComp.taskId, progressPct: 100, narrative: 'Xong 100%' })).update;
+  const rev = ok(call(KSV, 'progress.review', { updateId: upd.updateId, decision: 'approve' })).task;
+  assert.equal(rev.status, 'completed');
+  ok(call(KSV, 'task.archive', { taskId: tComp.taskId, archived: true }));
+  const restoredComp = ok(call(KSV, 'task.archive', { taskId: tComp.taskId, archived: false, primaryUserId: 'USR-005' })).task;
+  assert.equal(restoredComp.archived, false);
+  assert.equal(restoredComp.status, 'completed');
+  assert.equal(restoredComp.approvedProgress, 100);
+  assert.ok(restoredComp.completedAt);
+  assert.equal(restoredComp.primary.userId, 'USR-005');
+});

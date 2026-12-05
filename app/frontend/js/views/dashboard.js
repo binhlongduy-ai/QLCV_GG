@@ -82,10 +82,11 @@ export async function dashboardView(app, root) {
     } else {
       const grid = h('div', { class: 'grid2' }, statusBar(d.byStatus));
       if (d.byAssignee && d.byAssignee.length) {
-        grid.appendChild(h('div', { class: 'card' }, h('h3', null, 'Khối lượng theo cán bộ phụ trách (việc đang mở)'),
-          h('table', { class: 'tbl' }, h('thead', null, h('tr', null, h('th', null, 'Cán bộ'), h('th', { class: 'num' }, 'Đang mở'), h('th', { class: 'num' }, 'Quá hạn'))),
+        grid.appendChild(h('div', { class: 'card' }, h('h3', null, 'Khối lượng theo cán bộ phụ trách'),
+          h('table', { class: 'tbl' }, h('thead', null, h('tr', null, h('th', null, 'Cán bộ'), h('th', { class: 'num' }, 'Đang mở'), h('th', { class: 'num' }, 'Quá hạn'), h('th', { class: 'num' }, 'Lưu trữ'))),
             h('tbody', null, d.byAssignee.map((r) => h('tr', null, h('td', { 'data-label': 'Cán bộ' }, r.name), h('td', { class: 'num', 'data-label': 'Đang mở' }, r.open),
-              h('td', { class: 'num' + (r.overdue ? ' late' : ''), 'data-label': 'Quá hạn' }, r.overdue)))))));
+              h('td', { class: 'num' + (r.overdue ? ' late' : ''), 'data-label': 'Quá hạn' }, r.overdue),
+              h('td', { class: 'num', 'data-label': 'Lưu trữ' }, r.archived || 0)))))));
       }
       body.push(grid);
       if (dir) {
