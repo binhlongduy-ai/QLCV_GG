@@ -45,7 +45,7 @@
 ---
 
 ## ✅ 3. Kiểm thử, Triển khai & Chuỗi Commit
-- **Kiểm thử tự động (`npm test`):** **84/84 PASS** (gồm unit test `EmailOutbox`, `Digest`, `BROADCAST`, `architecture.test.js`, `characterization.test.js`).
+- **Kiểm thử tự động (`npm test`):** **86/86 PASS** (gồm unit test `EmailOutbox`, `Digest`, `BROADCAST`, `admin.mailClear`, `writeMany`, `compact CacheService`, `architecture.test.js`, `characterization.test.js`).
 - **Chuỗi commit trên nhánh `main`:**
   - `d67a826` — Đợt 1 Backend `EmailOutbox` & `Digest`
   - `f8fb73b` — Đợt 2 Frontend UI Mail
@@ -55,9 +55,16 @@
   - `70ee7a3` — Thêm `checkMailQuota()` kích hoạt OAuth `script.send_mail`
   - `efec753` — Bổ sung hướng dẫn Email cho `CBTD` / `KSV` / `BGD` & `FAQ`
   - `515df48` — Bổ sung gửi Email khi thực hiện **Thông báo nhóm (`BROADCAST`)**
+  - `65d74c3` — Tạo nhật ký phiên & báo cáo `.docx`
+  - `e814f41` — Cache `mail.status` (45s TTL) & giãn polling `180s` (tối đa 5 lần)
+  - `3344805` — Xóa trắng body sau `SENT`, lưu trữ `EmailOutbox`, nhúng `mailStatus` vào `task.list`/`task.get`
+  - `7a21434` — Bổ sung `admin.mailExport` & `admin.mailClear` (Lựa chọn A)
+  - `fc85263` — Thay `clearAll+insertMany` bằng `replaceTable` an toàn, hạ `MAIL_ARCHIVE_DAYS = 14`, thoát sớm `dispatchMail`, tách `ADMIN_ALERT` khỏi lock
+  - `6450fe2` — Thoát sớm `dispatchMail` xét đủ `not_before`/`quota`, xả kết quả 1 lần cuối lô, chống gửi trùng `ADMIN_ALERT`
+  - `f7341da` — Cài đặt 3 đề xuất `gas-perf-audit`: `writeMany` gom dòng liên tiếp, `moveRows` an toàn trong `archiveOldLogs()`, nén `CacheService` (`compact: 1`)
 - **Môi trường Live:**
-  - **Apps Script (`qlcv.info@gmail.com`):** Đã cấp quyền `script.send_mail`, chạy `bootstrapDatabase()` (tạo `EmailOutbox`, `Users.email_optout`, `sender_name`, `reply_to`), chạy `installTriggers()`, Deploy **"Mail to"** **Version 23** (`AKfycbxbBvnhxtEGR_TOd2b7NIYCeUEPTJjRax4LatsSMyzXZtV3fKNr9cXtEWNZC9YXt2lX/exec`). Kiểm tra thực tế: `Quota Gmail còn lại: 98`.
-  - **Render (`QLCV-CBTD`):** `https://qlcv-cbtd.onrender.com/` kết nối `API_URL` khớp Deployment trên; Android APK (TWA) không cần build/cài lại.
+  - **Apps Script (`qlcv.info@gmail.com`):** Đã cấp quyền `script.send_mail`, chạy `bootstrapDatabase()`, chạy `installTriggers()` (6 triggers), Deploy **"Mail to"** **Version 28 (`@28`)** (`AKfycbxbBvnhxtEGR_TOd2b7NIYCeUEPTJjRax4LatsSMyzXZtV3fKNr9cXtEWNZC9YXt2lX/exec`).
+  - **Render (`QLCV-CBTD`):** `https://qlcv-cbtd.onrender.com/` (`sw.js` `qlcv-v24`); Android APK (TWA) không cần build/cài lại.
 
 ---
 
