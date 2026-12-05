@@ -41,7 +41,7 @@ export function loadDemo() {
           .filter((u) => u.role_id === 'ROL-BGD' && u.status === 'active')
           .map((u) => u.email).join(',');
         Q.Dev.seedProps({ DIRECTOR_EMAILS: directors || 'bgd@example.com' });
-        const sig = [Q.SeedData.demo.Users.length, Q.SeedData.demo.Customers.length, Q.SeedData.demo.Tasks.length].join(':');
+        const sig = [Q.Config.BUILD_ID, Q.SeedData.demo.Users.length, Q.SeedData.demo.Customers.length, Q.SeedData.demo.Tasks.length].join(':');
         try {
           const saved = JSON.parse(localStorage.getItem(DEMO_KEY) || 'null');
           if (saved && saved.sig === sig && saved.snap) Q.Dev.load(saved.snap);
