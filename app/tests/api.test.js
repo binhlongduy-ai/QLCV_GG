@@ -818,11 +818,26 @@ test('Admin Lưu trữ & Xóa EmailOutbox (Lựa chọn A): phân quyền, bắt
   assert.throws(() => Q.Repo.outbox.replaceAll([{ kind: 'ASSIGN', recipient_email: 'a@b.com' }]));
   assert.equal(Q.Repo.outbox.count(), 1);
 
-  // dispatch thoát sớm khi không còn thư cần xử lý
+  // dispatch thoát sớm khi không còn thư cần xử lý, chưa đến hạn, hoặc hết quota
   Q.Env.setQuotaLeft(50);
   const d2 = Q.MailService.dispatch({ ignoreTimeLimit: true });
   assert.equal(d2.sent, 1);
   const dEmpty = Q.MailService.dispatch({ ignoreTimeLimit: true });
-  assert.equal(dEmpty.skipped, 'empty');
+  assert.equal(dEmpty.skipped, 'not_due');
   assert.equal(dEmpty.sent, 0);
+
+  // Thư có not_before ở tương lai -> skipped: 'not_due'
+  Q.MailService.enqueue([{
+    dedupeKey: 'FUTURE|1', kind: 'DIGEST', priority: 1, to: C1, subject: 'Sắp tới', text: 'x',
+    notBefore: '2099-01-01T00:00:00Z'
+  }]);
+  const dFuture = Q.MailService.dispatch({ ignoreTimeLimit: true });
+  assert.equal(dFuture.skipped, 'not_due');
+
+  // Thư đến hạn nhưng hết quota (LIVE) -> skipped: 'no_quota'
+  Q.MailService.enqueue([{ dedupeKey: 'DUE|1', kind: 'ASSIGN', priority: 2, to: C1, subject: 'Đến hạn', text: 'y' }]);
+  Q.Env.setQuotaLeft(0);
+  const dNoQuota = Q.MailService.dispatch({ ignoreTimeLimit: true });
+  assert.equal(dNoQuota.skipped, 'no_quota');
+  assert.equal(dNoQuota.sent, 0);
 });

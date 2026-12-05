@@ -303,31 +303,55 @@
     return { picked: picked, deferred: deferred };
   };
 
-  /** Kiểm tra nhanh hàng đợi có thư cần xử lý không (tránh lấy lock và flush khi rỗng). */
-  function hasDispatchWork(rows) {
+  /** Kiểm tra nhanh hàng đợi trước khi lấy LockService: tách việc bảo trì trạng thái và thư đến hạn gửi. */
+  function analyzeDispatchWork(rows, nowIso, todayVn, maxAttempts) {
+    var hasMaint = false, hasDue = false;
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
-      if (r.status === '' || r.status === 'PENDING' || r.status === 'PROCESSING' || r.status === 'DEFERRED' ||
-          r.cancel_requested === 'Y' || r.retry_requested === 'Y') {
-        return true;
+      if ((r.status === 'PROCESSING' && r.lease_until && r.lease_until < nowIso) ||
+          (r.cancel_requested === 'Y' && r.status !== 'SENT') ||
+          (r.retry_requested === 'Y' && r.status === 'FAILED') ||
+          (r.kind === 'REMIND' && (r.status === '' || r.status === 'PENDING' || r.status === 'DEFERRED') && vnYmdOf(r.created_at) < todayVn)) {
+        hasMaint = true;
       }
+      if ((r.status === '' || r.status === 'PENDING' || r.status === 'DEFERRED') &&
+          r.cancel_requested !== 'Y' && (Number(r.attempts) || 0) < maxAttempts &&
+          (!r.not_before || r.not_before <= nowIso)) {
+        hasDue = true;
+      }
+      if (hasMaint && hasDue) break;
     }
-    return false;
+    return { hasMaint: hasMaint, hasDue: hasDue };
   }
 
-  /** Xử lý hàng đợi ngoài khóa ghi: thoát sớm nếu rỗng -> giữ chỗ ngắn -> gửi MailApp ngoài khóa -> ghi kết quả theo nhóm 5 thư. */
+  /** Xử lý hàng đợi ngoài khóa ghi: thoát sớm nếu rỗng/chưa đến hạn/hết quota -> giữ chỗ -> gửi -> ghi 1 lần cuối lô. */
   Mail.dispatch = function (opts) {
     opts = opts || {};
     if (String(cfgStr('MAIL_ENABLED', 'Y')).toUpperCase() === 'N') return { skipped: 'disabled', sent: 0 };
+    var mode = String(cfgStr('MAIL_MODE', 'LIVE')).toUpperCase();
+    var cfg = {
+      batchSize: cfgInt('BATCH_SIZE', (Q.Config && Q.Config.MAIL_BATCH_SIZE) || 20),
+      maxAttempts: cfgInt('MAX_ATTEMPTS', (Q.Config && Q.Config.MAIL_MAX_ATTEMPTS) || 3),
+      leaseMin: cfgInt('LEASE_MIN', (Q.Config && Q.Config.MAIL_LEASE_MIN) || 10),
+      alertAt: cfgInt('QUOTA_ALERT_AT', (Q.Config && Q.Config.MAIL_QUOTA_ALERT_AT) || 15)
+    };
+    var tPre = Q.Env.now().getTime(), preIso = U.isoNow(), preDayVn = vnYmdOf(tPre);
     Q.Repo.resetCache();
-    if (!hasDispatchWork(Q.Repo.outbox.all())) return { skipped: 'empty', sent: 0 };
+    var preRows = Q.Repo.outbox.all();
+    if (!preRows.length) return { skipped: 'empty', sent: 0 };
+    var work = analyzeDispatchWork(preRows, preIso, preDayVn, cfg.maxAttempts);
+    if (!work.hasMaint && !work.hasDue) return { skipped: 'not_due', sent: 0 };
+    var preQuota = Q.Env.quotaLeft ? Q.Env.quotaLeft() : 100;
+    if (!work.hasMaint && work.hasDue && mode !== 'DRYRUN' && preQuota !== null && preQuota <= 0) {
+      return { skipped: 'no_quota', sent: 0 };
+    }
+
     var lock = null;
     if (typeof LockService !== 'undefined') {
       lock = LockService.getScriptLock();
       if (!lock.tryLock(5000)) return { skipped: 'busy', sent: 0 };
     }
 
-    var mode = String(cfgStr('MAIL_MODE', 'LIVE')).toUpperCase();
     var allowList = {};
     String(cfgStr('MAIL_TEST_ALLOWLIST', '')).split(',').forEach(function (s) {
       var em = s.trim().toLowerCase();
@@ -335,12 +359,6 @@
     });
     var senderName = cfgStr('SENDER_NAME', 'QLCV CBTD');
     var replyTo = cfgStr('REPLY_TO', '');
-    var cfg = {
-      batchSize: cfgInt('BATCH_SIZE', (Q.Config && Q.Config.MAIL_BATCH_SIZE) || 20),
-      maxAttempts: cfgInt('MAX_ATTEMPTS', (Q.Config && Q.Config.MAIL_MAX_ATTEMPTS) || 3),
-      leaseMin: cfgInt('LEASE_MIN', (Q.Config && Q.Config.MAIL_LEASE_MIN) || 10),
-      alertAt: cfgInt('QUOTA_ALERT_AT', (Q.Config && Q.Config.MAIL_QUOTA_ALERT_AT) || 15)
-    };
 
     var t0 = Q.Env.now().getTime();
     var nowIso = U.isoNow();
@@ -451,7 +469,6 @@
           }
         }
       }
-      if (results.length >= 5) flushResults();
     }
     flushResults();
 
@@ -476,7 +493,11 @@
             Q.Repo.beginBatch();
             Mail.enqueue([{ dedupeKey: alertKey, kind: 'ADMIN_ALERT', priority: 1, to: adminEmail, subject: alertMsg.subject, text: alertMsg.text }]);
             var rec = Q.Repo.outbox.byKey(alertKey);
-            if (rec) pendingAlert = { msgId: rec.msg_id, subject: alertMsg.subject, text: alertMsg.text };
+            if (rec) {
+              // Đánh dấu SENT ngay trong Lock 1 để đảm bảo không bao giờ gửi trùng cảnh báo nếu Lock 2 gặp BUSY.
+              Q.Repo.outbox.update(rec.msg_id, { status: 'SENT', sent_at: U.isoNow(), attempts: 1 });
+              pendingAlert = { msgId: rec.msg_id, subject: alertMsg.subject, text: alertMsg.text };
+            }
             Q.Repo.commitBatch();
             Q.Env.flush();
           }
@@ -487,7 +508,7 @@
             Q.Env.lock(function () {
               Q.Repo.resetTables(['EmailOutbox']);
               Q.Repo.beginBatch();
-              Q.Repo.outbox.update(pendingAlert.msgId, { status: 'SENT', sent_at: U.isoNow(), attempts: 1, text_body: '' });
+              Q.Repo.outbox.update(pendingAlert.msgId, { text_body: '' });
               Q.Repo.commitBatch();
               Q.Env.flush();
             });
