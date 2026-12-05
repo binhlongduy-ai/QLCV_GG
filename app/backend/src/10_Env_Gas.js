@@ -51,8 +51,8 @@
       return true;
     },
     quotaLeft: function () {
-      try { return typeof MailApp !== 'undefined' ? MailApp.getRemainingDailyQuota() : 100; }
-      catch (e) { return null; }
+      try { Q.Env._lastQuotaErr = ''; return typeof MailApp !== 'undefined' ? MailApp.getRemainingDailyQuota() : 100; }
+      catch (e) { Q.Env._lastQuotaErr = String((e && e.message) || e); return null; }
     },
     uuid: function () { return Utilities.getUuid(); },
     sleep: function (ms) { Utilities.sleep(ms); },

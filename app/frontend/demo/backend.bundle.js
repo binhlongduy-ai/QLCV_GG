@@ -14,7 +14,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Config = {
     APP: 'QLCV_CBTD',
     VERSION: '1.1.0',
-    BUILD_ID: 'd5dcfa3-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
+    BUILD_ID: 'c0abe04-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
     AUDIT_DEDUP_WINDOW: 2000,      // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
@@ -586,8 +586,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       return true;
     },
     quotaLeft: function () {
-      try { return typeof MailApp !== 'undefined' ? MailApp.getRemainingDailyQuota() : 100; }
-      catch (e) { return null; }
+      try { Q.Env._lastQuotaErr = ''; return typeof MailApp !== 'undefined' ? MailApp.getRemainingDailyQuota() : 100; }
+      catch (e) { Q.Env._lastQuotaErr = String((e && e.message) || e); return null; }
     },
     uuid: function () { return Utilities.getUuid(); },
     sleep: function (ms) { Utilities.sleep(ms); },
@@ -3881,7 +3881,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       warning = (warning ? warning + ' · ' : '') + 'Chưa đọc được quota MailApp (kiểm tra quyền script.send_mail).';
     }
     if (quota === null && !warning) {
-      warning = 'Chưa đọc được quota MailApp (hãy Deploy bản mới và cấp quyền gửi email trên Apps Script).';
+      warning = 'Chưa đọc được quota MailApp' + (Q.Env._lastQuotaErr ? ': ' + Q.Env._lastQuotaErr : ' (hãy Deploy bản mới và cấp quyền gửi email trên Apps Script).');
     }
     return {
       quotaLeft: quota,
@@ -4389,8 +4389,8 @@ function trimAllSheets() { return QLCV.Setup.trimAllSheets(); }
 function flushPerfLogs() { return QLCV.Perf ? QLCV.Perf.flush() : { flushed: 0 }; }
 function perfReport() { var r = QLCV.Perf ? QLCV.Perf.report() : null; console.log(JSON.stringify(r, null, 2)); return r; }
 function keepWarm() { return QLCV.Config.VERSION; }
-function buildDigest() { return QLCV.MailService ? QLCV.MailService.buildDigest() : { queued: 0 }; }
-function dispatchMail() { return QLCV.MailService ? QLCV.MailService.dispatch() : { sent: 0 }; }
+function buildDigest() { var r = QLCV.MailService ? QLCV.MailService.buildDigest() : { queued: 0 }; console.log('buildDigest: ' + JSON.stringify(r)); return r; }
+function dispatchMail() { var r = QLCV.MailService ? QLCV.MailService.dispatch() : { sent: 0 }; console.log('dispatchMail: ' + JSON.stringify(r)); return r; }
 function onEdit(e) {
   try {
     if (e && e.range && QLCV.SheetDriver && QLCV.SheetDriver.invalidate) {

@@ -492,7 +492,7 @@
       warning = (warning ? warning + ' · ' : '') + 'Chưa đọc được quota MailApp (kiểm tra quyền script.send_mail).';
     }
     if (quota === null && !warning) {
-      warning = 'Chưa đọc được quota MailApp (hãy Deploy bản mới và cấp quyền gửi email trên Apps Script).';
+      warning = 'Chưa đọc được quota MailApp' + (Q.Env._lastQuotaErr ? ': ' + Q.Env._lastQuotaErr : ' (hãy Deploy bản mới và cấp quyền gửi email trên Apps Script).');
     }
     return {
       quotaLeft: quota,

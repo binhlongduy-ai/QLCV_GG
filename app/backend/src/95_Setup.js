@@ -276,8 +276,8 @@ function trimAllSheets() { return QLCV.Setup.trimAllSheets(); }
 function flushPerfLogs() { return QLCV.Perf ? QLCV.Perf.flush() : { flushed: 0 }; }
 function perfReport() { var r = QLCV.Perf ? QLCV.Perf.report() : null; console.log(JSON.stringify(r, null, 2)); return r; }
 function keepWarm() { return QLCV.Config.VERSION; }
-function buildDigest() { return QLCV.MailService ? QLCV.MailService.buildDigest() : { queued: 0 }; }
-function dispatchMail() { return QLCV.MailService ? QLCV.MailService.dispatch() : { sent: 0 }; }
+function buildDigest() { var r = QLCV.MailService ? QLCV.MailService.buildDigest() : { queued: 0 }; console.log('buildDigest: ' + JSON.stringify(r)); return r; }
+function dispatchMail() { var r = QLCV.MailService ? QLCV.MailService.dispatch() : { sent: 0 }; console.log('dispatchMail: ' + JSON.stringify(r)); return r; }
 function onEdit(e) {
   try {
     if (e && e.range && QLCV.SheetDriver && QLCV.SheetDriver.invalidate) {
