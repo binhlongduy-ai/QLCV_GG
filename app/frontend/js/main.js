@@ -115,8 +115,30 @@ function renderShell() {
   const nav = h('nav', { class: 'nav', 'aria-label': 'Điều hướng chính' },
     NAV.filter((n) => app.can(n.perm)).map((n) => h('a', { href: n.hash, 'data-key': n.key }, n.label, n.key === 'notifications' && bell)));
   const main = h('main', { id: 'main', tabindex: '-1' });
+  const mailBtn = h('button', {
+    class: 'btn sm',
+    title: 'Bật hoặc tắt nhận email thông báo công việc & tổng hợp hằng ngày',
+    onclick: async () => {
+      mailBtn.disabled = true;
+      try {
+        const nextOptOut = !(me.user && me.user.emailOptOut);
+        const r = await api.call('user.updateNotify', { emailOptOut: nextOptOut });
+        me.user.emailOptOut = !!r.emailOptOut;
+        syncMailBtn();
+        toast(me.user.emailOptOut ? 'Đã tắt nhận email tự động' : 'Đã bật nhận email tự động', 'ok');
+      } catch (e) { toast(e.message || 'Không cập nhật được cài đặt email', 'error'); }
+      finally { mailBtn.disabled = false; }
+    }
+  });
+  const syncMailBtn = () => {
+    const off = !!(me.user && me.user.emailOptOut);
+    mailBtn.textContent = off ? 'Email: Tắt' : 'Email: Bật';
+    mailBtn.setAttribute('aria-pressed', String(!off));
+  };
+  syncMailBtn();
   const userBox = h('div', { class: 'userbox' },
     h('div', { class: 'who' }, h('div', { class: 'who-n' }, me.user.fullName), h('div', { class: 'who-r' }, lbl(L.role, me.role.code) + (me.isDirector ? ' · Giám đốc' : '') + ' · ' + me.user.orgUnit)),
+    mailBtn,
     h('button', { class: 'btn sm', onclick: logout }, 'Đăng xuất'));
   const banner = api.isDemoMode() ? h('div', { class: 'demo-banner' }, 'CHẾ ĐỘ DEMO — dữ liệu tổng hợp lưu trên trình duyệt này, không gửi đi đâu. ',
     h('button', { class: 'linkbtn', onclick: async () => { await api.demoReset(); toast('Đã đặt lại dữ liệu demo'); route(); refreshBell(); } }, 'Đặt lại dữ liệu')) : null;

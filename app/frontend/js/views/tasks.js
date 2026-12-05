@@ -1,4 +1,4 @@
-import { h, mount, load, listLoader, emptyState, pager, statusBadge, priorityBadge, fmtDate, fmtDateTime, todayYmd, formDialog, confirmDialog, toast, L, lbl } from '../ui.js';
+import { h, mount, load, listLoader, emptyState, pager, statusBadge, priorityBadge, mailStatusBadge, fmtDate, fmtDateTime, todayYmd, formDialog, confirmDialog, toast, L, lbl } from '../ui.js';
 import * as api from '../api.js';
 import { opts, mapOptions, userLabel, updateItem, progressBar, ORG_UNITS } from './shared.js';
 
@@ -10,31 +10,69 @@ export async function taskListView(app, root, _p, query, afterRender) {
   const results = h('div');
   let timer;
 
+  let mailTimer = null, currentIds = [], hasActiveMail = false;
+  const mailSlots = new Map();
+  const stopMailPoll = () => { if (mailTimer) { clearInterval(mailTimer); mailTimer = null; } };
+  const refreshMailStatus = async () => {
+    if (!results.isConnected) { stopMailPoll(); return; }
+    if (!currentIds.length) return;
+    try {
+      const r = await api.call('mail.status', { taskIds: currentIds });
+      const items = (r && r.items) || {};
+      let active = false;
+      mailSlots.forEach((slot, tid) => {
+        const info = items[tid];
+        slot.textContent = '';
+        const b = mailStatusBadge(info);
+        if (b) {
+          if (info.lastError && info.status === 'FAILED') b.title = info.lastError;
+          slot.appendChild(b);
+          if (info.status === 'PENDING' || info.status === 'PROCESSING' || info.status === 'DEFERRED') active = true;
+        }
+      });
+      hasActiveMail = active;
+      if (!active) stopMailPoll();
+    } catch (e) { /* im lặng: không làm gián đoạn danh sách chính */ }
+  };
+
   const fetchPage = listLoader(results,
     () => api.callCached('task.list', { q: f.q, status: f.status, priority: f.priority, orgUnit: f.orgUnit, overdue: f.overdue, mine: f.mine, page: f.page, pageSize: 20 }, { ttl: 45000 }),
     (res) => renderResults(res));
   const set = (k, v) => { f[k] = v; f.page = 1; fetchPage(); };
 
   function renderResults(res) {
+    stopMailPoll();
+    mailSlots.clear();
+    currentIds = [];
     if (!res.total) {
       const filtered = f.q || f.status || f.priority || f.orgUnit || f.overdue || f.mine;
       return emptyState(filtered ? 'Không có công việc nào khớp bộ lọc.' : 'Không có công việc nào bạn được phép xem.',
         filtered ? 'Thử bỏ bớt bộ lọc.' : scoped ? 'Bạn chưa được phân công. Hãy liên hệ KSV, hoặc tạo công việc nếu bạn là người phụ trách chính.' : 'Hãy tạo công việc đầu tiên.',
         !filtered && app.can('task.create') && h('a', { class: 'btn primary', href: '#/tasks/new' }, 'Tạo công việc'));
     }
-    return h('div', null,
+    currentIds = res.items.map((t) => t.taskId);
+    const out = h('div', null,
       h('table', { class: 'tbl rwd' },
         h('thead', null, h('tr', null, ['Mã', 'Công việc', 'Khách hàng', 'Phụ trách', 'Ưu tiên', 'Trạng thái', 'Hạn', 'Tiến độ'].map((c) => h('th', null, c)))),
-        h('tbody', null, res.items.map((t) => h('tr', { class: t.overdue ? 'late-row' : '' },
-          h('td', { 'data-label': 'Mã' }, h('a', { href: '#/tasks/' + t.taskId }, t.taskCode)),
-          h('td', { 'data-label': 'Công việc', class: 'wrap' }, h('a', { href: '#/tasks/' + t.taskId }, t.title), t.pendingUpdates ? h('span', { class: 'chip' }, t.pendingUpdates + ' chờ duyệt') : null),
-          h('td', { 'data-label': 'Khách hàng' }, t.customer ? t.customer.name : '—'),
-          h('td', { 'data-label': 'Phụ trách' }, t.primary ? t.primary.name : '—'),
-          h('td', { 'data-label': 'Ưu tiên' }, priorityBadge(t.priority)),
-          h('td', { 'data-label': 'Trạng thái' }, statusBadge(t.status), t.archived ? h('span', { class: 'chip' }, 'Đã lưu trữ') : null),
-          h('td', { 'data-label': 'Hạn', class: t.overdue ? 'late' : '' }, fmtDate(t.dueAt) + (t.overdue ? ' · quá hạn' : '')),
-          h('td', { 'data-label': 'Tiến độ' }, progressBar(t.approvedProgress)))))),
+        h('tbody', null, res.items.map((t) => {
+          const slot = h('span', { class: 'mail-slot' });
+          mailSlots.set(t.taskId, slot);
+          return h('tr', { class: t.overdue ? 'late-row' : '' },
+            h('td', { 'data-label': 'Mã' }, h('a', { href: '#/tasks/' + t.taskId }, t.taskCode)),
+            h('td', { 'data-label': 'Công việc', class: 'wrap' }, h('a', { href: '#/tasks/' + t.taskId }, t.title), t.pendingUpdates ? h('span', { class: 'chip' }, t.pendingUpdates + ' chờ duyệt') : null),
+            h('td', { 'data-label': 'Khách hàng' }, t.customer ? t.customer.name : '—'),
+            h('td', { 'data-label': 'Phụ trách' }, t.primary ? t.primary.name : '—'),
+            h('td', { 'data-label': 'Ưu tiên' }, priorityBadge(t.priority)),
+            h('td', { 'data-label': 'Trạng thái' }, statusBadge(t.status), t.archived ? h('span', { class: 'chip' }, 'Đã lưu trữ') : null, ' ', slot),
+            h('td', { 'data-label': 'Hạn', class: t.overdue ? 'late' : '' }, fmtDate(t.dueAt) + (t.overdue ? ' · quá hạn' : '')),
+            h('td', { 'data-label': 'Tiến độ' }, progressBar(t.approvedProgress)));
+        }))),
       pager(res, (p) => { f.page = p; fetchPage(); }));
+    setTimeout(() => {
+      refreshMailStatus();
+      mailTimer = setInterval(() => { if (!document.hidden && hasActiveMail) refreshMailStatus(); }, 60000);
+    }, 0);
+    return out;
   }
 
   const select = (name, label, o) => h('label', { class: 'filter' }, h('span', null, label),
@@ -179,7 +217,44 @@ export async function taskDetailView(app, root, [taskId]) {
       reload();
     };
 
+    let detailMailTimer = null;
+    const stopDetailMailPoll = () => { if (detailMailTimer) { clearInterval(detailMailTimer); detailMailTimer = null; } };
+    const mailBox = h('span', { class: 'muted' }, 'Đang kiểm tra…');
+    const canRetryMail = app.me && (app.me.role.code === 'Admin' || app.can('task.update'));
+    const refreshDetailMail = async () => {
+      if (!root.isConnected) { stopDetailMailPoll(); return; }
+      try {
+        const r = await api.call('mail.status', { taskIds: [taskId] });
+        const info = r && r.items && r.items[taskId];
+        mailBox.textContent = '';
+        if (!info) { mailBox.textContent = 'Chưa có thư'; stopDetailMailPoll(); return; }
+        mailBox.appendChild(mailStatusBadge(info));
+        if (info.status === 'FAILED' && info.lastError) {
+          mailBox.appendChild(h('span', { class: 'muted sm' }, ' · ' + info.lastError));
+        }
+        if (info.status === 'FAILED' && canRetryMail) {
+          const retryBtn = h('button', {
+            class: 'btn sm',
+            style: 'margin-left:8px',
+            onclick: async () => {
+              retryBtn.disabled = true;
+              try {
+                await api.call('mail.retry', { msgId: info.msgId });
+                toast('Đã đưa thư vào hàng đợi gửi lại', 'ok');
+                refreshDetailMail();
+              } catch (e) { toast(e.message || 'Không gửi lại được', 'error'); retryBtn.disabled = false; }
+            }
+          }, 'Gửi lại');
+          mailBox.appendChild(retryBtn);
+        }
+        if (info.status !== 'PENDING' && info.status !== 'PROCESSING' && info.status !== 'DEFERRED') {
+          stopDetailMailPoll();
+        }
+      } catch (e) { mailBox.textContent = '—'; stopDetailMailPoll(); }
+    };
+
     function renderDetail() {
+      stopDetailMailPoll();
       const t = d.task, can = d.can;
       const buttons = [
         can.start && h('button', { class: 'btn primary', onclick: () => act(() => api.call('task.start', { taskId }), 'Đã chuyển sang Đang thực hiện', patchTask) }, 'Bắt đầu thực hiện'),
@@ -194,6 +269,10 @@ export async function taskDetailView(app, root, [taskId]) {
       ].filter(Boolean);
 
       const meta = (k, v) => h('div', { class: 'meta' }, h('dt', null, k), h('dd', null, v));
+      setTimeout(() => {
+        refreshDetailMail();
+        detailMailTimer = setInterval(() => { if (!document.hidden) refreshDetailMail(); }, 60000);
+      }, 0);
       return h('div', null,
         h('a', { class: 'back', href: '#/tasks' }, '‹ Danh sách công việc'),
         h('div', { class: 'page-h' }, h('div', null, h('div', { class: 'muted' }, t.taskCode), h('h1', null, t.title)), h('div', { class: 'actions' }, buttons)),
@@ -205,7 +284,8 @@ export async function taskDetailView(app, root, [taskId]) {
               meta('Trạng thái', statusBadge(t.status)), meta('Ưu tiên', priorityBadge(t.priority)),
               meta('Hạn xử lý', h('span', { class: t.overdue ? 'late' : '' }, fmtDate(t.dueAt) + (t.overdue ? ' · quá hạn' : ''))),
               meta('Khách hàng', t.customer ? (app.can('customer.view') ? h('a', { href: '#/customers/' + t.customer.customerId }, `${t.customer.name} (${t.customer.code})`) : t.customer.name) : '—'),
-              meta('Người tạo', t.createdBy.name), meta('Tạo lúc', fmtDateTime(t.createdAt))),
+              meta('Người tạo', t.createdBy.name), meta('Tạo lúc', fmtDateTime(t.createdAt)),
+              meta('Thông báo email', mailBox)),
             t.description && h('p', { class: 'desc' }, t.description),
             h('h4', null, 'Tiến độ đã được duyệt'), progressBar(t.approvedProgress)),
           h('div', { class: 'card' }, h('h3', null, 'Phân công'),

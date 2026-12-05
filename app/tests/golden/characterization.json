@@ -9,7 +9,7 @@
    "status": "ok",
    "app": "QLCV_CBTD",
    "version": "1.1.0",
-   "buildId": "2655e2f-20261205",
+   "buildId": "d67a826-20261205",
    "runtime": "memory",
    "time": "2026-10-13T12:00:00Z"
   },
@@ -40,7 +40,8 @@
     "email": "cbtd01@example.com",
     "fullName": "CBTD mẫu 01",
     "employeeCode": "NV-TEST-004",
-    "orgUnit": "DV-THU-NGHIEM"
+    "orgUnit": "DV-THU-NGHIEM",
+    "emailOptOut": false
    },
    "role": {
     "code": "CBTD",
@@ -61,7 +62,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "2655e2f-20261205"
+   "buildId": "d67a826-20261205"
   },
   "error": null
  },
@@ -77,7 +78,8 @@
     "email": "admin@example.com",
     "fullName": "Quản trị mẫu",
     "employeeCode": "NV-TEST-001",
-    "orgUnit": "DV-THU-NGHIEM"
+    "orgUnit": "DV-THU-NGHIEM",
+    "emailOptOut": false
    },
    "role": {
     "code": "Admin",
@@ -106,7 +108,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "2655e2f-20261205"
+   "buildId": "d67a826-20261205"
   },
   "error": null
  },
@@ -122,7 +124,8 @@
     "email": "bgd@example.com",
     "fullName": "Ban giám đốc mẫu",
     "employeeCode": "NV-TEST-002",
-    "orgUnit": "DV-THU-NGHIEM"
+    "orgUnit": "DV-THU-NGHIEM",
+    "emailOptOut": false
    },
    "role": {
     "code": "BGD",
@@ -144,7 +147,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "2655e2f-20261205"
+   "buildId": "d67a826-20261205"
   },
   "error": null
  },
@@ -160,7 +163,8 @@
     "email": "ksv01@example.com",
     "fullName": "KSV mẫu 01",
     "employeeCode": "NV-TEST-003",
-    "orgUnit": "DV-THU-NGHIEM"
+    "orgUnit": "DV-THU-NGHIEM",
+    "emailOptOut": false
    },
    "role": {
     "code": "KSV",
@@ -185,7 +189,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "2655e2f-20261205"
+   "buildId": "d67a826-20261205"
   },
   "error": null
  },
@@ -5653,7 +5657,8 @@
      "email": "admin@example.com",
      "fullName": "Quản trị mẫu",
      "employeeCode": "NV-TEST-001",
-     "orgUnit": "DV-THU-NGHIEM"
+     "orgUnit": "DV-THU-NGHIEM",
+     "emailOptOut": false
     },
     "role": {
      "code": "Admin",
@@ -5682,7 +5687,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "2655e2f-20261205"
+    "buildId": "d67a826-20261205"
    },
    "initial": {
     "adminUsers": {
@@ -5763,7 +5768,8 @@
      "email": "bgd@example.com",
      "fullName": "Ban giám đốc mẫu",
      "employeeCode": "NV-TEST-002",
-     "orgUnit": "DV-THU-NGHIEM"
+     "orgUnit": "DV-THU-NGHIEM",
+     "emailOptOut": false
     },
     "role": {
      "code": "BGD",
@@ -5785,7 +5791,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "2655e2f-20261205"
+    "buildId": "d67a826-20261205"
    },
    "initial": {
     "overview": {
@@ -5987,7 +5993,8 @@
      "email": "ksv01@example.com",
      "fullName": "KSV mẫu 01",
      "employeeCode": "NV-TEST-003",
-     "orgUnit": "DV-THU-NGHIEM"
+     "orgUnit": "DV-THU-NGHIEM",
+     "emailOptOut": false
     },
     "role": {
      "code": "KSV",
@@ -6012,7 +6019,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "2655e2f-20261205"
+    "buildId": "d67a826-20261205"
    },
    "initial": {
     "reviews": {
@@ -6038,7 +6045,8 @@
      "email": "cbtd01@example.com",
      "fullName": "CBTD mẫu 01 (đã sửa)",
      "employeeCode": "NV-TEST-004",
-     "orgUnit": "DV-MOI"
+     "orgUnit": "DV-MOI",
+     "emailOptOut": false
     },
     "role": {
      "code": "CBTD",
@@ -6059,7 +6067,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "2655e2f-20261205"
+    "buildId": "d67a826-20261205"
    },
    "initial": {
     "tasks": {

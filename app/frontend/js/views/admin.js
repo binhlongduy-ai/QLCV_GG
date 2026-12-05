@@ -307,13 +307,52 @@ export async function adminLoginsView(app, root) {
 }
 
 export async function adminSystemView(app, root) {
-  await load(root, () => api.call('admin.integrity'), (integ, reload) => {
+  await load(root, async () => {
+    const [integ, mail] = await Promise.all([api.call('admin.integrity'), api.call('admin.mailStats')]);
+    return { integ, mail };
+  }, ({ integ, mail }, reload) => {
     const run = async (action, okMsg, confirm) => {
       if (confirm && !(await confirmDialog(confirm.title, confirm.text, 'Thực hiện'))) return;
       try { const r = await api.call(action); toast(typeof okMsg === 'function' ? okMsg(r) : okMsg, 'ok'); } catch (e) { toast(e.message, 'error'); }
       reload();
     };
+    const mc = (mail && mail.counts) || {};
+    const mailCard = h('div', { class: 'card' },
+      h('div', { class: 'page-h' }, h('h3', null, 'Hàng đợi Email & Quota Gmail'), h('button', { class: 'btn sm', onclick: reload }, 'Làm mới')),
+      h('div', { class: 'kpis' },
+        kpi('Quota Gmail còn lại', mail && mail.quotaLeft !== null && mail.quotaLeft !== undefined ? mail.quotaLeft : '—', { tone: mail && mail.quotaLeft !== null && mail.quotaLeft < 15 ? 'late' : undefined }),
+        kpi('Chờ gửi', mc.pending || 0),
+        kpi('Đang gửi', mc.processing || 0),
+        kpi('Hoãn hạn mức', mc.deferred || 0),
+        kpi('Đã gửi', mc.sent || 0),
+        kpi('Lỗi gửi mail', mc.failed || 0, { tone: (mc.failed || 0) > 0 ? 'late' : undefined })),
+      mail && mail.failed && mail.failed.length
+        ? h('div', { style: 'margin-top:12px' },
+            h('h4', null, 'Thư lỗi gần nhất (tối đa 30)'),
+            h('table', { class: 'tbl rwd' },
+              h('thead', null, h('tr', null, ['Mã thư', 'Loại', 'Công việc', 'Người nhận', 'Lỗi', 'Thời điểm', ''].map((x) => h('th', null, x)))),
+              h('tbody', null, mail.failed.map((f) => h('tr', null,
+                h('td', { 'data-label': 'Mã thư' }, f.msgId),
+                h('td', { 'data-label': 'Loại' }, f.kind),
+                h('td', { 'data-label': 'Công việc' }, f.taskId ? h('a', { href: '#/tasks/' + f.taskId }, f.taskId) : '—'),
+                h('td', { 'data-label': 'Người nhận', class: 'wrap' }, f.to),
+                h('td', { 'data-label': 'Lỗi', class: 'wrap' }, f.lastError || '—'),
+                h('td', { 'data-label': 'Thời điểm' }, fmtDateTime(f.createdAt)),
+                h('td', null, h('button', {
+                  class: 'btn sm',
+                  onclick: async (e) => {
+                    const btn = e.currentTarget;
+                    btn.disabled = true;
+                    try {
+                      await api.call('mail.retry', { msgId: f.msgId });
+                      toast('Đã đưa thư ' + f.msgId + ' vào hàng đợi gửi lại', 'ok');
+                      reload();
+                    } catch (err) { toast(err.message || 'Không gửi lại được', 'error'); btn.disabled = false; }
+                  }
+                }, 'Gửi lại')))))))
+        : h('p', { class: 'muted sm' }, 'Không có thư lỗi trong hàng đợi.'));
     return h('div', null, h('h1', null, 'Quản trị'), tabs('system'),
+      mailCard,
       h('div', { class: 'card' }, h('h3', null, 'Kiểm tra toàn vẹn dữ liệu'),
         h('p', { class: integ.ok ? 'notice ok' : 'notice bad' }, integ.ok ? 'Không phát hiện lỗi toàn vẹn.' : integ.issueCount + ' vấn đề cần xử lý.'),
         integ.warnings && integ.warnings.length ? h('ul', { class: 'plain' }, integ.warnings.map((w) => h('li', { class: 'muted sm' }, '⚠️ ' + w))) : null,

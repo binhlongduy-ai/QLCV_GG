@@ -14,7 +14,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Config = {
     APP: 'QLCV_CBTD',
     VERSION: '1.1.0',
-    BUILD_ID: '2655e2f-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
+    BUILD_ID: 'd67a826-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
     AUDIT_DEDUP_WINDOW: 2000,      // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
@@ -2859,7 +2859,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var start = ctx.role === 'CBTD' ? 'tasks' : ctx.role === 'KSV' ? 'reviews' : ctx.role === 'Admin' ? 'admin' : 'dashboard';
     return {
       user: { userId: ctx.user.user_id, email: ctx.user.email, fullName: ctx.user.full_name,
-        employeeCode: ctx.user.employee_code, orgUnit: ctx.user.org_unit },
+        employeeCode: ctx.user.employee_code, orgUnit: ctx.user.org_unit,
+        emailOptOut: String(ctx.user.email_optout || '').toUpperCase() === 'Y' },
       role: { code: ctx.role, name: ctx.roleName },
       permissions: Object.keys(ctx.perms).sort(),
       isDirector: ctx.isDirector,

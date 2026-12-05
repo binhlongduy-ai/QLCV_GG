@@ -17,7 +17,8 @@
     var start = ctx.role === 'CBTD' ? 'tasks' : ctx.role === 'KSV' ? 'reviews' : ctx.role === 'Admin' ? 'admin' : 'dashboard';
     return {
       user: { userId: ctx.user.user_id, email: ctx.user.email, fullName: ctx.user.full_name,
-        employeeCode: ctx.user.employee_code, orgUnit: ctx.user.org_unit },
+        employeeCode: ctx.user.employee_code, orgUnit: ctx.user.org_unit,
+        emailOptOut: String(ctx.user.email_optout || '').toUpperCase() === 'Y' },
       role: { code: ctx.role, name: ctx.roleName },
       permissions: Object.keys(ctx.perms).sort(),
       isDirector: ctx.isDirector,

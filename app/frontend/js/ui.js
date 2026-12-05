@@ -29,7 +29,9 @@ export const L = {
     'task.auto_complete': 'Tự động hoàn thành', 'admin.backup': 'Sao lưu', 'admin.reconcile': 'Vá dữ liệu',
     'audit.clear': 'Xóa nhật ký (đã xuất file)',
     'notification.broadcastUnit': 'Thông báo nhóm',
-    'notification.support': 'Gửi hỗ trợ tới Admin'
+    'notification.support': 'Gửi hỗ trợ tới Admin',
+    'mail.retry': 'Gửi lại email',
+    'user.updateNotify': 'Cài đặt nhận email'
   }
 };
 export const lbl = (map, k) => (map && map[k]) || k || '';
@@ -46,6 +48,12 @@ export function fmtDateTime(iso) {
   if (isNaN(d)) return iso;
   return d.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
+export function fmtTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  return d.toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false, hour: '2-digit', minute: '2-digit' });
+}
 export const todayYmd = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
 
 /* ---------- Thành phần (ủy quyền sang js/components) ---------- */
@@ -53,6 +61,18 @@ export function badge(text, kind) { return Badge({ label: text, tone: kind }); }
 export const statusBadge = (s) => badge(lbl(L.status, s), 'st-' + s);
 export const priorityBadge = (p) => badge(lbl(L.priority, p), 'pr-' + p);
 export const reviewBadge = (s) => badge(lbl(L.review, s), 'rv-' + s);
+export function mailStatusBadge(info) {
+  if (!info || !info.status) return null;
+  const st = String(info.status).toUpperCase();
+  if (st === 'SENT') {
+    const t = fmtTime(info.sentAt);
+    return badge('Đã gửi' + (t ? ' ' + t : ''), 'st-completed');
+  }
+  if (st === 'FAILED') return badge('Lỗi gửi mail', 'rv-rejected');
+  if (st === 'DEFERRED') return badge('Hoãn do hạn mức', 'pr-normal');
+  if (st === 'CANCELLED') return badge('Đã hủy mail', 'st-not_started');
+  return badge('Chờ gửi mail', 'st-in_progress');
+}
 
 export function kpi(label, value, opts = {}) { return Kpi({ label, value, hint: opts.hint, tone: opts.tone, href: opts.href }); }
 
