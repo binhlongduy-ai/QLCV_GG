@@ -409,7 +409,7 @@
         results.push({ msgId: r.msg_id, patch: { status: 'FAILED', lease_until: '', last_error: 'INVALID_EMAIL' } });
         failedCount++;
       } else if (mode === 'DRYRUN') {
-        results.push({ msgId: r.msg_id, patch: { status: 'SENT', sent_at: U.isoNow(), lease_until: '', last_error: 'DRYRUN' } });
+        results.push({ msgId: r.msg_id, patch: { status: 'SENT', sent_at: U.isoNow(), lease_until: '', last_error: 'DRYRUN', html_body: '', text_body: '' } });
         sentCount++;
       } else if (mode === 'TEST' && !allowList[to]) {
         results.push({ msgId: r.msg_id, patch: { status: 'CANCELLED', lease_until: '', last_error: 'TEST_FILTERED' } });
@@ -419,7 +419,7 @@
             name: r.sender_name || senderName,
             replyTo: (r.reply_to || replyTo) || undefined
           });
-          results.push({ msgId: r.msg_id, patch: { status: 'SENT', sent_at: U.isoNow(), lease_until: '', last_error: '' } });
+          results.push({ msgId: r.msg_id, patch: { status: 'SENT', sent_at: U.isoNow(), lease_until: '', last_error: '', html_body: '', text_body: '' } });
           sentCount++;
         } catch (err) {
           var msgErr = String((err && err.message) || err);
@@ -475,10 +475,9 @@
     return { sent: sentCount, failed: failedCount, deferred: deferredCount, quotaLeft: quotaAfter };
   };
 
-  /** Trả về trạng thái thư mới nhất cho danh sách taskIds (dùng cho giao diện Đợt 2). */
-  Mail.status = function (ctx, p) {
-    P.require(ctx, 'task.view');
-    var ids = Array.isArray(p && p.taskIds) ? p.taskIds.slice(0, 100) : [];
+  /** Trả về map trạng thái thư mới nhất theo danh sách taskIds (dùng chung cho task.list, task.get, mail.status). */
+  Mail.statusMap = function (taskIds) {
+    var ids = Array.isArray(taskIds) ? taskIds.slice(0, 100) : [];
     var out = {};
     ids.forEach(function (tid) {
       var rows = Q.Repo.outbox.forTask(tid);
@@ -486,7 +485,13 @@
       var latest = rows[rows.length - 1];
       out[tid] = { msgId: latest.msg_id, kind: latest.kind, status: latest.status || 'PENDING', sentAt: latest.sent_at || null, lastError: latest.last_error || '' };
     });
-    return { items: out };
+    return out;
+  };
+
+  /** Trả về trạng thái thư mới nhất cho danh sách taskIds (dùng cho giao diện Đợt 2). */
+  Mail.status = function (ctx, p) {
+    P.require(ctx, 'task.view');
+    return { items: Mail.statusMap(p && p.taskIds) };
   };
 
   /** Đặt cờ gửi lại một thư FAILED (chỉ Admin hoặc người có quyền task.update). */

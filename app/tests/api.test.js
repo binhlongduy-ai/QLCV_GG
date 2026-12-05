@@ -758,4 +758,18 @@ test('Email Thông báo nhóm (BROADCAST): nội dung đầy đủ, sender_name/
   const sentMail = Q.Dev.outbox().emails[0];
   assert.equal(sentMail.replyTo, KSV);
   assert.equal(sentMail.name, sample.sender_name);
+
+  // Giải pháp 2 & 3: sau khi SENT xóa trắng html_body/text_body; task.list & task.get trả kèm mailStatus
+  const afterRow = Q.Repo.outbox.find(sample.msg_id);
+  assert.equal(afterRow.status, 'SENT');
+  assert.equal(afterRow.html_body, '');
+  assert.equal(afterRow.text_body, '');
+
+  const t3 = ok(call(KSV, 'task.create', { customerId: 'CUS-001', title: 'Việc kiểm tra mailStatus', priority: 'normal', dueAt: dueIn(3), primaryUserId: 'USR-005' })).task;
+  const listRes = ok(call(KSV, 'task.list', { pageSize: 50 }));
+  assert.ok(listRes.mailStatuses && listRes.mailStatuses[t3.taskId]);
+  assert.equal(listRes.mailStatuses[t3.taskId].status, 'PENDING');
+  const getRes = ok(call(KSV, 'task.get', { taskId: t3.taskId }));
+  assert.ok(getRes.mailStatus);
+  assert.equal(getRes.mailStatus.status, 'PENDING');
 });

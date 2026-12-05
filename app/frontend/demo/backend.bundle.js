@@ -14,7 +14,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Config = {
     APP: 'QLCV_CBTD',
     VERSION: '1.1.0',
-    BUILD_ID: 'efec753-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
+    BUILD_ID: 'e814f41-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
     AUDIT_DEDUP_WINDOW: 2000,      // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
@@ -29,6 +29,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     IDEMP_CACHE_SEC: 21600,        // cache nhanh khóa chống ghi trùng (6 giờ)
     ARCHIVE_DAYS: 90,              // lưu trữ AuditLogs / Notifications đã đọc cũ hơn số ngày này
     TASK_ARCHIVE_DAYS: 90,         // lưu trữ công việc đã đóng (completed/archived) cũ hơn số ngày này
+    MAIL_ARCHIVE_DAYS: 30,         // lưu trữ EmailOutbox đã xử lý xong (SENT/CANCELLED) cũ hơn số ngày này
     PERF_SLOW_MS: 2000,            // ngưỡng ms coi là request chậm để ghi nhận vào PerfLogs
     ROW_WARN_THRESHOLD: 15000,     // cảnh báo dung lượng khi tab vượt ngưỡng dòng
     BACKUP_RETENTION_DAYS: 30,
@@ -2175,6 +2176,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     keyed.sort(function (x, y) { return x.k < y.k ? -m : x.k > y.k ? m : 0; });
     var page = U.paginate(keyed.map(function (e) { return e.t; }), p);
     page.items = Q.Presenters.tasks(ctx, page.items);
+    page.mailStatuses = Q.MailService ? Q.MailService.statusMap(page.items.map(function (t) { return t.taskId; })) : {};
     return page;
   };
 
@@ -2193,6 +2195,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var open = D.Task.isOpen(t);
     return {
       task: Q.Presenters.tasks(ctx, [t])[0],
+      mailStatus: (Q.MailService ? Q.MailService.statusMap([t.task_id])[t.task_id] : null) || null,
       updates: Q.Presenters.updates(U.sortBy(updates, function (u) { return u.submitted_at + u.update_id; }, 'desc')),
       assignments: history,
       can: {
@@ -3840,7 +3843,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         results.push({ msgId: r.msg_id, patch: { status: 'FAILED', lease_until: '', last_error: 'INVALID_EMAIL' } });
         failedCount++;
       } else if (mode === 'DRYRUN') {
-        results.push({ msgId: r.msg_id, patch: { status: 'SENT', sent_at: U.isoNow(), lease_until: '', last_error: 'DRYRUN' } });
+        results.push({ msgId: r.msg_id, patch: { status: 'SENT', sent_at: U.isoNow(), lease_until: '', last_error: 'DRYRUN', html_body: '', text_body: '' } });
         sentCount++;
       } else if (mode === 'TEST' && !allowList[to]) {
         results.push({ msgId: r.msg_id, patch: { status: 'CANCELLED', lease_until: '', last_error: 'TEST_FILTERED' } });
@@ -3850,7 +3853,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
             name: r.sender_name || senderName,
             replyTo: (r.reply_to || replyTo) || undefined
           });
-          results.push({ msgId: r.msg_id, patch: { status: 'SENT', sent_at: U.isoNow(), lease_until: '', last_error: '' } });
+          results.push({ msgId: r.msg_id, patch: { status: 'SENT', sent_at: U.isoNow(), lease_until: '', last_error: '', html_body: '', text_body: '' } });
           sentCount++;
         } catch (err) {
           var msgErr = String((err && err.message) || err);
@@ -3906,10 +3909,9 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     return { sent: sentCount, failed: failedCount, deferred: deferredCount, quotaLeft: quotaAfter };
   };
 
-  /** Trả về trạng thái thư mới nhất cho danh sách taskIds (dùng cho giao diện Đợt 2). */
-  Mail.status = function (ctx, p) {
-    P.require(ctx, 'task.view');
-    var ids = Array.isArray(p && p.taskIds) ? p.taskIds.slice(0, 100) : [];
+  /** Trả về map trạng thái thư mới nhất theo danh sách taskIds (dùng chung cho task.list, task.get, mail.status). */
+  Mail.statusMap = function (taskIds) {
+    var ids = Array.isArray(taskIds) ? taskIds.slice(0, 100) : [];
     var out = {};
     ids.forEach(function (tid) {
       var rows = Q.Repo.outbox.forTask(tid);
@@ -3917,7 +3919,13 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       var latest = rows[rows.length - 1];
       out[tid] = { msgId: latest.msg_id, kind: latest.kind, status: latest.status || 'PENDING', sentAt: latest.sent_at || null, lastError: latest.last_error || '' };
     });
-    return { items: out };
+    return out;
+  };
+
+  /** Trả về trạng thái thư mới nhất cho danh sách taskIds (dùng cho giao diện Đợt 2). */
+  Mail.status = function (ctx, p) {
+    P.require(ctx, 'task.view');
+    return { items: Mail.statusMap(p && p.taskIds) };
   };
 
   /** Đặt cờ gửi lại một thư FAILED (chỉ Admin hoặc người có quyền task.update). */
@@ -4390,9 +4398,11 @@ function doGet(e) { return QLCV.doGet(e); }
       var ss = book(), nowMs = Q.Env.now().getTime();
       var days = (Q.Config && Q.Config.ARCHIVE_DAYS) || 90;
       var taskDays = (Q.Config && Q.Config.TASK_ARCHIVE_DAYS) || days;
+      var mailDays = (Q.Config && Q.Config.MAIL_ARCHIVE_DAYS) || 30;
       var cutoff = new Date(nowMs - days * 86400000).toISOString();
       var taskCutoff = new Date(nowMs - taskDays * 86400000).toISOString();
-      var moved = { AuditLogs: 0, Notifications: 0, LoginLogs: 0, Tasks: 0, TaskAssignees: 0, TaskUpdates: 0 };
+      var mailCutoff = new Date(nowMs - mailDays * 86400000).toISOString();
+      var moved = { AuditLogs: 0, Notifications: 0, LoginLogs: 0, EmailOutbox: 0, Tasks: 0, TaskAssignees: 0, TaskUpdates: 0 };
 
       function moveRows(t, shouldArchive) {
         var sh = ss.getSheetByName(t);
@@ -4443,6 +4453,16 @@ function doGet(e) { return QLCV.doGet(e); }
           moved[child] = moveRows(child, function (r) { return !!archivedTaskIds[String(r[tidIdx] || '')]; });
         });
       }
+
+      // Lưu trữ thư EmailOutbox đã hoàn tất (SENT/CANCELLED) cũ hơn MAIL_ARCHIVE_DAYS để giữ bảng nhẹ.
+      var mCols = Q.Schema.cols('EmailOutbox'), mStIdx = mCols.indexOf('status'),
+        mSentIdx = mCols.indexOf('sent_at'), mCreIdx = mCols.indexOf('created_at');
+      moved.EmailOutbox = moveRows('EmailOutbox', function (r) {
+        var st = String(r[mStIdx] || '');
+        if (st !== 'SENT' && st !== 'CANCELLED') return false;
+        var ts = String(r[mSentIdx] || '') || String(r[mCreIdx] || '');
+        return !!(ts && ts < mailCutoff);
+      });
 
       Q.Env.flush();
       console.log('Đã lưu trữ: ' + JSON.stringify(moved));

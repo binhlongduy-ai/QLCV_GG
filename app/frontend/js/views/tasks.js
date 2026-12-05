@@ -16,25 +16,28 @@ export async function taskListView(app, root, _p, query, afterRender) {
   let mailTimer = null, currentIds = [], hasActiveMail = false, pollCount = 0;
   const mailSlots = new Map();
   const stopMailPoll = () => { if (mailTimer) { clearInterval(mailTimer); mailTimer = null; } };
+  const applyMailMap = (items) => {
+    const map = items || {};
+    let active = false;
+    mailSlots.forEach((slot, tid) => {
+      const info = map[tid];
+      slot.textContent = '';
+      const b = mailStatusBadge(info);
+      if (b) {
+        if (info.lastError && info.status === 'FAILED') b.title = info.lastError;
+        slot.appendChild(b);
+        if (info.status === 'PENDING' || info.status === 'PROCESSING' || info.status === 'DEFERRED') active = true;
+      }
+    });
+    hasActiveMail = active;
+    if (!active) stopMailPoll();
+  };
   const refreshMailStatus = async (force = false) => {
     if (!results.isConnected) { stopMailPoll(); return; }
     if (!currentIds.length) return;
     try {
       const r = await api.callCached('mail.status', { taskIds: currentIds }, { ttl: 45000, force });
-      const items = (r && r.items) || {};
-      let active = false;
-      mailSlots.forEach((slot, tid) => {
-        const info = items[tid];
-        slot.textContent = '';
-        const b = mailStatusBadge(info);
-        if (b) {
-          if (info.lastError && info.status === 'FAILED') b.title = info.lastError;
-          slot.appendChild(b);
-          if (info.status === 'PENDING' || info.status === 'PROCESSING' || info.status === 'DEFERRED') active = true;
-        }
-      });
-      hasActiveMail = active;
-      if (!active) stopMailPoll();
+      applyMailMap(r && r.items);
     } catch (e) { /* im lặng: không làm gián đoạn danh sách chính */ }
   };
 
@@ -73,13 +76,16 @@ export async function taskListView(app, root, _p, query, afterRender) {
       pager(res, (p) => { f.page = p; fetchPage(); }));
     setTimeout(() => {
       pollCount = 0;
-      refreshMailStatus(false);
-      mailTimer = setInterval(() => {
-        if (!document.hidden && hasActiveMail) {
-          if (++pollCount > MAIL_POLL_MAX) { stopMailPoll(); return; }
-          refreshMailStatus(true);
-        }
-      }, MAIL_POLL_MS);
+      if (res.mailStatuses) applyMailMap(res.mailStatuses);
+      else refreshMailStatus(false);
+      if (!res.mailStatuses || hasActiveMail) {
+        mailTimer = setInterval(() => {
+          if (!document.hidden && hasActiveMail) {
+            if (++pollCount > MAIL_POLL_MAX) { stopMailPoll(); return; }
+            refreshMailStatus(true);
+          }
+        }, MAIL_POLL_MS);
+      }
     }, 0);
     return out;
   }
@@ -230,35 +236,37 @@ export async function taskDetailView(app, root, [taskId]) {
     const stopDetailMailPoll = () => { if (detailMailTimer) { clearInterval(detailMailTimer); detailMailTimer = null; } };
     const mailBox = h('span', { class: 'muted' }, 'Đang kiểm tra…');
     const canRetryMail = app.me && (app.me.role.code === 'Admin' || app.can('task.update'));
+    const isMailActive = (info) => !!(info && (info.status === 'PENDING' || info.status === 'PROCESSING' || info.status === 'DEFERRED'));
+    const applyDetailMail = (info) => {
+      d.mailStatus = info || null;
+      mailBox.textContent = '';
+      if (!info) { mailBox.textContent = 'Chưa có thư'; stopDetailMailPoll(); return; }
+      mailBox.appendChild(mailStatusBadge(info));
+      if (info.status === 'FAILED' && info.lastError) {
+        mailBox.appendChild(h('span', { class: 'muted sm' }, ' · ' + info.lastError));
+      }
+      if (info.status === 'FAILED' && canRetryMail) {
+        const retryBtn = h('button', {
+          class: 'btn sm',
+          style: 'margin-left:8px',
+          onclick: async () => {
+            retryBtn.disabled = true;
+            try {
+              await api.call('mail.retry', { msgId: info.msgId });
+              toast('Đã đưa thư vào hàng đợi gửi lại', 'ok');
+              refreshDetailMail(true);
+            } catch (e) { toast(e.message || 'Không gửi lại được', 'error'); retryBtn.disabled = false; }
+          }
+        }, 'Gửi lại');
+        mailBox.appendChild(retryBtn);
+      }
+      if (!isMailActive(info)) stopDetailMailPoll();
+    };
     const refreshDetailMail = async (force = false) => {
       if (!root.isConnected) { stopDetailMailPoll(); return; }
       try {
         const r = await api.callCached('mail.status', { taskIds: [taskId] }, { ttl: 45000, force });
-        const info = r && r.items && r.items[taskId];
-        mailBox.textContent = '';
-        if (!info) { mailBox.textContent = 'Chưa có thư'; stopDetailMailPoll(); return; }
-        mailBox.appendChild(mailStatusBadge(info));
-        if (info.status === 'FAILED' && info.lastError) {
-          mailBox.appendChild(h('span', { class: 'muted sm' }, ' · ' + info.lastError));
-        }
-        if (info.status === 'FAILED' && canRetryMail) {
-          const retryBtn = h('button', {
-            class: 'btn sm',
-            style: 'margin-left:8px',
-            onclick: async () => {
-              retryBtn.disabled = true;
-              try {
-                await api.call('mail.retry', { msgId: info.msgId });
-                toast('Đã đưa thư vào hàng đợi gửi lại', 'ok');
-                refreshDetailMail(true);
-              } catch (e) { toast(e.message || 'Không gửi lại được', 'error'); retryBtn.disabled = false; }
-            }
-          }, 'Gửi lại');
-          mailBox.appendChild(retryBtn);
-        }
-        if (info.status !== 'PENDING' && info.status !== 'PROCESSING' && info.status !== 'DEFERRED') {
-          stopDetailMailPoll();
-        }
+        applyDetailMail(r && r.items && r.items[taskId]);
       } catch (e) { mailBox.textContent = '—'; stopDetailMailPoll(); }
     };
 
@@ -280,13 +288,16 @@ export async function taskDetailView(app, root, [taskId]) {
       const meta = (k, v) => h('div', { class: 'meta' }, h('dt', null, k), h('dd', null, v));
       setTimeout(() => {
         detailPollCount = 0;
-        refreshDetailMail(false);
-        detailMailTimer = setInterval(() => {
-          if (!document.hidden) {
-            if (++detailPollCount > MAIL_POLL_MAX) { stopDetailMailPoll(); return; }
-            refreshDetailMail(true);
-          }
-        }, MAIL_POLL_MS);
+        if (d.mailStatus !== undefined) applyDetailMail(d.mailStatus);
+        else refreshDetailMail(false);
+        if (d.mailStatus === undefined || isMailActive(d.mailStatus)) {
+          detailMailTimer = setInterval(() => {
+            if (!document.hidden) {
+              if (++detailPollCount > MAIL_POLL_MAX) { stopDetailMailPoll(); return; }
+              refreshDetailMail(true);
+            }
+          }, MAIL_POLL_MS);
+        }
       }, 0);
       return h('div', null,
         h('a', { class: 'back', href: '#/tasks' }, '‹ Danh sách công việc'),

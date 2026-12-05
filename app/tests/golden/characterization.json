@@ -9,7 +9,7 @@
    "status": "ok",
    "app": "QLCV_CBTD",
    "version": "1.1.0",
-   "buildId": "efec753-20261205",
+   "buildId": "e814f41-20261205",
    "runtime": "memory",
    "time": "2026-10-13T12:00:00Z"
   },
@@ -62,7 +62,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "efec753-20261205"
+   "buildId": "e814f41-20261205"
   },
   "error": null
  },
@@ -108,7 +108,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "efec753-20261205"
+   "buildId": "e814f41-20261205"
   },
   "error": null
  },
@@ -147,7 +147,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "efec753-20261205"
+   "buildId": "e814f41-20261205"
   },
   "error": null
  },
@@ -189,7 +189,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "efec753-20261205"
+   "buildId": "e814f41-20261205"
   },
   "error": null
  },
@@ -336,7 +336,8 @@
    ],
    "page": 1,
    "pageSize": 20,
-   "total": 3
+   "total": 3,
+   "mailStatuses": {}
   },
   "error": null
  },
@@ -388,7 +389,8 @@
    ],
    "page": 1,
    "pageSize": 20,
-   "total": 1
+   "total": 1,
+   "mailStatuses": {}
   },
   "error": null
  },
@@ -470,7 +472,8 @@
    ],
    "page": 1,
    "pageSize": 2,
-   "total": 4
+   "total": 4,
+   "mailStatuses": {}
   },
   "error": null
  },
@@ -487,7 +490,8 @@
    "items": [],
    "page": 1,
    "pageSize": 20,
-   "total": 0
+   "total": 0,
+   "mailStatuses": {}
   },
   "error": null
  },
@@ -568,7 +572,8 @@
    ],
    "page": 1,
    "pageSize": 20,
-   "total": 2
+   "total": 2,
+   "mailStatuses": {}
   },
   "error": null
  },
@@ -629,6 +634,7 @@
     "approvedProgress": 30,
     "pendingUpdates": 1
    },
+   "mailStatus": null,
    "updates": [
     {
      "updateId": "UPD-002",
@@ -757,6 +763,7 @@
     "approvedProgress": 0,
     "pendingUpdates": 0
    },
+   "mailStatus": null,
    "updates": [],
    "assignments": [
     {
@@ -5476,7 +5483,8 @@
    "items": [],
    "page": 1,
    "pageSize": 20,
-   "total": 0
+   "total": 0,
+   "mailStatuses": {}
   },
   "error": null
  },
@@ -5526,7 +5534,16 @@
    ],
    "page": 1,
    "pageSize": 20,
-   "total": 1
+   "total": 1,
+   "mailStatuses": {
+    "TSK-001": {
+     "msgId": "MSG-003",
+     "kind": "REMIND",
+     "status": "PENDING",
+     "sentAt": null,
+     "lastError": ""
+    }
+   }
   },
   "error": null
  },
@@ -5543,7 +5560,8 @@
    "items": [],
    "page": 1,
    "pageSize": 20,
-   "total": 0
+   "total": 0,
+   "mailStatuses": {}
   },
   "error": null
  },
@@ -5561,7 +5579,8 @@
    "items": [],
    "page": 1,
    "pageSize": 20,
-   "total": 0
+   "total": 0,
+   "mailStatuses": {}
   },
   "error": null
  },
@@ -5641,7 +5660,16 @@
    ],
    "page": 1,
    "pageSize": 20,
-   "total": 2
+   "total": 2,
+   "mailStatuses": {
+    "TSK-001": {
+     "msgId": "MSG-003",
+     "kind": "REMIND",
+     "status": "PENDING",
+     "sentAt": null,
+     "lastError": ""
+    }
+   }
   },
   "error": null
  },
@@ -5688,7 +5716,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "efec753-20261205"
+    "buildId": "e814f41-20261205"
    },
    "initial": {
     "adminUsers": {
@@ -5792,7 +5820,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "efec753-20261205"
+    "buildId": "e814f41-20261205"
    },
    "initial": {
     "overview": {
@@ -6020,7 +6048,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "efec753-20261205"
+    "buildId": "e814f41-20261205"
    },
    "initial": {
     "reviews": {
@@ -6068,7 +6096,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "efec753-20261205"
+    "buildId": "e814f41-20261205"
    },
    "initial": {
     "tasks": {
@@ -6199,7 +6227,23 @@
      ],
      "page": 1,
      "pageSize": 20,
-     "total": 4
+     "total": 4,
+     "mailStatuses": {
+      "TSK-001": {
+       "msgId": "MSG-003",
+       "kind": "REMIND",
+       "status": "PENDING",
+       "sentAt": null,
+       "lastError": ""
+      },
+      "TSK-005": {
+       "msgId": "MSG-001",
+       "kind": "ASSIGN",
+       "status": "PENDING",
+       "sentAt": null,
+       "lastError": ""
+      }
+     }
     }
    }
   },

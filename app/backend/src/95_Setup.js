@@ -202,9 +202,11 @@
       var ss = book(), nowMs = Q.Env.now().getTime();
       var days = (Q.Config && Q.Config.ARCHIVE_DAYS) || 90;
       var taskDays = (Q.Config && Q.Config.TASK_ARCHIVE_DAYS) || days;
+      var mailDays = (Q.Config && Q.Config.MAIL_ARCHIVE_DAYS) || 30;
       var cutoff = new Date(nowMs - days * 86400000).toISOString();
       var taskCutoff = new Date(nowMs - taskDays * 86400000).toISOString();
-      var moved = { AuditLogs: 0, Notifications: 0, LoginLogs: 0, Tasks: 0, TaskAssignees: 0, TaskUpdates: 0 };
+      var mailCutoff = new Date(nowMs - mailDays * 86400000).toISOString();
+      var moved = { AuditLogs: 0, Notifications: 0, LoginLogs: 0, EmailOutbox: 0, Tasks: 0, TaskAssignees: 0, TaskUpdates: 0 };
 
       function moveRows(t, shouldArchive) {
         var sh = ss.getSheetByName(t);
@@ -255,6 +257,16 @@
           moved[child] = moveRows(child, function (r) { return !!archivedTaskIds[String(r[tidIdx] || '')]; });
         });
       }
+
+      // Lưu trữ thư EmailOutbox đã hoàn tất (SENT/CANCELLED) cũ hơn MAIL_ARCHIVE_DAYS để giữ bảng nhẹ.
+      var mCols = Q.Schema.cols('EmailOutbox'), mStIdx = mCols.indexOf('status'),
+        mSentIdx = mCols.indexOf('sent_at'), mCreIdx = mCols.indexOf('created_at');
+      moved.EmailOutbox = moveRows('EmailOutbox', function (r) {
+        var st = String(r[mStIdx] || '');
+        if (st !== 'SENT' && st !== 'CANCELLED') return false;
+        var ts = String(r[mSentIdx] || '') || String(r[mCreIdx] || '');
+        return !!(ts && ts < mailCutoff);
+      });
 
       Q.Env.flush();
       console.log('Đã lưu trữ: ' + JSON.stringify(moved));

@@ -52,6 +52,7 @@
     keyed.sort(function (x, y) { return x.k < y.k ? -m : x.k > y.k ? m : 0; });
     var page = U.paginate(keyed.map(function (e) { return e.t; }), p);
     page.items = Q.Presenters.tasks(ctx, page.items);
+    page.mailStatuses = Q.MailService ? Q.MailService.statusMap(page.items.map(function (t) { return t.taskId; })) : {};
     return page;
   };
 
@@ -70,6 +71,7 @@
     var open = D.Task.isOpen(t);
     return {
       task: Q.Presenters.tasks(ctx, [t])[0],
+      mailStatus: (Q.MailService ? Q.MailService.statusMap([t.task_id])[t.task_id] : null) || null,
       updates: Q.Presenters.updates(U.sortBy(updates, function (u) { return u.submitted_at + u.update_id; }, 'desc')),
       assignments: history,
       can: {
