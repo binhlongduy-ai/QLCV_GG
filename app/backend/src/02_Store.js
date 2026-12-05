@@ -230,6 +230,37 @@
           delete batch.updates[t];
         }
         cache[t] = { rows: [], pk: Object.create(null), by: Object.create(null), seq: 0 };
+      },
+      /** Thay thế toàn bộ bảng an toàn: chuẩn hóa & kiểm tra khóa chính trước khi ghi đè driver. */
+      replaceTable: function (t, objs) {
+        var def = Q.Schema.tables[t], list = objs || [];
+        var seen = Object.create(null);
+        var rows = list.map(function (o) {
+          var row = freeze(Q.Schema.normalize(t, o || {}));
+          if (def.pk) {
+            if (!row[def.pk]) U.fail('INTERNAL', 'Thiếu khóa chính ' + t + '.' + def.pk);
+            if (seen[row[def.pk]]) U.fail('INTERNAL', 'Trùng khóa chính ' + t + ':' + row[def.pk]);
+            seen[row[def.pk]] = true;
+          }
+          return row;
+        });
+        if (!rows.length) {
+          if (driver.clearTable) driver.clearTable(t);
+        } else if (driver.replaceTable) {
+          driver.replaceTable(t, rows);
+        } else {
+          if (driver.clearTable) driver.clearTable(t);
+          if (driver.appendMany) driver.appendMany(t, rows);
+          else rows.forEach(function (r) { driver.append(t, r); });
+        }
+        if (batch) {
+          delete batch.inserts[t];
+          delete batch.updates[t];
+        }
+        var c = { rows: [], pk: Object.create(null), by: Object.create(null), seq: undefined };
+        rows.forEach(function (r) { addRow(t, c, r); });
+        cache[t] = c;
+        return rows;
       }
     };
     return S;

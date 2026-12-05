@@ -272,6 +272,25 @@
       rowNums[t] = [];
       bumpVer(t);
     },
+    /** Ghi đè toàn bộ bảng bằng danh sách objs trước khi xóa các dòng dư bên dưới (an toàn, không xóa trắng trước). */
+    replaceTable: function (t, objs) {
+      if (!objs || !objs.length) { this.clearTable(t); return; }
+      var sh = sheetOf(t), n = Q.Schema.cols(t).length;
+      var arrs = objs.map(function (o) { return Q.Schema.toArray(t, o); });
+      stats.calls++;
+      var last = withBackoff(function () { return sh.getLastRow(); });
+      stats.calls++;
+      withBackoff(function () { sh.getRange(2, 1, arrs.length, n).setValues(arrs); });
+      var keepEnd = 1 + arrs.length;
+      if (last > keepEnd) {
+        stats.calls++;
+        withBackoff(function () { sh.getRange(keepEnd + 1, 1, last - keepEnd, n).clearContent(); });
+      }
+      var nums = [];
+      for (var k = 0; k < arrs.length; k++) nums.push(2 + k);
+      rowNums[t] = nums;
+      bumpVer(t);
+    },
     book: openBook
   };
 

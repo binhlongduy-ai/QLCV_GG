@@ -303,10 +303,24 @@
     return { picked: picked, deferred: deferred };
   };
 
-  /** Xử lý hàng đợi ngoài khóa ghi: giữ chỗ ngắn -> gửi MailApp ngoài khóa -> ghi kết quả theo nhóm 5 thư. */
+  /** Kiểm tra nhanh hàng đợi có thư cần xử lý không (tránh lấy lock và flush khi rỗng). */
+  function hasDispatchWork(rows) {
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (r.status === '' || r.status === 'PENDING' || r.status === 'PROCESSING' || r.status === 'DEFERRED' ||
+          r.cancel_requested === 'Y' || r.retry_requested === 'Y') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Xử lý hàng đợi ngoài khóa ghi: thoát sớm nếu rỗng -> giữ chỗ ngắn -> gửi MailApp ngoài khóa -> ghi kết quả theo nhóm 5 thư. */
   Mail.dispatch = function (opts) {
     opts = opts || {};
     if (String(cfgStr('MAIL_ENABLED', 'Y')).toUpperCase() === 'N') return { skipped: 'disabled', sent: 0 };
+    Q.Repo.resetCache();
+    if (!hasDispatchWork(Q.Repo.outbox.all())) return { skipped: 'empty', sent: 0 };
     var lock = null;
     if (typeof LockService !== 'undefined') {
       lock = LockService.getScriptLock();
@@ -441,12 +455,13 @@
     }
     flushResults();
 
-    // 3) Cảnh báo quản trị viên khi quota còn thấp (tối đa 1 lần/ngày).
+    // 3) Cảnh báo quản trị viên khi quota còn thấp (tối đa 1 lần/ngày; gửi MailApp ngoài khóa ghi).
     var quotaAfter = Q.Env.quotaLeft ? Q.Env.quotaLeft() : quota;
-    if (mode !== 'DRYRUN' && quotaAfter < cfg.alertAt) {
+    if (mode !== 'DRYRUN' && quotaAfter !== null && quotaAfter < cfg.alertAt) {
       var adminEmail = cfgStr('ADMIN_EMAIL', '');
       var alertKey = 'ADMIN_ALERT|' + compactYmd(todayVn);
       if (adminEmail && EMAIL_RE.test(adminEmail)) {
+        var pendingAlert = null;
         Q.Env.lock(function () {
           Q.Repo.resetTables(['EmailOutbox']);
           if (!Q.Repo.outbox.byKey(alertKey)) {
@@ -460,15 +475,24 @@
             });
             Q.Repo.beginBatch();
             Mail.enqueue([{ dedupeKey: alertKey, kind: 'ADMIN_ALERT', priority: 1, to: adminEmail, subject: alertMsg.subject, text: alertMsg.text }]);
-            try {
-              Q.Env.sendEmail(adminEmail, alertMsg.subject, alertMsg.text, '', { name: senderName });
-              var rec = Q.Repo.outbox.byKey(alertKey);
-              if (rec) Q.Repo.outbox.update(rec.msg_id, { status: 'SENT', sent_at: U.isoNow(), attempts: 1 });
-            } catch (e) { /* bỏ qua nếu hết hẳn quota */ }
+            var rec = Q.Repo.outbox.byKey(alertKey);
+            if (rec) pendingAlert = { msgId: rec.msg_id, subject: alertMsg.subject, text: alertMsg.text };
             Q.Repo.commitBatch();
             Q.Env.flush();
           }
         });
+        if (pendingAlert) {
+          try {
+            Q.Env.sendEmail(adminEmail, pendingAlert.subject, pendingAlert.text, '', { name: senderName });
+            Q.Env.lock(function () {
+              Q.Repo.resetTables(['EmailOutbox']);
+              Q.Repo.beginBatch();
+              Q.Repo.outbox.update(pendingAlert.msgId, { status: 'SENT', sent_at: U.isoNow(), attempts: 1, text_body: '' });
+              Q.Repo.commitBatch();
+              Q.Env.flush();
+            });
+          } catch (e) { /* bỏ qua nếu hết hẳn quota */ }
+        }
       }
     }
 
@@ -581,8 +605,7 @@
     var kept = all.filter(function (r) { return r.status !== 'SENT' && r.status !== 'CANCELLED'; });
     var cleared = all.length - kept.length;
     if (cleared > 0) {
-      Q.Repo.outbox.clearAll();
-      if (kept.length) Q.Repo.outbox.insertMany(kept);
+      Q.Repo.outbox.replaceAll(kept);
     }
     var info = fileName + ' | ' + filePath + ' | ' + savedAt + ' (xuất ' + exportedCount + ', xóa ' + cleared + ', giữ ' + kept.length + ')';
     Q.Audit.log(ctx, 'mail.clearOutbox', 'EmailOutboxExport', info, key);

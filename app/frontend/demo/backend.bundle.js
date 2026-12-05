@@ -14,7 +14,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Config = {
     APP: 'QLCV_CBTD',
     VERSION: '1.1.0',
-    BUILD_ID: '3344805-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
+    BUILD_ID: '7a21434-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
     AUDIT_DEDUP_WINDOW: 2000,      // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
@@ -29,7 +29,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     IDEMP_CACHE_SEC: 21600,        // cache nhanh khóa chống ghi trùng (6 giờ)
     ARCHIVE_DAYS: 90,              // lưu trữ AuditLogs / Notifications đã đọc cũ hơn số ngày này
     TASK_ARCHIVE_DAYS: 90,         // lưu trữ công việc đã đóng (completed/archived) cũ hơn số ngày này
-    MAIL_ARCHIVE_DAYS: 30,         // lưu trữ EmailOutbox đã xử lý xong (SENT/CANCELLED) cũ hơn số ngày này
+    MAIL_ARCHIVE_DAYS: 14,         // lưu trữ EmailOutbox đã xử lý xong (SENT/CANCELLED) cũ hơn số ngày này
     PERF_SLOW_MS: 2000,            // ngưỡng ms coi là request chậm để ghi nhận vào PerfLogs
     ROW_WARN_THRESHOLD: 15000,     // cảnh báo dung lượng khi tab vượt ngưỡng dòng
     BACKUP_RETENTION_DAYS: 30,
@@ -527,6 +527,37 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
           delete batch.updates[t];
         }
         cache[t] = { rows: [], pk: Object.create(null), by: Object.create(null), seq: 0 };
+      },
+      /** Thay thế toàn bộ bảng an toàn: chuẩn hóa & kiểm tra khóa chính trước khi ghi đè driver. */
+      replaceTable: function (t, objs) {
+        var def = Q.Schema.tables[t], list = objs || [];
+        var seen = Object.create(null);
+        var rows = list.map(function (o) {
+          var row = freeze(Q.Schema.normalize(t, o || {}));
+          if (def.pk) {
+            if (!row[def.pk]) U.fail('INTERNAL', 'Thiếu khóa chính ' + t + '.' + def.pk);
+            if (seen[row[def.pk]]) U.fail('INTERNAL', 'Trùng khóa chính ' + t + ':' + row[def.pk]);
+            seen[row[def.pk]] = true;
+          }
+          return row;
+        });
+        if (!rows.length) {
+          if (driver.clearTable) driver.clearTable(t);
+        } else if (driver.replaceTable) {
+          driver.replaceTable(t, rows);
+        } else {
+          if (driver.clearTable) driver.clearTable(t);
+          if (driver.appendMany) driver.appendMany(t, rows);
+          else rows.forEach(function (r) { driver.append(t, r); });
+        }
+        if (batch) {
+          delete batch.inserts[t];
+          delete batch.updates[t];
+        }
+        var c = { rows: [], pk: Object.create(null), by: Object.create(null), seq: undefined };
+        rows.forEach(function (r) { addRow(t, c, r); });
+        cache[t] = c;
+        return rows;
       }
     };
     return S;
@@ -871,6 +902,25 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         withBackoff(function () { sh.getRange(2, 1, last - 1, n).clearContent(); });
       }
       rowNums[t] = [];
+      bumpVer(t);
+    },
+    /** Ghi đè toàn bộ bảng bằng danh sách objs trước khi xóa các dòng dư bên dưới (an toàn, không xóa trắng trước). */
+    replaceTable: function (t, objs) {
+      if (!objs || !objs.length) { this.clearTable(t); return; }
+      var sh = sheetOf(t), n = Q.Schema.cols(t).length;
+      var arrs = objs.map(function (o) { return Q.Schema.toArray(t, o); });
+      stats.calls++;
+      var last = withBackoff(function () { return sh.getLastRow(); });
+      stats.calls++;
+      withBackoff(function () { sh.getRange(2, 1, arrs.length, n).setValues(arrs); });
+      var keepEnd = 1 + arrs.length;
+      if (last > keepEnd) {
+        stats.calls++;
+        withBackoff(function () { sh.getRange(keepEnd + 1, 1, last - keepEnd, n).clearContent(); });
+      }
+      var nums = [];
+      for (var k = 0; k < arrs.length; k++) nums.push(2 + k);
+      rowNums[t] = nums;
       bumpVer(t);
     },
     book: openBook
@@ -1762,6 +1812,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       insertMany: function (objs) { return S().insertMany(table, objs); },
       update: function (id, patch) { return S().update(table, id, patch); },
       clearAll: function () { return S().clearTable(table); },
+      replaceAll: function (objs) { return S().replaceTable(table, objs); },
       nextId: function () { return S().nextId(table); },
       count: function () { return S().count(table); }
     };
@@ -3737,10 +3788,24 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     return { picked: picked, deferred: deferred };
   };
 
-  /** Xử lý hàng đợi ngoài khóa ghi: giữ chỗ ngắn -> gửi MailApp ngoài khóa -> ghi kết quả theo nhóm 5 thư. */
+  /** Kiểm tra nhanh hàng đợi có thư cần xử lý không (tránh lấy lock và flush khi rỗng). */
+  function hasDispatchWork(rows) {
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (r.status === '' || r.status === 'PENDING' || r.status === 'PROCESSING' || r.status === 'DEFERRED' ||
+          r.cancel_requested === 'Y' || r.retry_requested === 'Y') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Xử lý hàng đợi ngoài khóa ghi: thoát sớm nếu rỗng -> giữ chỗ ngắn -> gửi MailApp ngoài khóa -> ghi kết quả theo nhóm 5 thư. */
   Mail.dispatch = function (opts) {
     opts = opts || {};
     if (String(cfgStr('MAIL_ENABLED', 'Y')).toUpperCase() === 'N') return { skipped: 'disabled', sent: 0 };
+    Q.Repo.resetCache();
+    if (!hasDispatchWork(Q.Repo.outbox.all())) return { skipped: 'empty', sent: 0 };
     var lock = null;
     if (typeof LockService !== 'undefined') {
       lock = LockService.getScriptLock();
@@ -3875,12 +3940,13 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     }
     flushResults();
 
-    // 3) Cảnh báo quản trị viên khi quota còn thấp (tối đa 1 lần/ngày).
+    // 3) Cảnh báo quản trị viên khi quota còn thấp (tối đa 1 lần/ngày; gửi MailApp ngoài khóa ghi).
     var quotaAfter = Q.Env.quotaLeft ? Q.Env.quotaLeft() : quota;
-    if (mode !== 'DRYRUN' && quotaAfter < cfg.alertAt) {
+    if (mode !== 'DRYRUN' && quotaAfter !== null && quotaAfter < cfg.alertAt) {
       var adminEmail = cfgStr('ADMIN_EMAIL', '');
       var alertKey = 'ADMIN_ALERT|' + compactYmd(todayVn);
       if (adminEmail && EMAIL_RE.test(adminEmail)) {
+        var pendingAlert = null;
         Q.Env.lock(function () {
           Q.Repo.resetTables(['EmailOutbox']);
           if (!Q.Repo.outbox.byKey(alertKey)) {
@@ -3894,15 +3960,24 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
             });
             Q.Repo.beginBatch();
             Mail.enqueue([{ dedupeKey: alertKey, kind: 'ADMIN_ALERT', priority: 1, to: adminEmail, subject: alertMsg.subject, text: alertMsg.text }]);
-            try {
-              Q.Env.sendEmail(adminEmail, alertMsg.subject, alertMsg.text, '', { name: senderName });
-              var rec = Q.Repo.outbox.byKey(alertKey);
-              if (rec) Q.Repo.outbox.update(rec.msg_id, { status: 'SENT', sent_at: U.isoNow(), attempts: 1 });
-            } catch (e) { /* bỏ qua nếu hết hẳn quota */ }
+            var rec = Q.Repo.outbox.byKey(alertKey);
+            if (rec) pendingAlert = { msgId: rec.msg_id, subject: alertMsg.subject, text: alertMsg.text };
             Q.Repo.commitBatch();
             Q.Env.flush();
           }
         });
+        if (pendingAlert) {
+          try {
+            Q.Env.sendEmail(adminEmail, pendingAlert.subject, pendingAlert.text, '', { name: senderName });
+            Q.Env.lock(function () {
+              Q.Repo.resetTables(['EmailOutbox']);
+              Q.Repo.beginBatch();
+              Q.Repo.outbox.update(pendingAlert.msgId, { status: 'SENT', sent_at: U.isoNow(), attempts: 1, text_body: '' });
+              Q.Repo.commitBatch();
+              Q.Env.flush();
+            });
+          } catch (e) { /* bỏ qua nếu hết hẳn quota */ }
+        }
       }
     }
 
@@ -4015,8 +4090,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var kept = all.filter(function (r) { return r.status !== 'SENT' && r.status !== 'CANCELLED'; });
     var cleared = all.length - kept.length;
     if (cleared > 0) {
-      Q.Repo.outbox.clearAll();
-      if (kept.length) Q.Repo.outbox.insertMany(kept);
+      Q.Repo.outbox.replaceAll(kept);
     }
     var info = fileName + ' | ' + filePath + ' | ' + savedAt + ' (xuất ' + exportedCount + ', xóa ' + cleared + ', giữ ' + kept.length + ')';
     Q.Audit.log(ctx, 'mail.clearOutbox', 'EmailOutboxExport', info, key);

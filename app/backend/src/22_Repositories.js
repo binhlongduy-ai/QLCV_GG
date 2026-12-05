@@ -21,6 +21,7 @@
       insertMany: function (objs) { return S().insertMany(table, objs); },
       update: function (id, patch) { return S().update(table, id, patch); },
       clearAll: function () { return S().clearTable(table); },
+      replaceAll: function (objs) { return S().replaceTable(table, objs); },
       nextId: function () { return S().nextId(table); },
       count: function () { return S().count(table); }
     };

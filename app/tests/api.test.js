@@ -813,4 +813,16 @@ test('Admin Lưu trữ & Xóa EmailOutbox (Lựa chọn A): phân quyền, bắt
 
   const aud = ok(call(ADMIN, 'audit.list', { action: 'mail.clearOutbox' }));
   assert.equal(aud.items.length, 1);
+
+  // replaceAll ném lỗi nếu thiếu khóa chính nhưng không xóa mất dữ liệu hiện có
+  assert.throws(() => Q.Repo.outbox.replaceAll([{ kind: 'ASSIGN', recipient_email: 'a@b.com' }]));
+  assert.equal(Q.Repo.outbox.count(), 1);
+
+  // dispatch thoát sớm khi không còn thư cần xử lý
+  Q.Env.setQuotaLeft(50);
+  const d2 = Q.MailService.dispatch({ ignoreTimeLimit: true });
+  assert.equal(d2.sent, 1);
+  const dEmpty = Q.MailService.dispatch({ ignoreTimeLimit: true });
+  assert.equal(dEmpty.skipped, 'empty');
+  assert.equal(dEmpty.sent, 0);
 });
