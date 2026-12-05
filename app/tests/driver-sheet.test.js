@@ -197,10 +197,94 @@ test('writeMany gom các dòng cập nhật liên tiếp thành một lượt g�
   const callsBefore = Q.SheetDriver.stats().calls;
   Q.Store.commitBatch();
   const writeCalls = Q.SheetDriver.stats().calls - callsBefore;
-  assert.equal(writeCalls, 2, '3 dòng liên tiếp + 1 dòng rời chỉ tốn 2 lượt setValues');
+  assert.equal(writeCalls, 1, '3 dòng liên tiếp + 1 dòng rời cách 1 dòng được gộp qua khe thành 1 lượt setValues');
 
   Q.Store.reset();
   assert.equal(Q.Store.find('Customers', 'CUS-002').name, 'KH 2 mới');
-  assert.equal(Q.Store.find('Customers', 'CUS-004').name, 'KH 4');
+  assert.equal(Q.Store.find('Customers', 'CUS-004').name, 'KH 4', 'dòng xen giữa được ghi lại nguyên vẹn');
   assert.equal(Q.Store.find('Customers', 'CUS-005').name, 'KH 5 mới');
+});
+
+test('writeMany không gộp qua khe lớn hơn GAP_MAX (giữ 2 lượt)', () => {
+  const { Q } = bootGas();
+  Q.Setup.ensureTabs();
+  Q.Store.reset();
+  const rows = [];
+  for (let i = 1; i <= 60; i++) rows.push(customer('CUS-' + String(i).padStart(3, '0'), 'KH ' + i));
+  Q.Store.insertMany('Customers', rows);
+  Q.Store.reset();
+  Q.SheetDriver.reset();
+  Q.Store.beginBatch();
+  Q.Store.update('Customers', 'CUS-001', { name: 'đầu' });
+  Q.Store.update('Customers', 'CUS-060', { name: 'cuối' });
+  const before = Q.SheetDriver.stats().calls;
+  Q.Store.commitBatch();
+  assert.equal(Q.SheetDriver.stats().calls - before, 2);
+  Q.Store.reset();
+  assert.equal(Q.Store.find('Customers', 'CUS-030').name, 'KH 30');
+  assert.equal(Q.Store.find('Customers', 'CUS-060').name, 'cuối');
+});
+
+test('ghi xuyên cache: request sau commit đọc bảng với 0 lượt Sheets và cache khớp Sheets', () => {
+  const { Q } = bootGas();
+  Q.Setup.ensureTabs();
+  Q.Store.reset();
+  Q.Store.beginBatch();
+  Q.Store.insert('Customers', customer('CUS-001', 'KH 1'));
+  Q.Store.insert('Customers', customer('CUS-002', 'KH 2'));
+  Q.Store.commitBatch();
+  Q.Store.beginBatch();
+  Q.Store.update('Customers', 'CUS-001', { name: 'KH 1 mới' });
+  Q.Store.commitBatch();
+
+  Q.Store.reset();
+  Q.SheetDriver.reset();
+  assert.equal(Q.Store.find('Customers', 'CUS-001').name, 'KH 1 mới');
+  assert.equal(Q.Store.find('Customers', 'CUS-002').name, 'KH 2');
+  const st = Q.SheetDriver.stats();
+  assert.equal(st.calls, 0, 'đọc sau ghi không chạm Sheets');
+  assert.ok(st.cacheHits >= 1);
+
+  // Cache khớp dữ liệu thật: xóa ver để buộc đọc lại Sheets và so sánh
+  Q.SheetDriver.invalidate('Customers');
+  Q.Store.reset();
+  Q.SheetDriver.reset();
+  assert.equal(Q.Store.find('Customers', 'CUS-001').name, 'KH 1 mới');
+  assert.ok(Q.SheetDriver.stats().calls > 0);
+});
+
+test('rollbackBatch không sinh cache sai: dữ liệu hủy không xuất hiện ở request sau', () => {
+  const { Q } = bootGas();
+  Q.Setup.ensureTabs();
+  Q.Store.reset();
+  Q.Store.beginBatch();
+  Q.Store.insert('Customers', customer('CUS-001', 'KH 1'));
+  Q.Store.commitBatch();
+  Q.Store.reset();
+  Q.Store.beginBatch();
+  Q.Store.update('Customers', 'CUS-001', { name: 'sẽ hủy' });
+  Q.Store.insert('Customers', customer('CUS-002', 'KH 2'));
+  Q.Store.rollbackBatch();
+  Q.Store.reset();
+  Q.SheetDriver.reset();
+  assert.equal(Q.Store.find('Customers', 'CUS-001').name, 'KH 1');
+  assert.equal(Q.Store.find('Customers', 'CUS-002'), null);
+});
+
+test('appendMany khi đã biết dòng cuối bỏ lượt getLastRow và vẫn ghi đúng vị trí', () => {
+  const { Q } = bootGas();
+  Q.Setup.ensureTabs();
+  Q.Store.reset();
+  Q.Store.insertMany('Customers', [customer('CUS-001', 'KH 1'), customer('CUS-002', 'KH 2')]);
+  Q.SheetDriver.reset();
+  Q.Store.reset();
+  Q.Store.all('Customers');   // nạp rowNums (cache hit hoặc đọc Sheets)
+  Q.Store.beginBatch();
+  Q.Store.insert('Customers', customer('CUS-003', 'KH 3'));
+  const before = Q.SheetDriver.stats().calls;
+  Q.Store.commitBatch();
+  assert.equal(Q.SheetDriver.stats().calls - before, 1);
+  Q.Store.reset();
+  assert.equal(Q.Store.find('Customers', 'CUS-003').name, 'KH 3');
+  assert.equal(Q.Store.all('Customers').length, 3);
 });

@@ -104,12 +104,16 @@
       commitBatch: function () {
         if (!batch) return;
         var b = batch; batch = null;
+        var touched = Object.create(null);
         Object.keys(b.updates).forEach(function (t) {
           var map = b.updates[t];
           var idxs = Object.keys(map).map(Number).sort(function (a, c) { return a - c; });
           if (!idxs.length) return;
+          touched[t] = true;
           if (driver.writeMany) {
-            driver.writeMany(t, idxs.map(function (idx) { return { index: idx, obj: map[idx] }; }));
+            // fill: dòng hiện tại trong bộ nhớ (đã mới nhất trong khóa) để driver gộp các dòng rải rác thành ít lượt ghi hơn.
+            var fill = function (i) { var c = cache[t]; return c ? c.rows[i] : undefined; };
+            driver.writeMany(t, idxs.map(function (idx) { return { index: idx, obj: map[idx] }; }), fill);
           } else {
             idxs.forEach(function (idx) { driver.write(t, idx, map[idx]); });
           }
@@ -117,9 +121,14 @@
         Object.keys(b.inserts).forEach(function (t) {
           var rows = b.inserts[t].map(function (item) { return item.row; });
           if (!rows.length) return;
+          touched[t] = true;
           if (driver.appendMany) driver.appendMany(t, rows);
           else rows.forEach(function (r) { driver.append(t, r); });
         });
+        // Ghi xuyên bộ nhớ đệm: bảng trong bộ nhớ đã khớp Sheets sau khi ghi, nên nạp lại cache thay vì bắt request sau đọc lại Sheets.
+        if (driver.syncCache) {
+          Object.keys(touched).forEach(function (t) { if (cache[t]) driver.syncCache(t, cache[t].rows); });
+        }
       },
       rollbackBatch: function () {
         if (!batch) return;

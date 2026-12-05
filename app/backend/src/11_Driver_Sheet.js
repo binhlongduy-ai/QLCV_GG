@@ -16,6 +16,7 @@
   var book = null, sheets = {}, rowNums = {}, stats = { calls: 0, cacheHits: 0, retries429: 0, err429: 0 }, verSeq = 0, warnedChunks = {};
   var CHUNK_CHARS = 85000, MAX_CHUNKS = 8;
   var BACKOFF_MS = [400, 1000, 2200];
+  var GAP_MAX = 30, SPAN_MAX = 200;   // writeMany: khe tối đa giữa hai dòng cần ghi và số dòng tối đa trong một lượt gộp
 
   function isQuotaError(err) {
     var msg = String(err && (err.message || err) || '');
@@ -251,8 +252,15 @@
     appendMany: function (t, objs) {
       if (!objs.length) return;
       var sh = sheetOf(t), n = Q.Schema.cols(t).length;
-      stats.calls += 2;
-      var start = withBackoff(function () { return sh.getLastRow(); }) + 1;
+      // Trong khóa, bảng vừa được nạp lại (Store.resetTables) nên dòng cuối đã biết: bỏ lượt getLastRow thừa.
+      var known = rowNums[t], start;
+      if (known) {
+        stats.calls += 1;
+        start = (known.length ? known[known.length - 1] : 1) + 1;
+      } else {
+        stats.calls += 2;
+        start = withBackoff(function () { return sh.getLastRow(); }) + 1;
+      }
       var arrs = objs.map(function (o) { return Q.Schema.toArray(t, o); });
       withBackoff(function () { sh.getRange(start, 1, arrs.length, n).setValues(arrs); });
       rowNums[t] = rowNums[t] || [];
@@ -268,30 +276,54 @@
       bumpVer(t);
     },
     /** Gom các dòng cập nhật có vị trí Sheet liên tiếp thành một lượt setValues (giảm lượt gọi API trong Env.lock). */
-    writeMany: function (t, items) {
+    writeMany: function (t, items, fill) {
       if (!items || !items.length) return;
       var sh = sheetOf(t), rns = rowNums[t], n = Q.Schema.cols(t).length;
-      var mapped = items.map(function (it) {
+      var sorted = items.slice().sort(function (a, b) { return a.index - b.index; });
+      var blocks = [];
+      sorted.forEach(function (it) {
         var rn = rns && rns[it.index];
         if (!rn) U.fail('INTERNAL', 'Không xác định được dòng cần ghi trong ' + t + '.');
-        return { rn: rn, arr: Q.Schema.toArray(t, it.obj) };
-      });
-      mapped.sort(function (a, b) { return a.rn - b.rn; });
-      var i = 0;
-      while (i < mapped.length) {
-        var startRn = mapped[i].rn, block = [mapped[i].arr], prevRn = startRn;
-        i++;
-        while (i < mapped.length && mapped[i].rn === prevRn + 1) {
-          block.push(mapped[i].arr);
-          prevRn = mapped[i].rn;
-          i++;
+        var arr = Q.Schema.toArray(t, it.obj), cur = blocks[blocks.length - 1];
+        if (cur) {
+          var nextRn = cur.rn + cur.arrs.length;
+          if (rn === nextRn) { cur.arrs.push(arr); cur.lastIdx = it.index; return; }
+          // Gộp qua khe nhỏ: ghi lại các dòng xen giữa bằng giá trị hiện có trong bộ nhớ (không có dòng trống giữa chúng trên Sheets).
+          var gap = rn - nextRn;
+          if (fill && gap > 0 && gap <= GAP_MAX && cur.arrs.length + gap + 1 <= SPAN_MAX && it.index - cur.lastIdx - 1 === gap) {
+            var mid = [];
+            for (var k = cur.lastIdx + 1; k < it.index; k++) {
+              var fr = fill(k);
+              if (!fr) { mid = null; break; }
+              mid.push(Q.Schema.toArray(t, fr));
+            }
+            if (mid) {
+              mid.forEach(function (m) { cur.arrs.push(m); });
+              cur.arrs.push(arr);
+              cur.lastIdx = it.index;
+              return;
+            }
+          }
         }
+        blocks.push({ rn: rn, arrs: [arr], lastIdx: it.index });
+      });
+      blocks.forEach(function (b) {
         stats.calls++;
-        withBackoff((function (sRn, blk) {
-          return function () { sh.getRange(sRn, 1, blk.length, n).setValues(blk); };
-        })(startRn, block));
-      }
+        withBackoff(function () { sh.getRange(b.rn, 1, b.arrs.length, n).setValues(b.arrs); });
+      });
       bumpVer(t);
+    },
+    /**
+     * Ghi xuyên cache: sau khi ghi xong trong khóa, nạp lại bản sao CacheService của bảng bằng dữ liệu đã khớp Sheets
+     * (ver mới đặt trước, nội dung bảng đặt sau; lỗi giữa chừng chỉ làm lần đọc sau trượt cache, không sai dữ liệu).
+     */
+    syncCache: function (t, rows) {
+      var rns = rowNums[t];
+      if (!rns || !rows || rns.length !== rows.length) return false;
+      var ver = newVer();
+      try { Q.Env.cachePut('ver:' + t, ver, 21600); } catch (e) { return false; }
+      writeCache(t, ver, rows, rns.slice());
+      return true;
     },
     clearTable: function (t) {
       var sh = sheetOf(t), n = Q.Schema.cols(t).length;
