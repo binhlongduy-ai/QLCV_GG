@@ -9,7 +9,7 @@
    "status": "ok",
    "app": "QLCV_CBTD",
    "version": "1.1.0",
-   "buildId": "c822717-20261205",
+   "buildId": "9b05582-20261205",
    "runtime": "memory",
    "time": "2026-10-13T12:00:00Z"
   },
@@ -61,7 +61,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "c822717-20261205"
+   "buildId": "9b05582-20261205"
   },
   "error": null
  },
@@ -106,7 +106,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "c822717-20261205"
+   "buildId": "9b05582-20261205"
   },
   "error": null
  },
@@ -144,7 +144,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "c822717-20261205"
+   "buildId": "9b05582-20261205"
   },
   "error": null
  },
@@ -185,7 +185,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "c822717-20261205"
+   "buildId": "9b05582-20261205"
   },
   "error": null
  },
@@ -2995,6 +2995,50 @@
   "error": null
  },
  {
+  "who": "ksv01@example.com",
+  "action": "notification.broadcastUnit",
+  "params": {
+   "message": "Thông báo nhóm thử nghiệm"
+  },
+  "requestId": null,
+  "ok": true,
+  "data": {
+   "sent": 5,
+   "unit": "DV-THU-NGHIEM",
+   "replayed": false
+  },
+  "error": null
+ },
+ {
+  "who": "cbtd01@example.com",
+  "action": "notification.broadcastUnit",
+  "params": {
+   "message": "CBTD không được gửi"
+  },
+  "requestId": null,
+  "ok": false,
+  "data": null,
+  "error": {
+   "code": "FORBIDDEN",
+   "message": "Chỉ KSV hoặc Ban Giám đốc mới có quyền gửi thông báo nhóm.",
+   "details": null
+  }
+ },
+ {
+  "who": "cbtd01@example.com",
+  "action": "notification.support",
+  "params": {
+   "message": "Yêu cầu hỗ trợ tới Admin"
+  },
+  "requestId": null,
+  "ok": true,
+  "data": {
+   "sent": 1,
+   "replayed": false
+  },
+  "error": null
+ },
+ {
   "who": "admin@example.com",
   "action": "user.options",
   "params": {},
@@ -3794,7 +3838,7 @@
   "data": {
    "items": [
     {
-     "auditId": "AUD-029",
+     "auditId": "AUD-031",
      "actorUserId": "USR-001",
      "actorEmail": "admin@example.com",
      "action": "user.update",
@@ -3803,7 +3847,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-028",
+     "auditId": "AUD-030",
      "actorUserId": "USR-001",
      "actorEmail": "admin@example.com",
      "action": "user.create",
@@ -3812,12 +3856,30 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-027",
+     "auditId": "AUD-029",
      "actorUserId": "USR-001",
      "actorEmail": "admin@example.com",
      "action": "user.create",
      "entityType": "User",
      "entityId": "USR-008",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "auditId": "AUD-028",
+     "actorUserId": "USR-004",
+     "actorEmail": "cbtd01@example.com",
+     "action": "notification.support",
+     "entityType": "Support",
+     "entityId": "USR-004",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "auditId": "AUD-027",
+     "actorUserId": "USR-003",
+     "actorEmail": "ksv01@example.com",
+     "action": "notification.broadcastUnit",
+     "entityType": "Unit",
+     "entityId": "DV-THU-NGHIEM",
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
@@ -3954,29 +4016,11 @@
      "entityType": "Task",
      "entityId": "TSK-002",
      "createdAt": "2026-10-13T12:00:00Z"
-    },
-    {
-     "auditId": "AUD-011",
-     "actorUserId": "USR-003",
-     "actorEmail": "ksv01@example.com",
-     "action": "task.update",
-     "entityType": "Task",
-     "entityId": "TSK-004",
-     "createdAt": "2026-10-13T12:00:00Z"
-    },
-    {
-     "auditId": "AUD-010",
-     "actorUserId": "USR-004",
-     "actorEmail": "cbtd01@example.com",
-     "action": "task.assign",
-     "entityType": "TaskAssignee",
-     "entityId": "ASG-007",
-     "createdAt": "2026-10-13T12:00:00Z"
     }
    ],
    "page": 1,
    "pageSize": 20,
-   "total": 29
+   "total": 31
   },
   "error": null
  },
@@ -4103,8 +4147,8 @@
     "Tasks": 5,
     "TaskAssignees": 7,
     "TaskUpdates": 6,
-    "Notifications": 15,
-    "AuditLogs": 29,
+    "Notifications": 21,
+    "AuditLogs": 31,
     "LoginLogs": 0
    },
    "warnings": [],
@@ -5544,11 +5588,11 @@
     ],
     "isDirector": false,
     "startView": "admin",
-    "unreadNotifications": 2,
+    "unreadNotifications": 4,
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "c822717-20261205"
+    "buildId": "9b05582-20261205"
    },
    "initial": {
     "adminUsers": {
@@ -5647,11 +5691,11 @@
     ],
     "isDirector": false,
     "startView": "dashboard",
-    "unreadNotifications": 0,
+    "unreadNotifications": 1,
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "c822717-20261205"
+    "buildId": "9b05582-20261205"
    },
    "initial": {
     "overview": {
@@ -5878,7 +5922,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "c822717-20261205"
+    "buildId": "9b05582-20261205"
    },
    "initial": {
     "reviews": {
@@ -5921,11 +5965,11 @@
     ],
     "isDirector": false,
     "startView": "tasks",
-    "unreadNotifications": 0,
+    "unreadNotifications": 1,
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "c822717-20261205"
+    "buildId": "9b05582-20261205"
    },
    "initial": {
     "tasks": {

@@ -27,7 +27,9 @@ export const L = {
     'task.start': 'Bắt đầu công việc', 'task.archive': 'Lưu trữ công việc', 'task.restore': 'Khôi phục công việc', 'task.remind': 'Nhắc việc',
     'progress.submit': 'Gửi tiến độ', 'progress.approve': 'Duyệt tiến độ', 'progress.reject': 'Từ chối tiến độ',
     'task.auto_complete': 'Tự động hoàn thành', 'admin.backup': 'Sao lưu', 'admin.reconcile': 'Vá dữ liệu',
-    'audit.clear': 'Xóa nhật ký (đã xuất file)'
+    'audit.clear': 'Xóa nhật ký (đã xuất file)',
+    'notification.broadcastUnit': 'Thông báo nhóm',
+    'notification.support': 'Gửi hỗ trợ tới Admin'
   }
 };
 export const lbl = (map, k) => (map && map[k]) || k || '';

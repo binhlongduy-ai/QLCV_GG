@@ -627,3 +627,32 @@ test('Dashboard cột Lưu trữ, lọc Trạng thái Đã lưu trữ & phục h
   assert.ok(restoredComp.completedAt);
   assert.equal(restoredComp.primary.userId, 'USR-005');
 });
+
+test('Thông báo nhóm (KSV/BGD) & Support gửi Admin từ Hướng dẫn', () => {
+  // CBTD không được gửi Thông báo nhóm
+  err(call(C1, 'notification.broadcastUnit', { message: 'CBTD thử gửi' }), 'FORBIDDEN');
+
+  // KSV gửi thông báo nhóm tới toàn bộ user đang hoạt động cùng đơn vị (trừ chính KSV)
+  const ksvBefore = ok(call(KSV, 'notification.count')).unread;
+  const c1Before = ok(call(C1, 'notification.count')).unread;
+  const bc = ok(call(KSV, 'notification.broadcastUnit', { message: 'Họp giao ban đầu tuần lúc 8h' }));
+  assert.ok(bc.sent >= 2);
+  assert.equal(ok(call(KSV, 'notification.count')).unread, ksvBefore, 'không gửi cho chính mình');
+  assert.equal(ok(call(C1, 'notification.count')).unread, c1Before + 1);
+  const c1List = ok(call(C1, 'notification.list')).items;
+  assert.ok(c1List[0].message.includes('Họp giao ban đầu tuần lúc 8h'));
+  assert.equal(c1List[0].eventType, 'unit_broadcast');
+
+  // BGD có thể chọn đơn vị để gửi thông báo nhóm
+  const bgdBc = ok(call(BGD, 'notification.broadcastUnit', { orgUnit: 'DV-THU-NGHIEM', message: 'Chỉ đạo từ BGD' }));
+  assert.ok(bgdBc.sent >= 1);
+
+  // Người dùng bất kỳ gửi Support -> đẩy thông báo tới Admin
+  const admBefore = ok(call(ADMIN, 'notification.count')).unread;
+  const sup = ok(call(C1, 'notification.support', { message: 'Nhờ Admin mở khóa tài khoản phụ' }));
+  assert.equal(sup.sent, 1);
+  assert.equal(ok(call(ADMIN, 'notification.count')).unread, admBefore + 1);
+  const admTop = ok(call(ADMIN, 'notification.list')).items[0];
+  assert.equal(admTop.eventType, 'support_request');
+  assert.ok(admTop.message.includes('Nhờ Admin mở khóa tài khoản phụ'));
+});

@@ -44,6 +44,8 @@
     'notification.count': { fn: Q.NotificationService.count },
     'notification.markRead': { write: true, tables: ['Users', 'Notifications'], fn: Q.NotificationService.markRead },
     'notification.markAllRead': { write: true, tables: ['Users', 'Notifications'], fn: Q.NotificationService.markAllRead },
+    'notification.broadcastUnit': { write: true, tables: ['Users', 'Roles', 'Notifications', 'AuditLogs'], fn: Q.NotificationService.broadcastUnit },
+    'notification.support': { write: true, tables: ['Users', 'Roles', 'Notifications', 'AuditLogs'], fn: Q.NotificationService.support },
 
     'user.options': { fn: Q.UserService.options },
     'user.list': { fn: Q.UserService.list },

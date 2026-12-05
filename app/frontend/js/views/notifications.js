@@ -1,7 +1,12 @@
-import { h, mount, load, emptyState, pager, fmtDateTime, toast } from '../ui.js';
+import { h, mount, load, emptyState, pager, fmtDateTime, formDialog, toast } from '../ui.js';
 import * as api from '../api.js';
 
-const ICON = { task_assigned: '📌', progress_submitted: '📝', progress_approved: '✅', progress_rejected: '⚠️', task_completed: '🏁' };
+const ICON = {
+  task_assigned: '📌', progress_submitted: '📝', progress_approved: '✅',
+  progress_rejected: '⚠️', task_completed: '🏁', task_reminder: '⏰',
+  unit_broadcast: '📢', support_request: '🆘'
+};
+const ORG_UNITS = ['BGD', 'KHDN', 'KHCN', 'Thẩm Định', 'Phòng Giao dịch số 01', 'Phòng Giao dịch số 02', 'Phòng Giao dịch số 03', 'Phòng Giao dịch số 05'];
 
 // Đường dẫn điều hướng do máy chủ quyết định theo loại sự kiện (K-06), không suy ra từ tiền tố ID.
 function target(app, n) {
@@ -10,11 +15,44 @@ function target(app, n) {
 
 export async function notificationsView(app, root) {
   let page = 1, unreadOnly = false;
+  const canBroadcast = app.me && (app.me.role.code === 'KSV' || app.me.role.code === 'BGD');
+  const openBroadcast = (reload) => {
+    const isBgd = app.me.role.code === 'BGD';
+    const myUnit = (app.me.user && app.me.user.orgUnit) || '';
+    const unitList = myUnit && !ORG_UNITS.includes(myUnit) ? [myUnit, ...ORG_UNITS] : ORG_UNITS;
+    const fields = [];
+    if (isBgd) {
+      fields.push({
+        name: 'orgUnit', label: 'Đơn vị nhận', type: 'select', required: true,
+        value: myUnit || unitList[0],
+        options: unitList.map((u) => ({ value: u, label: u }))
+      });
+    }
+    fields.push({ name: 'message', label: 'Nội dung thông báo nhóm', type: 'textarea', required: true, maxlength: 250 });
+    formDialog({
+      title: 'Thông báo nhóm',
+      submitLabel: 'Gửi thông báo',
+      intro: isBgd
+        ? 'Đẩy thông báo tới toàn bộ cán bộ đang hoạt động trong đơn vị được chọn (trừ bạn).'
+        : `Đẩy thông báo tới toàn bộ cán bộ đang hoạt động trong đơn vị ${myUnit || 'của bạn'} (trừ bạn).`,
+      fields,
+      onSubmit: async (v, { requestId }) => {
+        const res = await api.call('notification.broadcastUnit', {
+          orgUnit: isBgd ? v.orgUnit : undefined,
+          message: v.message
+        }, { requestId });
+        toast(`Đã gửi thông báo nhóm tới ${res.sent} cán bộ (${res.unit})`, 'ok');
+        reload();
+      }
+    });
+  };
+
   const run = () => load(root, () => api.callCached('notification.list', { page, pageSize: 20, unreadOnly }, { ttl: 30000 }), (res, reload) => {
     function renderList() {
       return h('div', null,
         h('div', { class: 'page-h' }, h('h1', null, 'Thông báo'),
           h('div', { class: 'actions' },
+            canBroadcast && h('button', { class: 'btn primary', onclick: () => openBroadcast(reload) }, '+ Thông báo nhóm'),
             h('label', { class: 'filter check' }, h('input', { type: 'checkbox', checked: unreadOnly, onchange: (e) => { unreadOnly = e.target.checked; page = 1; run(); } }), h('span', null, 'Chỉ chưa đọc')),
             h('button', { class: 'btn', disabled: !res.unread, onclick: async () => {
               try {

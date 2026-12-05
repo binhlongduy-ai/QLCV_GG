@@ -1,4 +1,5 @@
-import { h, mount, lbl, L } from '../ui.js';
+import { h, mount, lbl, L, formDialog, toast } from '../ui.js';
+import * as api from '../api.js';
 
 const ROLE_GUIDES = {
   CBTD: {
@@ -113,6 +114,19 @@ export async function helpView(app, root) {
   const myRole = app.me.role.code;
   let activeTab = ROLE_ORDER.includes(myRole) ? myRole : 'BGD';
 
+  function openSupport() {
+    formDialog({
+      title: 'Gửi hỗ trợ tới Admin',
+      submitLabel: 'Gửi thông báo tới Admin',
+      intro: 'Thông báo sẽ được gửi trực tiếp tới quản trị viên hệ thống kèm thông tin tài khoản và đơn vị của bạn.',
+      fields: [{ name: 'message', label: 'Nội dung cần hỗ trợ / báo lỗi', type: 'textarea', required: true, maxlength: 250 }],
+      onSubmit: async (v, { requestId }) => {
+        const res = await api.call('notification.support', { message: v.message }, { requestId });
+        toast(`Đã gửi thông báo hỗ trợ tới ${res.sent} quản trị viên`, 'ok');
+      }
+    });
+  }
+
   function draw() {
     const tabList = [
       ...ROLE_ORDER.map((r) => [r, lbl(L.role, r) + (r === myRole ? ' ★' : '')]),
@@ -121,8 +135,11 @@ export async function helpView(app, root) {
     ];
     mount(root, h('div', null,
       h('div', { class: 'page-h' },
-        h('h1', null, 'Hướng dẫn sử dụng'),
-        h('span', { class: 'muted sm' }, `Phiên bản ${app.me.version} · Vai trò hiện tại: ${lbl(L.role, myRole)}`)),
+        h('div', null,
+          h('h1', null, 'Hướng dẫn sử dụng'),
+          h('span', { class: 'muted sm' }, `Phiên bản ${app.me.version} · Vai trò hiện tại: ${lbl(L.role, myRole)}`)),
+        h('div', { class: 'actions' },
+          h('button', { type: 'button', class: 'btn primary', onclick: openSupport }, 'Support'))),
       h('div', { class: 'tabs' }, tabList.map(([key, label]) =>
         h('button', {
           type: 'button',
