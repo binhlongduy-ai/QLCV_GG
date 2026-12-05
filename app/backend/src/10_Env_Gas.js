@@ -50,7 +50,10 @@
       MailApp.sendEmail(arg);
       return true;
     },
-    quotaLeft: function () { return typeof MailApp !== 'undefined' ? MailApp.getRemainingDailyQuota() : 100; },
+    quotaLeft: function () {
+      try { return typeof MailApp !== 'undefined' ? MailApp.getRemainingDailyQuota() : 100; }
+      catch (e) { return null; }
+    },
     uuid: function () { return Utilities.getUuid(); },
     sleep: function (ms) { Utilities.sleep(ms); },
     log: function (o) { console.log(JSON.stringify(o)); },

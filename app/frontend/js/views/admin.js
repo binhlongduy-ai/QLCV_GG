@@ -308,7 +308,10 @@ export async function adminLoginsView(app, root) {
 
 export async function adminSystemView(app, root) {
   await load(root, async () => {
-    const [integ, mail] = await Promise.all([api.call('admin.integrity'), api.call('admin.mailStats')]);
+    const [integ, mail] = await Promise.all([
+      api.call('admin.integrity'),
+      api.call('admin.mailStats').catch((e) => ({ error: e.message || 'Không tải được thống kê email', counts: {} }))
+    ]);
     return { integ, mail };
   }, ({ integ, mail }, reload) => {
     const run = async (action, okMsg, confirm) => {
@@ -317,8 +320,10 @@ export async function adminSystemView(app, root) {
       reload();
     };
     const mc = (mail && mail.counts) || {};
+    const mailWarn = (mail && (mail.error || mail.warning)) || '';
     const mailCard = h('div', { class: 'card' },
       h('div', { class: 'page-h' }, h('h3', null, 'Hàng đợi Email & Quota Gmail'), h('button', { class: 'btn sm', onclick: reload }, 'Làm mới')),
+      mailWarn && h('p', { class: 'notice bad' }, mailWarn),
       h('div', { class: 'kpis' },
         kpi('Quota Gmail còn lại', mail && mail.quotaLeft !== null && mail.quotaLeft !== undefined ? mail.quotaLeft : '—', { tone: mail && mail.quotaLeft !== null && mail.quotaLeft < 15 ? 'late' : undefined }),
         kpi('Chờ gửi', mc.pending || 0),

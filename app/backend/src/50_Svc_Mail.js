@@ -470,20 +470,35 @@
   /** Thống kê hàng đợi & quota cho Admin. */
   Mail.adminStats = function (ctx) {
     P.require(ctx, 'user.manage');
-    var rows = Q.Repo.outbox.all();
     var counts = { pending: 0, processing: 0, sent: 0, failed: 0, deferred: 0, cancelled: 0 };
     var failedList = [];
-    rows.forEach(function (r) {
-      var k = String(r.status || 'PENDING').toLowerCase();
-      if (counts[k] !== undefined) counts[k]++;
-      if (r.status === 'FAILED') {
-        failedList.push({ msgId: r.msg_id, kind: r.kind, taskId: r.task_id, to: r.recipient_email, lastError: r.last_error, createdAt: r.created_at });
-      }
-    });
+    var warning = '';
+    try {
+      var rows = Q.Repo.outbox.all();
+      rows.forEach(function (r) {
+        var k = String(r.status || 'PENDING').toLowerCase();
+        if (counts[k] !== undefined) counts[k]++;
+        if (r.status === 'FAILED') {
+          failedList.push({ msgId: r.msg_id, kind: r.kind, taskId: r.task_id, to: r.recipient_email, lastError: r.last_error, createdAt: r.created_at });
+        }
+      });
+    } catch (e) {
+      warning = 'Chưa đọc được tab EmailOutbox (hãy chạy bootstrapDatabase() và Deploy bản mới): ' + String((e && e.message) || e);
+    }
+    var quota = null;
+    try {
+      quota = Q.Env.quotaLeft ? Q.Env.quotaLeft() : null;
+    } catch (e) {
+      warning = (warning ? warning + ' · ' : '') + 'Chưa đọc được quota MailApp (kiểm tra quyền script.send_mail).';
+    }
+    if (quota === null && !warning) {
+      warning = 'Chưa đọc được quota MailApp (hãy Deploy bản mới và cấp quyền gửi email trên Apps Script).';
+    }
     return {
-      quotaLeft: Q.Env.quotaLeft ? Q.Env.quotaLeft() : null,
+      quotaLeft: quota,
       counts: counts,
-      failed: failedList.slice(-30).reverse()
+      failed: failedList.slice(-30).reverse(),
+      warning: warning || undefined
     };
   };
 
