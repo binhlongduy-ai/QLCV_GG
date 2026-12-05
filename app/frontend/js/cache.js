@@ -41,6 +41,9 @@ export function invalidateFor(writeAction) {
     invalidatePrefix('dashboard.');
     invalidatePrefix('customer.get');
     invalidatePrefix('notification.');
+    invalidatePrefix('mail.');
+  } else if (writeAction.startsWith('mail.')) {
+    invalidatePrefix('mail.');
   } else if (writeAction.startsWith('customer.')) {
     invalidatePrefix('customer.');
     invalidatePrefix('dashboard.');

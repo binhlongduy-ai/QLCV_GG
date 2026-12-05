@@ -2,6 +2,9 @@ import { h, mount, load, listLoader, emptyState, pager, statusBadge, priorityBad
 import * as api from '../api.js';
 import { opts, mapOptions, userLabel, updateItem, progressBar, ORG_UNITS } from './shared.js';
 
+const MAIL_POLL_MS = 180000;
+const MAIL_POLL_MAX = 5;
+
 /* ---------- Danh sách ---------- */
 export async function taskListView(app, root, _p, query, afterRender) {
   const scoped = app.me.role.code === 'CBTD';
@@ -10,14 +13,14 @@ export async function taskListView(app, root, _p, query, afterRender) {
   const results = h('div');
   let timer;
 
-  let mailTimer = null, currentIds = [], hasActiveMail = false;
+  let mailTimer = null, currentIds = [], hasActiveMail = false, pollCount = 0;
   const mailSlots = new Map();
   const stopMailPoll = () => { if (mailTimer) { clearInterval(mailTimer); mailTimer = null; } };
-  const refreshMailStatus = async () => {
+  const refreshMailStatus = async (force = false) => {
     if (!results.isConnected) { stopMailPoll(); return; }
     if (!currentIds.length) return;
     try {
-      const r = await api.call('mail.status', { taskIds: currentIds });
+      const r = await api.callCached('mail.status', { taskIds: currentIds }, { ttl: 45000, force });
       const items = (r && r.items) || {};
       let active = false;
       mailSlots.forEach((slot, tid) => {
@@ -69,8 +72,14 @@ export async function taskListView(app, root, _p, query, afterRender) {
         }))),
       pager(res, (p) => { f.page = p; fetchPage(); }));
     setTimeout(() => {
-      refreshMailStatus();
-      mailTimer = setInterval(() => { if (!document.hidden && hasActiveMail) refreshMailStatus(); }, 60000);
+      pollCount = 0;
+      refreshMailStatus(false);
+      mailTimer = setInterval(() => {
+        if (!document.hidden && hasActiveMail) {
+          if (++pollCount > MAIL_POLL_MAX) { stopMailPoll(); return; }
+          refreshMailStatus(true);
+        }
+      }, MAIL_POLL_MS);
     }, 0);
     return out;
   }
@@ -217,14 +226,14 @@ export async function taskDetailView(app, root, [taskId]) {
       reload();
     };
 
-    let detailMailTimer = null;
+    let detailMailTimer = null, detailPollCount = 0;
     const stopDetailMailPoll = () => { if (detailMailTimer) { clearInterval(detailMailTimer); detailMailTimer = null; } };
     const mailBox = h('span', { class: 'muted' }, 'Đang kiểm tra…');
     const canRetryMail = app.me && (app.me.role.code === 'Admin' || app.can('task.update'));
-    const refreshDetailMail = async () => {
+    const refreshDetailMail = async (force = false) => {
       if (!root.isConnected) { stopDetailMailPoll(); return; }
       try {
-        const r = await api.call('mail.status', { taskIds: [taskId] });
+        const r = await api.callCached('mail.status', { taskIds: [taskId] }, { ttl: 45000, force });
         const info = r && r.items && r.items[taskId];
         mailBox.textContent = '';
         if (!info) { mailBox.textContent = 'Chưa có thư'; stopDetailMailPoll(); return; }
@@ -241,7 +250,7 @@ export async function taskDetailView(app, root, [taskId]) {
               try {
                 await api.call('mail.retry', { msgId: info.msgId });
                 toast('Đã đưa thư vào hàng đợi gửi lại', 'ok');
-                refreshDetailMail();
+                refreshDetailMail(true);
               } catch (e) { toast(e.message || 'Không gửi lại được', 'error'); retryBtn.disabled = false; }
             }
           }, 'Gửi lại');
@@ -270,8 +279,14 @@ export async function taskDetailView(app, root, [taskId]) {
 
       const meta = (k, v) => h('div', { class: 'meta' }, h('dt', null, k), h('dd', null, v));
       setTimeout(() => {
-        refreshDetailMail();
-        detailMailTimer = setInterval(() => { if (!document.hidden) refreshDetailMail(); }, 60000);
+        detailPollCount = 0;
+        refreshDetailMail(false);
+        detailMailTimer = setInterval(() => {
+          if (!document.hidden) {
+            if (++detailPollCount > MAIL_POLL_MAX) { stopDetailMailPoll(); return; }
+            refreshDetailMail(true);
+          }
+        }, MAIL_POLL_MS);
       }, 0);
       return h('div', null,
         h('a', { class: 'back', href: '#/tasks' }, '‹ Danh sách công việc'),
