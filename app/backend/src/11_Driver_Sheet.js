@@ -97,6 +97,11 @@
 
   function newVer() { return String(Date.now()) + '_' + (++verSeq); }
 
+  /** Đánh dấu sự kiện cache bất thường (SKIP/ERR) trong 6 giờ để 55_Svc_Health.js đọc; không bao giờ làm lỗi request. */
+  function markCacheEvent(t, kind) {
+    try { Q.Env.cachePut('hev:' + t, kind + '|' + U.isoNow(), 21600); } catch (e) { /* bỏ qua */ }
+  }
+
   function bumpVer(t) {
     try { Q.Env.cachePut('ver:' + t, newVer(), 21600); } catch (e) { /* bỏ qua */ }
   }
@@ -153,6 +158,7 @@
       var n = Math.ceil(payload.length / CHUNK_CHARS);
       if (n > MAX_CHUNKS) {
         Q.Env.logError({ warn: 'CACHE_SKIP', table: t, bytes: payload.length, chunks: n });
+        markCacheEvent(t, 'SKIP');
         return;   // quá lớn cho CacheService: bỏ qua cache, đọc thẳng Sheets
       }
       var warnChunks = (Q.Config && Q.Config.CACHE_WARN_CHUNKS) || 6;
@@ -166,11 +172,14 @@
       Q.Env.cachePut(tblKey, JSON.stringify({ ver: ver, chunks: n }), ttl);
     } catch (e) {
       Q.Env.logError({ warn: 'CACHE_ERR', table: t, message: String(e && e.message) });
+      markCacheEvent(t, 'ERR');
     }
   }
 
   Q.SheetDriver = {
     reset: function () { book = null; sheets = {}; rowNums = {}; stats = { calls: 0, cacheHits: 0, retries429: 0, err429: 0 }; },
+    /** Hằng số cache để giám sát (55_Svc_Health.js) dùng đúng giá trị của driver. */
+    limits: function () { return { chunkChars: CHUNK_CHARS, maxChunks: MAX_CHUNKS }; },
     stats: function () { return { calls: stats.calls, cacheHits: stats.cacheHits, retries429: stats.retries429, err429: stats.err429 }; },
     invalidate: function (t) { if (t) bumpVer(t); },
     read: function (t) {
