@@ -12,7 +12,7 @@ Trình duyệt (SPA, ES modules)
 Apps Script Web App  (doPost)             ← 1 endpoint duy nhất
    Pipeline → Router (bảng ACTIONS) → Use case → Policy (RBAC + phạm vi dòng) / Repository → Store → Driver
                                                                  │
-                                                       Google Sheets (11 tab)
+                                                       Google Sheets (11 tab nghiệp vụ + 4 tab vận hành + Archive_*)
 ```
 
 - **Xác thực**: web app chạy "execute as me, access anyone"; danh tính chỉ lấy từ ID token Google, được máy chủ kiểm tra (aud = GOOGLE_CLIENT_ID, iss, email_verified, exp, tùy chọn hd = ALLOWED_DOMAIN). Email phải khớp một người dùng `active` trong tab Users. Token được cache ≤300 giây.
@@ -38,16 +38,16 @@ Giao tiếp (80, 90)  ──►  Ứng dụng / use case (40–48)  ──►  M
 
 | Lớp | Tệp | Trách nhiệm | Được phụ thuộc vào |
 |---|---|---|---|
-| Dùng chung | `00_Namespace`, `01_Util` | Config, enum, lược đồ 11 bảng; lỗi nghiệp vụ, kiểm tra đầu vào, ngày giờ | — |
+| Dùng chung | `00_Namespace`, `01_Util` | Config, enum, lược đồ bảng; lỗi nghiệp vụ, kiểm tra đầu vào, ngày giờ | — |
 | Miền | `20_Domain` | Quy tắc thuần: trễ hạn, khóa sửa công việc, R6/R8/R10, chống tự khóa Admin, mã hiển thị | Dùng chung |
 | Adapter dữ liệu | `22_Repositories` | Điểm DUY NHẤT chạm `Q.Store`; truy vấn theo nghiệp vụ (`Repo.assignments.activeForTask`…) | Store |
 | Quyền | `21_Access` | Xác thực người dùng (`Q.Auth`), cache hồ sơ người dùng ghi xuyên (`Q.UserCache`), RBAC và phạm vi bản ghi (`Q.Policy`) | Repo, Google token |
 | Adapter ra ngoài | `23_Presenters` | Bản ghi → DTO camelCase (hợp đồng API giữ nguyên) | Repo, Domain |
-| Ứng dụng | `24_Activity`, `25_Assignments`, `26_Derived` | Nhật ký kiểm toán, thông báo (khử trùng lặp), phân công; duy trì số liệu dẫn xuất (`Tasks.approved_progress/pending_updates`, `Users.unread_notifications`) | Repo, Domain |
-| Use case | `40–49_Svc_*` | Công việc, tiến độ, khách hàng, người dùng, dashboard, thông báo, nhật ký kiểm toán, toàn vẹn, bảo trì, nhật ký đăng nhập | Tất cả lớp trên |
+| Ứng dụng | `24_Activity`, `25_Assignments`, `26_Derived` | Nhật ký kiểm toán, thông báo (`send` & `upsert`), phân công; duy trì số liệu dẫn xuất (`Tasks.approved_progress/pending_updates`, `Users.unread_notifications`) | Repo, Domain |
+| Use case | `40–55_Svc_*` | Công việc, tiến độ, khách hàng, người dùng, dashboard, thông báo (`purge`), kiểm toán, toàn vẹn, bảo trì, đăng nhập, email (`50_Svc_Mail`), sức khỏe (`55_Svc_Health`) | Tất cả lớp trên |
 | Giao tiếp | `80_Pipeline` | Kiểm tra request, xác thực, giới hạn tần suất, khóa khi ghi, envelope `{ok, data|error, meta}` | Use case qua bảng action |
 | Composition root | `90_Router` | Bảng ACTIONS (nối tên action với use case), `doPost`/`doGet` | Mọi lớp |
-| Hạ tầng | `02_Store`, `10_Env_Gas`, `11_Driver_Sheet`, `12_Google_Auth`, `95_Setup`, `98_Backup` | Lưu trữ, khóa/bộ nhớ đệm/Properties, Sheets, xác minh Google, khởi tạo, sao lưu | Dùng chung |
+| Hạ tầng | `02_Store`, `10_Env_Gas`, `11_Driver_Sheet`, `12_Google_Auth`, `13_Perf`, `14_NotifyExternal`, `95_Setup`, `98_Backup` | Lưu trữ, khóa/bộ nhớ đệm/Properties, Sheets, xác minh Google, tổng hợp Perf/ERROR_LOG, SMS ngoài ứng dụng, khởi tạo/triggers, sao lưu | Dùng chung |
 
 Các tệp được nạp theo thứ tự tên trong cả Apps Script và kiểm thử (`tests/harness.js`), nên tiền tố số giữ đúng thứ tự phụ thuộc lúc nạp. Quy tắc phụ thuộc được kiểm chứng bằng kiểm thử: `tests/characterization.test.js` chạy 140 bước qua mọi action và so khớp từng kết quả với `tests/golden/characterization.json`.
 
@@ -63,11 +63,13 @@ app/
 │  │  ├─ 10_Env_Gas.js       Hạ tầng GAS: Lock, Cache, Properties, UrlFetch
 │  │  ├─ 11_Driver_Sheet.js  Driver Google Sheets (đọc 2 lượt, cache đọc-qua theo bảng, readTail)
 │  │  ├─ 12_Google_Auth.js   Xác minh Google ID token
+│  │  ├─ 13_Perf.js          Đo hiệu năng, tổng hợp PerfLogs theo giờ & ERROR_LOG gộp (trần 500 dòng, 30 ngày)
+│  │  ├─ 14_NotifyExternal.js Gửi SMS nhắc việc ngoài ứng dụng (tùy chọn)
 │  │  ├─ 20_Domain.js        Quy tắc nghiệp vụ thuần
 │  │  ├─ 21_Access.js        Xác thực người dùng, RBAC, phạm vi bản ghi
 │  │  ├─ 22_Repositories.js  Repository (điểm duy nhất chạm Store)
 │  │  ├─ 23_Presenters.js    DTO trả về giao diện
-│  │  ├─ 24_Activity.js      Nhật ký kiểm toán, thông báo
+│  │  ├─ 24_Activity.js      Nhật ký kiểm toán, thông báo (`send` & `upsert`)
 │  │  ├─ 25_Assignments.js   Phân công, người nhận thông báo duyệt
 │  │  ├─ 26_Derived.js       Số liệu dẫn xuất (tối ưu đọc), tính lại và kiểm tra lệch
 │  │  ├─ 40_Svc_Tasks.js     Use case: công việc & phân công
@@ -75,14 +77,16 @@ app/
 │  │  ├─ 42_Svc_Customers.js Use case: khách hàng
 │  │  ├─ 43_Svc_Users.js     Use case: người dùng
 │  │  ├─ 44_Svc_Dashboard.js Use case: bảng điều khiển, phiên làm việc
-│  │  ├─ 45_Svc_Notifications.js Use case: thông báo trong ứng dụng
+│  │  ├─ 45_Svc_Notifications.js Use case: thông báo trong ứng dụng & `purge()`
 │  │  ├─ 46_Svc_Audit.js     Use case: tra cứu nhật ký kiểm toán
 │  │  ├─ 47_Svc_Integrity.js Use case: kiểm tra toàn vẹn, vá hệ quả duyệt
 │  │  ├─ 48_Svc_Maintenance.js Use case: sao lưu, khôi phục
 │  │  ├─ 49_Svc_LoginLogs.js Use case: nhật ký đăng nhập (độc lập AuditLogs)
+│  │  ├─ 50_Svc_Mail.js      Hàng đợi `EmailOutbox`, digest sáng, thông báo nhóm & dọn Gmail đã gửi
+│  │  ├─ 55_Svc_Health.js    Giám sát `SYS_HEALTH` hằng ngày (cache chunks, cờ CACHE_SKIP/ERR, ngưỡng lỗi)
 │  │  ├─ 80_Pipeline.js      Đường xử lý request chung
 │  │  ├─ 90_Router.js        Bảng ACTIONS, doPost/doGet
-│  │  ├─ 95_Setup.js         Khởi tạo DB, trigger, menu QLCV
+│  │  ├─ 95_Setup.js         Khởi tạo DB, 9 triggers, `purgeNotifications()`, menu QLCV
 │  │  ├─ 96_Seed.js          (sinh tự động từ CSV)
 │  │  ├─ 97_Bench.js         Đo hiệu năng trên Apps Script (chỉ đọc)
 │  │  ├─ 98_Backup.js        Sao lưu Drive
@@ -90,7 +94,7 @@ app/
 │  └─ dev/Env_Memory.js   Môi trường bộ nhớ (KHÔNG đẩy lên GAS)
 ├─ frontend/          SPA tĩnh (index.html, config.js, css/, js/, demo/)
 ├─ tools/build.js     seed | demo | config
-├─ tests/             node:test (api, gas-runtime với Google giả lập)
+├─ tests/             11 bộ test `node:test` (api, gas-runtime, store, driver-sheet, refactor, characterization, architecture, derived, export, health, notification-retention)
 ├─ docs/              ARCHITECTURE, API, DEPLOYMENT
 └─ render.yaml, package.json, .env.example
 ```
@@ -191,16 +195,24 @@ Quy ước: tiền tố mã `USR/CUS/TSK/ASG/UPD/NTF/AUD`; mọi cột là text 
 ### Quy tắc nghiệp vụ đã hiện thực
 | Mã | Nội dung | Nơi thực thi |
 |---|---|---|
-| R1/R3 | Vai trò, quyền theo dữ liệu; CBTD theo phạm vi phân công | `20_Auth_Policy.js` |
+| R1/R3 | Vai trò, quyền theo dữ liệu; CBTD theo phạm vi phân công | `21_Access.js` |
 | R6 | CBTD chỉ tạo việc mà mình là người chính | `40_Svc_Tasks.js` |
 | R7 | Tiến độ số nguyên 0–100 kèm diễn giải (≥5 ký tự) | `41_Svc_Progress.js` |
 | R8 | Duyệt 100% ⇒ tự động hoàn thành; hoàn thành là trạng thái cuối | `41_Svc_Progress.js` |
 | R10 | Maker–checker: không tự duyệt báo cáo của mình (`SELF_REVIEW`) | `41_Svc_Progress.js` |
-| R11 | Thông báo trong ứng dụng (khóa sự kiện chống trùng) | `30_Core.js` |
-| R12 | Nhật ký kiểm toán chỉ ghi thêm | `02_Store.js`, `30_Core.js` |
+| R11 | Thông báo trong ứng dụng (khóa chống trùng & gộp nhắc việc 1 dòng `upsert`) | `24_Activity.js`, `45_Svc_Notifications.js` |
+| R12 | Nhật ký kiểm toán chỉ ghi thêm | `02_Store.js`, `24_Activity.js` |
 | R15 | Bảng điều khiển Giám đốc | `44_Svc_Dashboard.js` |
-| R16 | Kiểm tra toàn vẹn, đối soát, sao lưu hằng ngày | `43_Svc_Admin.js`, `95_Setup.js` |
+| R16 | Kiểm tra toàn vẹn, đối soát, sao lưu hằng ngày | `47_Svc_Integrity.js`, `48_Svc_Maintenance.js`, `95_Setup.js` |
 | R17 | Chuyển giao người chính; người đại diện chỉ cho khách doanh nghiệp | `40`, `42` |
+
+Ngoài 11 tab nghiệp vụ cốt lõi, hệ thống duy trì 4 tab vận hành (`EmailOutbox`, `PerfLogs`, `ERROR_LOG`, `SYS_HEALTH`) và các tab lưu trữ `Archive_*`.
+
+## 3a. Vòng đời dữ liệu & 9 Triggers vận hành
+
+- **Thông báo (`Notifications`):** Nhắc việc dùng `Q.Notify.upsert` giữ **1 dòng duy nhất** (`evt-task_reminder-<taskId>-<userId>`), ghi đè nội dung và đặt lại chưa đọc khi nhắc lại. Trigger `purgeNotifications` chạy hằng ngày (`04:10`) xóa trực tiếp bản đã đọc quá **14 ngày** (tính theo `read_at`), bản chưa đọc quá **60 ngày** (tính theo `created_at`), và giới hạn mỗi user tối đa **50 mới nhất + tối đa 100 chưa đọc**, đồng thời tính lại `Users.unread_notifications`.
+- **Hiệu năng & Lỗi (`PerfLogs`, `ERROR_LOG`, `SYS_HEALTH`):** `flushPerfLogs` (5 phút/lần) tổng hợp `PerfLogs` theo giờ & action và gộp `ERROR_LOG` theo `(ngày, mã lỗi, action)` (giữ **30 ngày**, trần **500 dòng**). `dailyHealth` (`17:30` hằng ngày) kiểm tra trần cache (`>= 6` chunks), cờ `CACHE_SKIP`/`CACHE_ERR`, và báo **VÀNG** nếu một mã lỗi xuất hiện `>= 10` lần/ngày.
+- **Email & Sao lưu (`EmailOutbox`, Drive, Gmail):** `dispatchMail` (10 phút/lần), `buildDigest` (`07:45` hằng ngày), `dailyBackup` (`02:00` hằng ngày), `archiveOldLogs` (Chủ nhật `03:00`), `cleanupSentGmail` (Chủ nhật `04:00`, chuyển thư đã gửi quá `7` ngày vào Thùng rác), `keepWarm` (5 phút/lần).
 
 ## 4. Kiến trúc giao diện
 
@@ -219,7 +231,7 @@ Quy ước: tiền tố mã `USR/CUS/TSK/ASG/UPD/NTF/AUD`; mọi cột là text 
 
 ## 6. Giới hạn đã biết và lộ trình mở rộng
 - Google Sheets phù hợp quy mô nhỏ–vừa (hàng chục nghìn dòng, vài chục người dùng đồng thời); ghi tuần tự dưới khóa script nên có thể trả `BUSY` khi tải cao — giao diện cho phép thử lại với cùng `requestId`.
-- Chưa kiểm thử với dịch vụ Google thật (chỉ giả lập và chế độ demo). Cần thử nghiệm UAT sau khi triển khai.
+- Đã triển khai Live (Render + Apps Script `@32`) và có kiểm thử giả lập (`99/99` test cases) cùng các cơ chế tự động: EmailOutbox + Gmail, xuất `.csv`/`.xlsx`, giám sát `SYS_HEALTH`, `PerfLogs`/`ERROR_LOG` và `purgeNotifications`.
 - `admin.restore` chưa bật (`NOT_ENABLED`); bản sao lưu hằng ngày có sẵn, khôi phục thực hiện thủ công.
 - Giám đốc xác định bằng `DIRECTOR_EMAILS` do thông số kỹ thuật còn chờ xác nhận quyền BGD.
-- Lộ trình: (1) thay `SheetDriver` bằng driver PostgreSQL/Cloud SQL, đưa Router vào Cloud Run; (2) thêm email/Chat cho thông báo; (3) tệp đính kèm bằng Drive; (4) báo cáo xuất Excel.
+- Lộ trình mở rộng: (1) thay `SheetDriver` bằng driver PostgreSQL/Cloud SQL, đưa Router vào Cloud Run; (2) bổ sung Chat ngoài email cho thông báo; (3) tệp đính kèm bằng Drive.
