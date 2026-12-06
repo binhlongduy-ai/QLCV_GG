@@ -171,7 +171,7 @@
   };
 
   Setup.installTriggers = function () {
-    var managed = { dailyBackup: 1, keepWarm: 1, flushPerfLogs: 1, archiveOldLogs: 1, buildDigest: 1, dispatchMail: 1 };
+    var managed = { dailyBackup: 1, keepWarm: 1, flushPerfLogs: 1, archiveOldLogs: 1, buildDigest: 1, dispatchMail: 1, dailyHealth: 1, cleanupSentGmail: 1 };
     ScriptApp.getProjectTriggers().forEach(function (tr) {
       if (managed[tr.getHandlerFunction()]) ScriptApp.deleteTrigger(tr);
     });
@@ -179,8 +179,10 @@
     ScriptApp.newTrigger('keepWarm').timeBased().everyMinutes(5).create();
     ScriptApp.newTrigger('flushPerfLogs').timeBased().everyMinutes(5).create();
     ScriptApp.newTrigger('archiveOldLogs').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
+    ScriptApp.newTrigger('cleanupSentGmail').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(4).create();
     ScriptApp.newTrigger('buildDigest').timeBased().everyDays(1).atHour(7).nearMinute(45).create();
     ScriptApp.newTrigger('dispatchMail').timeBased().everyMinutes(10).create();
+    ScriptApp.newTrigger('dailyHealth').timeBased().everyDays(1).atHour(17).nearMinute(30).create();
   };
 
   Setup.showConfig = function () {
@@ -296,6 +298,8 @@ function perfReport() { var r = QLCV.Perf ? QLCV.Perf.report() : null; console.l
 function keepWarm() { return QLCV.Config.VERSION; }
 function buildDigest() { var r = QLCV.MailService ? QLCV.MailService.buildDigest() : { queued: 0 }; console.log('buildDigest: ' + JSON.stringify(r)); return r; }
 function dispatchMail() { var r = QLCV.MailService ? QLCV.MailService.dispatch() : { sent: 0 }; console.log('dispatchMail: ' + JSON.stringify(r)); return r; }
+function cleanupSentGmail() { var r = QLCV.MailService ? QLCV.MailService.cleanupSentGmail() : { trashed: 0 }; console.log('cleanupSentGmail: ' + JSON.stringify(r)); return r; }
+function dailyHealth() { var r = QLCV.HealthService ? QLCV.HealthService.run() : { level: 'n/a' }; console.log('dailyHealth: ' + JSON.stringify({ level: r.level, alerts: r.alerts, notified: r.notified, errors: r.errors })); return r; }
 function checkMailQuota() { var q = MailApp.getRemainingDailyQuota(); console.log('MailApp quota left: ' + q); return q; }
 function onEdit(e) {
   try {
@@ -312,6 +316,7 @@ function onOpen() {
       .addItem('Khóa quyền sửa trực tiếp các tab', 'protectSheets')
       .addItem('Cài sao lưu hằng ngày', 'installTriggers')
       .addItem('Dọn ô thừa & định dạng', 'trimAllSheets')
+      .addItem('Kiểm tra sức khỏe CSDL (SYS_HEALTH)', 'dailyHealth')
       .addItem('Hiển thị cấu hình', 'showConfig')
       .addToUi();
   } catch (e) { /* không có UI (chạy độc lập) */ }

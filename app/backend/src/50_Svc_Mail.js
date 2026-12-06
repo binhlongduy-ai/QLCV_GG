@@ -641,4 +641,27 @@
     Q.Audit.log(ctx, 'user.updateNotify', 'User', ctx.user.user_id, 'evt-user.notify-' + meta.requestId);
     return { emailOptOut: optOut === 'Y' };
   };
+
+  /** Dọn thư [QLCV] đã gửi trên Gmail cũ hơn MAIL_TRASH_OLDER_DAYS (mặc định 7 ngày) theo lô 100 threads. */
+  Mail.cleanupSentGmail = function (opts) {
+    opts = opts || {};
+    var gmail = opts.gmailApp || (typeof GmailApp !== 'undefined' ? GmailApp : null);
+    if (!gmail) return { skipped: 'no_gmail_app', trashed: 0, batches: 0 };
+    var days = cfgInt('MAIL_TRASH_OLDER_DAYS', (Q.Config && Q.Config.MAIL_TRASH_OLDER_DAYS) || 7);
+    var query = cfgStr('MAIL_TRASH_QUERY', 'in:sent subject:"[QLCV]" older_than:' + days + 'd');
+    var batchSize = Math.min(100, Math.max(1, Number(opts.batchSize) || 100));
+    var maxBatches = Math.max(1, Number(opts.maxBatches) || 5);
+    var t0 = Q.Env.now().getTime(), trashed = 0, batches = 0;
+
+    for (var b = 0; b < maxBatches; b++) {
+      if (!opts.ignoreTimeLimit && Q.Env.now().getTime() - t0 > 240000) break;
+      var threads = gmail.search(query, 0, batchSize);
+      if (!threads || !threads.length) break;
+      gmail.moveThreadsToTrash(threads);
+      trashed += threads.length;
+      batches++;
+      if (threads.length < batchSize) break;
+    }
+    return { trashed: trashed, batches: batches, query: query };
+  };
 })(QLCV);

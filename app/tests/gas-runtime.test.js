@@ -215,7 +215,7 @@ test('tối ưu đọc Sheets (cache đọc-qua theo bảng) + tiền kiểm JWT
   assert.equal(a3.meta.sheetCalls, 0, 'audit.list trang 1 trúng CacheService phải tốn 0 lời gọi Sheets');
 });
 
-test('Env.flush() chạy bên trong khóa và installTriggers() tạo đủ 3 trigger không trùng', () => {
+test('Env.flush() chạy bên trong khóa và installTriggers() tạo đủ trigger không trùng', () => {
   const b = boot();
   b.run('bootstrapDatabase()');
   const adm = b.goodToken('adm', 'boss@bank.vn');
@@ -236,11 +236,11 @@ test('Env.flush() chạy bên trong khóa và installTriggers() tạo đủ 3 tr
   assert.equal(r.ok, true);
   assert.deepEqual(events, ['lock_enter', 'flush', 'lock_exit'], 'Env.flush() phải chạy bên trong Env.lock()');
 
-  // 2. installTriggers() tạo đủ 6 trigger và chạy lại không nhân đôi
+  // 2. installTriggers() tạo đủ 8 trigger (có dailyHealth & cleanupSentGmail) và chạy lại không nhân đôi
   b.run('installTriggers()');
   b.run('installTriggers()');
   const fns = b.f.triggers.map((t) => t.getHandlerFunction()).sort();
-  assert.deepEqual(fns, ['archiveOldLogs', 'buildDigest', 'dailyBackup', 'dispatchMail', 'flushPerfLogs', 'keepWarm']);
+  assert.deepEqual(fns, ['archiveOldLogs', 'buildDigest', 'cleanupSentGmail', 'dailyBackup', 'dailyHealth', 'dispatchMail', 'flushPerfLogs', 'keepWarm']);
 });
 
 test('Tối ưu DB Sheets: cắt ô/cột thừa, cảnh báo công thức và lưu trữ công việc đã đóng kèm bảng con', () => {

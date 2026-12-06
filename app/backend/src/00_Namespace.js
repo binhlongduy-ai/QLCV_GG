@@ -12,7 +12,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Config = {
     APP: 'QLCV_CBTD',
     VERSION: '1.1.0',
-    BUILD_ID: '6450fe2-20261205',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
+    BUILD_ID: '1f3e0f3-20261206',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
     AUDIT_DEDUP_WINDOW: 2000,      // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
@@ -28,6 +28,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     ARCHIVE_DAYS: 90,              // lưu trữ AuditLogs / Notifications đã đọc cũ hơn số ngày này
     TASK_ARCHIVE_DAYS: 90,         // lưu trữ công việc đã đóng (completed/archived) cũ hơn số ngày này
     MAIL_ARCHIVE_DAYS: 14,         // lưu trữ EmailOutbox đã xử lý xong (SENT/CANCELLED) cũ hơn số ngày này
+    MAIL_TRASH_OLDER_DAYS: 7,      // tự động chuyển thư đã gửi trên Gmail cũ hơn số ngày này vào Thùng rác
     PERF_SLOW_MS: 2000,            // ngưỡng ms coi là request chậm để ghi nhận vào PerfLogs
     ROW_WARN_THRESHOLD: 15000,     // cảnh báo dung lượng khi tab vượt ngưỡng dòng
     BACKUP_RETENTION_DAYS: 30,
@@ -37,6 +38,19 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     MAIL_QUOTA_ALERT_AT: 15,
     MAIL_REMIND_MAX_PER_DAY: 3,
     MAIL_DUE_SOON_DAYS: 2,
+    // Giám sát SYS_HEALTH (55_Svc_Health.js): ngưỡng phần trăm so với trần cache từng bảng / trần ô file / hạn mức thư.
+    HEALTH_WARN_PCT: 60,           // bảng đạt % này của trần cache (8 mảnh x 85.000 ký tự) -> VÀNG
+    HEALTH_RED_PCT: 85,            // đạt % này -> ĐỎ (từ 100% bảng bị bỏ qua cache)
+    SHEETS_CELL_LIMIT: 10000000,   // trần ô của một file Google Sheets (kiến thức chung, cần kiểm chứng lại với tài liệu Google hiện hành)
+    CELLS_WARN_PCT: 50,
+    CELLS_RED_PCT: 70,
+    MAIL_DAILY_LIMIT: 100,         // Gmail thường: 100 người nhận/ngày (Google Apps Script Quotas)
+    MAIL_WARN_USED: 60,
+    MAIL_RED_USED: 85,
+    ARCHIVE_WARN_ROWS: 50000,      // tổng dòng các tab Archive_* nằm cùng file DB
+    PERFLOG_WARN_ROWS: 20000,
+    TRIGGER_WARN: 16,              // giới hạn 20 trigger/người dùng/script
+    HEALTH_KEEP_ROWS: 400,         // số dòng SYS_HEALTH giữ lại (~1 năm làm việc)
     LIMITS: { title: 200, description: 2000, narrative: 2000, comment: 1000, name: 200, phone: 20, org: 100 }
   };
 

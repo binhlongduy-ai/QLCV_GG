@@ -840,4 +840,24 @@ test('Admin Lưu trữ & Xóa EmailOutbox (Lựa chọn A): phân quyền, bắt
   const dNoQuota = Q.MailService.dispatch({ ignoreTimeLimit: true });
   assert.equal(dNoQuota.skipped, 'no_quota');
   assert.equal(dNoQuota.sent, 0);
+
+  // cleanupSentGmail thoát an toàn khi không có GmailApp và dọn theo lô khi có GmailApp
+  const noGmail = Q.MailService.cleanupSentGmail();
+  assert.equal(noGmail.skipped, 'no_gmail_app');
+  const trashedBatches = [];
+  let remaining = 3;
+  const mockGmail = {
+    search: (q, start, max) => {
+      assert.equal(q, 'in:sent subject:"[QLCV]" older_than:7d');
+      assert.equal(start, 0);
+      const take = Math.min(max, remaining);
+      remaining -= take;
+      return Array.from({ length: take }, (_, idx) => ({ id: idx }));
+    },
+    moveThreadsToTrash: (threads) => trashedBatches.push(threads.length)
+  };
+  const cl = Q.MailService.cleanupSentGmail({ gmailApp: mockGmail, batchSize: 2, maxBatches: 5, ignoreTimeLimit: true });
+  assert.equal(cl.trashed, 3);
+  assert.equal(cl.batches, 2);
+  assert.deepEqual(trashedBatches, [2, 1]);
 });
