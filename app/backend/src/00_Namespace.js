@@ -12,7 +12,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Config = {
     APP: 'QLCV_CBTD',
     VERSION: '1.1.0',
-    BUILD_ID: '580270f-20261206',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
+    BUILD_ID: '6d29306-20261206',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
     AUDIT_DEDUP_WINDOW: 2000,      // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
@@ -25,10 +25,17 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     TABLE_CACHE_SEC: 300,          // cache đọc-qua từng bảng theo khóa phiên bản ver:<bảng> trong CacheService
     CACHE_WARN_CHUNKS: 6,          // cảnh báo sớm khi bảng đạt số chunk này (trần MAX_CHUNKS = 8)
     IDEMP_CACHE_SEC: 21600,        // cache nhanh khóa chống ghi trùng (6 giờ)
-    ARCHIVE_DAYS: 90,              // lưu trữ AuditLogs / Notifications đã đọc cũ hơn số ngày này
+    ARCHIVE_DAYS: 90,              // lưu trữ AuditLogs / LoginLogs cũ hơn số ngày này
     TASK_ARCHIVE_DAYS: 90,         // lưu trữ công việc đã đóng (completed/archived) cũ hơn số ngày này
     MAIL_ARCHIVE_DAYS: 14,         // lưu trữ EmailOutbox đã xử lý xong (SENT/CANCELLED) cũ hơn số ngày này
     MAIL_TRASH_OLDER_DAYS: 7,      // tự động chuyển thư đã gửi trên Gmail cũ hơn số ngày này vào Thùng rác
+    NOTIF_READ_DAYS: 14,           // xóa thông báo đã đọc cũ hơn số ngày này (không lưu Archive)
+    NOTIF_UNREAD_DAYS: 30,         // xóa thông báo chưa đọc cũ hơn số ngày này
+    NOTIF_MAX_PER_USER: 50,        // mỗi người giữ tối đa số thông báo mới nhất này
+    NOTIF_MAX_UNREAD: 100,         // mỗi người giữ tối đa thông báo chưa đọc
+    PERF_ARCHIVE_DAYS: 30,         // giữ dòng tổng hợp PerfLogs và ERROR_LOG tối đa số ngày này
+    ERROR_LOG_MAX_ROWS: 500,       // trần số dòng tối đa của tab ERROR_LOG
+    ERROR_ALERT_DAILY: 10,         // ngưỡng cảnh báo VÀNG trên SYS_HEALTH khi 1 mã lỗi vượt mức/ngày
     PERF_SLOW_MS: 2000,            // ngưỡng ms coi là request chậm để ghi nhận vào PerfLogs
     ROW_WARN_THRESHOLD: 15000,     // cảnh báo dung lượng khi tab vượt ngưỡng dòng
     BACKUP_RETENTION_DAYS: 30,
@@ -107,7 +114,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       cols: ['notification_id', 'recipient_user_id', 'event_type', 'source_record_id', 'request_or_event_key', 'message',
         'created_at', 'read_at'],
       pk: 'notification_id', prefix: 'NTF',
-      immutable: ['notification_id', 'recipient_user_id', 'event_type', 'source_record_id', 'request_or_event_key', 'message', 'created_at']
+      immutable: ['notification_id', 'recipient_user_id', 'event_type', 'source_record_id', 'request_or_event_key']
     },
     AuditLogs: {
       cols: ['audit_id', 'actor_user_id', 'actor_email_snapshot', 'action', 'entity_type', 'entity_id', 'request_or_event_key', 'created_at'],

@@ -155,15 +155,53 @@
     try { if (typeof ScriptApp !== 'undefined') triggers = ScriptApp.getProjectTriggers().length; } catch (e) { errors.push('triggers: ' + String(e && e.message || e)); }
     if (triggers !== null && triggers >= cfg('TRIGGER_WARN', 16)) flag('YELLOW', 'Dự án có ' + triggers + '/20 trigger.');
 
+    // 5) Thông báo: số chưa đọc quá 30 ngày và số dòng lớn nhất theo người.
+    var notifStaleUnread = 0, notifMaxPerUser = 0;
+    try {
+      var staleCut = new Date(now.getTime() - cfg('NOTIF_UNREAD_DAYS', 30) * 86400000).toISOString();
+      var byU = {};
+      Q.Repo.notifications.all().forEach(function (n) {
+        var uid = n.recipient_user_id || '_';
+        byU[uid] = (byU[uid] || 0) + 1;
+        if (byU[uid] > notifMaxPerUser) notifMaxPerUser = byU[uid];
+        if (!n.read_at && n.created_at && String(n.created_at) < staleCut) notifStaleUnread++;
+      });
+      if (notifStaleUnread > 0) flag('YELLOW', notifStaleUnread + ' thông báo chưa đọc quá ' + cfg('NOTIF_UNREAD_DAYS', 30) + ' ngày.');
+      if (notifMaxPerUser > cfg('NOTIF_MAX_UNREAD', 100)) flag('YELLOW', 'Thông báo nhiều nhất theo người: ' + notifMaxPerUser + ' dòng.');
+    } catch (e) { errors.push('notif: ' + String(e && e.message || e)); }
+
+    // 6) ERROR_LOG: cảnh báo VÀNG nếu một mã lỗi vượt ngưỡng >= ERROR_ALERT_DAILY (10 lần/ngày).
+    var maxErrToday = 0;
+    if (book) {
+      try {
+        var errSh = book.getSheetByName('ERROR_LOG');
+        if (errSh && errSh.getLastRow() > 1) {
+          var errThreshold = cfg('ERROR_ALERT_DAILY', 10);
+          errSh.getRange(2, 1, errSh.getLastRow() - 1, 4).getValues().forEach(function (r) {
+            if (String(r[0] || '') !== date) return;
+            var cnt = Number(r[3]) || 0;
+            if (cnt > maxErrToday) maxErrToday = cnt;
+            if (cnt >= errThreshold) {
+              flag('YELLOW', 'ERROR_LOG: lỗi ' + r[1] + ' (' + (r[2] || '-') + ') xảy ra ' + cnt + ' lần trong ngày.');
+            }
+          });
+        }
+      } catch (e) { errors.push('error_log: ' + String(e && e.message || e)); }
+    }
+
     return {
       date: date, level: level, cells: cells, cellsPct: cellsPct, sheets: sheetCount, archiveRows: archiveRows, perfRows: perfRows,
-      mail: mail, triggers: triggers, cacheEvents: cacheEvents, tables: tables, alerts: alerts, errors: errors
+      mail: mail, triggers: triggers, cacheEvents: cacheEvents, tables: tables,
+      notifStaleUnread: notifStaleUnread, notifMaxPerUser: notifMaxPerUser, maxErrToday: maxErrToday,
+      alerts: alerts, errors: errors
     };
   };
 
   function detailOf(res) {
     var d = {};
     Object.keys(res.tables).forEach(function (t) { d[t] = [res.tables[t].rows, res.tables[t].cachePct]; });
+    d._notif = [res.notifStaleUnread || 0, res.notifMaxPerUser || 0];
+    d._errMax = res.maxErrToday || 0;
     return JSON.stringify(d);
   }
 

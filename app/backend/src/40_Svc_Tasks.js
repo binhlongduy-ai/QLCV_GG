@@ -302,13 +302,14 @@
     var key = 'evt-task.remind-' + meta.requestId;
     if (Q.Audit.has(key)) return { notified: 0, emailsSent: 0, smsSent: 0, smsStatus: 'replayed', replayed: true };
     var note = U.str(p && p.note, { field: 'note', label: 'Ghi chú nhắc việc', max: 500 });
-    var active = Q.Assignments.activeOf(task.task_id), sent = 0, seen = {};
+    var active = Q.Assignments.activeOf(task.task_id), sent = 0, seen = {}, notifyIds = [];
     var tag = late ? 'Quá hạn' : 'Ưu tiên cao';
-    var msg = 'Nhắc việc [' + tag + '] ' + task.task_code + ': ' + task.title + ' (hạn ' + task.due_at + ')' + (note ? ' — ' + note : '');
+    var shortTitle = Q.Notify.shortText ? Q.Notify.shortText(task.title, 50) : String(task.title || '').slice(0, 50);
+    var shortNote = note ? (Q.Notify.shortText ? Q.Notify.shortText(note, 80) : note.slice(0, 80)) : '';
+    var msg = 'Nhắc [' + tag + '] ' + task.task_code + ': ' + shortTitle + ' (hạn ' + task.due_at + ')' + (shortNote ? ' — ' + shortNote : '');
 
     var primaryA = D.Assignment.primaryOf(active), collabA = D.Assignment.collaboratorOf(active);
     var primaryUser = primaryA ? Q.Repo.users.find(primaryA.user_id) : null;
-    var collabUser = collabA ? Q.Repo.users.find(collabA.user_id) : null;
     var unit = (primaryUser && primaryUser.org_unit) || ctx.user.org_unit || '';
 
     var mailUsers = [], smsRecipients = [];
@@ -320,8 +321,7 @@
       }
       if (a.user_id === ctx.user.user_id || seen[a.user_id]) return;
       seen[a.user_id] = true;
-      Q.Notify.send(a.user_id, 'task_reminder', task.task_id, msg);
-      sent++;
+      notifyIds.push(a.user_id);
     });
 
     // KSV cùng đơn vị vẫn nhận thông báo trong app (không gửi Email để tiết kiệm quota 100 lượt/ngày).
@@ -331,13 +331,17 @@
         if (ku.status !== 'active' || !P.sameUnit(ku.org_unit, unit)) return;
         if (ku.user_id !== ctx.user.user_id && !seen[ku.user_id]) {
           seen[ku.user_id] = true;
-          Q.Notify.send(ku.user_id, 'task_reminder', task.task_id, msg);
-          sent++;
+          notifyIds.push(ku.user_id);
         }
       });
     }
 
-    var mailRes = Q.MailService ? Q.MailService.enqueueRemind(ctx, task, mailUsers, note) : { queued: 0, remindCount: 0 };
+    var mailRes = Q.MailService ? Q.MailService.enqueueRemind(ctx, task, mailUsers, note) : { queued: 0, remindCount: 1 };
+    notifyIds.forEach(function (uid) {
+      if (Q.Notify.upsertRemind ? Q.Notify.upsertRemind(uid, task.task_id, msg, mailRes.remindCount) : Q.Notify.send(uid, 'task_reminder', task.task_id, msg)) {
+        sent++;
+      }
+    });
     var smsRes = (Q.NotifyExternal && Q.NotifyExternal.sendSmsReminders)
       ? Q.NotifyExternal.sendSmsReminders({ task: task, late: late, smsRecipients: smsRecipients })
       : { smsSent: 0, smsStatus: 'not_configured' };

@@ -237,11 +237,11 @@
         return archiveRows.length;
       }
 
-      ['AuditLogs', 'Notifications', 'LoginLogs'].forEach(function (t) {
-        var cols = Q.Schema.cols(t), tsIdx = cols.indexOf('created_at'), readIdx = cols.indexOf('read_at');
+      ['AuditLogs', 'LoginLogs'].forEach(function (t) {
+        var cols = Q.Schema.cols(t), tsIdx = cols.indexOf('created_at');
         moved[t] = moveRows(t, function (r) {
           var ts = String(r[tsIdx] || '');
-          return !!(ts && ts < cutoff && (readIdx < 0 || String(r[readIdx] || '') !== ''));
+          return !!(ts && ts < cutoff);
         });
       });
 
@@ -281,6 +281,72 @@
       return moved;
     });
   };
+
+  /** Dọn thông báo cũ trực tiếp (không lưu Archive) & giới hạn theo người, rồi tính lại Users.unread_notifications. */
+  Setup.cleanupNotifications = function () {
+    return Q.Env.lock(function () {
+      Q.Repo.resetTables(['Users', 'Notifications']);
+      var nowMs = Q.Env.now().getTime();
+      var readDays = (Q.Config && Q.Config.NOTIF_READ_DAYS) || 14;
+      var unreadDays = (Q.Config && Q.Config.NOTIF_UNREAD_DAYS) || 30;
+      var maxPerUser = (Q.Config && Q.Config.NOTIF_MAX_PER_USER) || 50;
+      var maxUnread = (Q.Config && Q.Config.NOTIF_MAX_UNREAD) || 100;
+      var readCut = new Date(nowMs - readDays * 86400000).toISOString();
+      var unreadCut = new Date(nowMs - unreadDays * 86400000).toISOString();
+
+      var all = Q.Repo.notifications.all();
+      if (!all.length) return { removed: 0, kept: 0 };
+
+      var byUser = {};
+      all.forEach(function (n) {
+        var ts = String(n.created_at || '');
+        if (n.read_at && ts && ts < readCut) return;
+        if (!n.read_at && ts && ts < unreadCut) return;
+        var uid = n.recipient_user_id || '_';
+        (byUser[uid] = byUser[uid] || []).push(n);
+      });
+
+      var kept = [];
+      Object.keys(byUser).forEach(function (uid) {
+        var list = byUser[uid].slice().sort(function (a, b) {
+          var ka = String(a.created_at || '') + a.notification_id;
+          var kb = String(b.created_at || '') + b.notification_id;
+          return ka > kb ? -1 : ka < kb ? 1 : 0;
+        });
+        var unreadKept = 0, totalKept = 0;
+        list.forEach(function (n) {
+          if (!n.read_at) {
+            if (unreadKept < maxUnread && (totalKept < maxPerUser || unreadKept < maxUnread)) {
+              // Giữ tối đa maxPerUser mới nhất; phần chưa đọc dư được giữ thêm tối đa tới maxUnread.
+              if (totalKept < maxPerUser || unreadKept < maxUnread) {
+                kept.push(n);
+                unreadKept++;
+                totalKept++;
+              }
+            }
+          } else if (totalKept < maxPerUser) {
+            kept.push(n);
+            totalKept++;
+          }
+        });
+      });
+
+      kept.sort(function (a, b) {
+        var ka = String(a.created_at || '') + a.notification_id;
+        var kb = String(b.created_at || '') + b.notification_id;
+        return ka < kb ? -1 : ka > kb ? 1 : 0;
+      });
+      var removed = all.length - kept.length;
+      if (removed > 0) {
+        Q.Repo.beginBatch();
+        Q.Repo.notifications.replaceAll(kept.map(function (n) { return Object.assign({}, n); }));
+        Q.Derived.recomputeAll();
+        Q.Repo.commitBatch();
+        Q.Env.flush();
+      }
+      return { removed: removed, kept: kept.length };
+    });
+  };
 })(QLCV);
 
 // ---- Hàm toàn cục để chọn trong trình soạn thảo / menu ----
@@ -290,7 +356,17 @@ function checkIntegrity() { return QLCV.Setup.checkIntegrity(); }
 function protectSheets() { return QLCV.Setup.protectSheets(); }
 function installTriggers() { return QLCV.Setup.installTriggers(); }
 function showConfig() { return QLCV.Setup.showConfig(); }
-function dailyBackup() { QLCV.Env.flush(); return QLCV.Backup.run('daily'); }
+function dailyBackup() {
+  QLCV.Env.flush();
+  var res = QLCV.Backup.run('daily');
+  try {
+    if (QLCV.Setup && QLCV.Setup.cleanupNotifications) {
+      var nc = QLCV.Setup.cleanupNotifications();
+      console.log('cleanupNotifications: ' + JSON.stringify(nc));
+    }
+  } catch (e) { console.error('cleanupNotifications error: ' + e); }
+  return res;
+}
 function archiveOldLogs() { return QLCV.Setup.archiveOldLogs(); }
 function trimAllSheets() { return QLCV.Setup.trimAllSheets(); }
 function flushPerfLogs() { return QLCV.Perf ? QLCV.Perf.flush() : { flushed: 0 }; }

@@ -42,7 +42,8 @@
       });
       Q.Audit.log(ctx, 'task.assign', 'TaskAssignee', a.assignment_id, 'evt-task.assign-' + a.assignment_id);
       if (user.user_id !== ctx.user.user_id) {
-        Q.Notify.send(user.user_id, 'task_assigned', a.assignment_id, 'Bạn được giao công việc ' + task.task_code + ': ' + task.title);
+        var shortTitle = Q.Notify.shortText ? Q.Notify.shortText(task.title, 50) : String(task.title || '').slice(0, 50);
+        Q.Notify.send(user.user_id, 'task_assigned', a.assignment_id, 'Giao việc ' + task.task_code + ': ' + shortTitle);
       }
       return a;
     },

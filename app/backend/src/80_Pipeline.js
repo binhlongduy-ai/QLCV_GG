@@ -100,12 +100,18 @@
         if (Q.Perf && Q.Perf.record) {
           Q.Perf.record({ ts: meta.serverTime, action: action, user: who || '', ok: false, code: e.code, ms: errMs, lockMs: meta.lockMs || 0, sheetCalls: (errSt && errSt.calls) || 0, retries429: (errSt && errSt.retries429) || 0 });
         }
+        if (Q.Perf && Q.Perf.recordError) {
+          Q.Perf.recordError({ ts: meta.serverTime, code: e.code, action: action || '' });
+        }
         return { ok: false, error: { code: e.code, message: e.message, details: e.details }, meta: meta };
       }
       var errorId = Env.uuid().slice(0, 8);
       Env.logError({ errorId: errorId, action: action, user: who, message: String(e && e.message), stack: String(e && e.stack).slice(0, 800) });
       if (Q.Perf && Q.Perf.record) {
         Q.Perf.record({ ts: meta.serverTime, action: action, user: who || '', ok: false, code: 'INTERNAL', ms: errMs, lockMs: meta.lockMs || 0, sheetCalls: (errSt && errSt.calls) || 0, retries429: (errSt && errSt.retries429) || 0 });
+      }
+      if (Q.Perf && Q.Perf.recordError) {
+        Q.Perf.recordError({ ts: meta.serverTime, code: 'INTERNAL', action: action || '', errorId: errorId });
       }
       return { ok: false, error: { code: 'INTERNAL', message: 'Lỗi hệ thống. Mã tham chiếu: ' + errorId + '. Nếu lặp lại, hãy báo quản trị viên.', details: null }, meta: meta };
     }

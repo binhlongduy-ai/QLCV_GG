@@ -861,3 +861,57 @@ test('Admin Lưu trữ & Xóa EmailOutbox (Lựa chọn A): phân quyền, bắt
   assert.equal(cl.batches, 2);
   assert.deepEqual(trashedBatches, [2, 1]);
 });
+
+test('Notify.upsertRemind gộp nhắc việc chưa đọc & Perf tổng hợp ERROR_LOG/PerfLogs theo giờ', () => {
+  const { Q, call } = fresh();
+  const t = ok(call(KSV, 'task.create', {
+    customerId: 'CUS-001',
+    title: 'Tiêu đề công việc rất dài để kiểm tra cắt ngắn dưới 50 ký tự khi tạo thông báo',
+    priority: 'high', dueAt: dueIn(2), primaryUserId: 'USR-005'
+  })).task;
+
+  const beforeNotifs = Q.Repo.notifications.forRecipient('USR-005').length;
+  // Lần nhắc 1: tạo mới
+  ok(call(KSV, 'task.remind', { taskId: t.taskId, note: 'Nhắc lần 1' }));
+  const after1 = Q.Repo.notifications.forRecipient('USR-005');
+  assert.equal(after1.length, beforeNotifs + 1);
+  const unread1 = Q.Repo.users.find('USR-005').unread_notifications;
+
+  // Lần nhắc 2 khi lần 1 chưa đọc: cập nhật tại chỗ, không tăng unread hay tạo dòng mới
+  ok(call(KSV, 'task.remind', { taskId: t.taskId, note: 'Nhắc lần 2' }));
+  const after2 = Q.Repo.notifications.forRecipient('USR-005');
+  assert.equal(after2.length, after1.length);
+  assert.equal(Q.Repo.users.find('USR-005').unread_notifications, unread1);
+  assert.ok(after2.some((n) => n.source_record_id === t.taskId && n.message.includes('[Nhắc lần 2]')));
+
+  // Đánh dấu đã đọc hết cho USR-005 (C2) rồi nhắc lần 3 -> tạo dòng mới
+  ok(call(C2, 'notification.markAllRead', {}));
+  ok(call(KSV, 'task.remind', { taskId: t.taskId, note: 'Nhắc lần 3' }));
+  assert.equal(Q.Repo.notifications.forRecipient('USR-005').length, after2.length + 1);
+
+  // Tổng hợp PerfLogs theo giờ & ERROR_LOG gộp + trần dòng
+  const pRows = Q.Perf.aggregatePerfRows(
+    [['2026-01-01 08', 'task.list', 5, 1, 0, 2100, 2200, 0, '2026-01-01T01:00:00Z']],
+    [
+      { ts: '2026-10-13T01:10:00Z', action: 'task.list', ok: true, ms: 2500, retries429: 0 },
+      { ts: '2026-10-13T01:20:00Z', action: 'task.list', ok: false, ms: 3000, retries429: 1 }
+    ],
+    '2026-09-13', '2026-10-13T01:20:00Z'
+  );
+  assert.equal(pRows.length, 1, 'dòng cũ 2026-01-01 bị loại khỏi cửa sổ 30 ngày');
+  assert.equal(pRows[0][2], 2);
+  assert.equal(pRows[0][3], 2);
+  assert.equal(pRows[0][4], 1);
+
+  const eRows = Q.Perf.aggregateErrorRows(
+    [['2026-01-01', 'BUSY', 'task.create', 4, '2026-01-01T00:00:00Z', '2026-01-01T01:00:00Z', '']],
+    [
+      { ts: '2026-10-13T01:00:00Z', code: 'INTERNAL', action: 'task.get', errorId: 'e1' },
+      { ts: '2026-10-13T02:00:00Z', code: 'INTERNAL', action: 'task.get', errorId: 'e2' }
+    ],
+    '2026-09-13', 500
+  );
+  assert.equal(eRows.length, 1);
+  assert.equal(eRows[0][3], 2);
+  assert.equal(eRows[0][6], 'e1');
+});
