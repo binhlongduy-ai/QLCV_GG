@@ -171,7 +171,7 @@
   };
 
   Setup.installTriggers = function () {
-    var managed = { dailyBackup: 1, keepWarm: 1, flushPerfLogs: 1, archiveOldLogs: 1, buildDigest: 1, dispatchMail: 1, dailyHealth: 1, cleanupSentGmail: 1 };
+    var managed = { dailyBackup: 1, keepWarm: 1, flushPerfLogs: 1, archiveOldLogs: 1, buildDigest: 1, dispatchMail: 1, dailyHealth: 1, cleanupSentGmail: 1, purgeNotifications: 1 };
     ScriptApp.getProjectTriggers().forEach(function (tr) {
       if (managed[tr.getHandlerFunction()]) ScriptApp.deleteTrigger(tr);
     });
@@ -180,6 +180,7 @@
     ScriptApp.newTrigger('flushPerfLogs').timeBased().everyMinutes(5).create();
     ScriptApp.newTrigger('archiveOldLogs').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
     ScriptApp.newTrigger('cleanupSentGmail').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(4).create();
+    ScriptApp.newTrigger('purgeNotifications').timeBased().everyDays(1).atHour(4).nearMinute(10).create();
     ScriptApp.newTrigger('buildDigest').timeBased().everyDays(1).atHour(7).nearMinute(45).create();
     ScriptApp.newTrigger('dispatchMail').timeBased().everyMinutes(10).create();
     ScriptApp.newTrigger('dailyHealth').timeBased().everyDays(1).atHour(17).nearMinute(30).create();
@@ -282,69 +283,22 @@
     });
   };
 
-  /** Dọn thông báo cũ trực tiếp (không lưu Archive) & giới hạn theo người, rồi tính lại Users.unread_notifications. */
-  Setup.cleanupNotifications = function () {
+  /** Dọn thông báo cũ trực tiếp (không lưu Archive) & cắt ô thừa trên sheet Notifications. */
+  Setup.purgeNotifications = function () {
     return Q.Env.lock(function () {
       Q.Repo.resetTables(['Users', 'Notifications']);
-      var nowMs = Q.Env.now().getTime();
-      var readDays = (Q.Config && Q.Config.NOTIF_READ_DAYS) || 14;
-      var unreadDays = (Q.Config && Q.Config.NOTIF_UNREAD_DAYS) || 30;
-      var maxPerUser = (Q.Config && Q.Config.NOTIF_MAX_PER_USER) || 50;
-      var maxUnread = (Q.Config && Q.Config.NOTIF_MAX_UNREAD) || 100;
-      var readCut = new Date(nowMs - readDays * 86400000).toISOString();
-      var unreadCut = new Date(nowMs - unreadDays * 86400000).toISOString();
-
-      var all = Q.Repo.notifications.all();
-      if (!all.length) return { removed: 0, kept: 0 };
-
-      var byUser = {};
-      all.forEach(function (n) {
-        var ts = String(n.created_at || '');
-        if (n.read_at && ts && ts < readCut) return;
-        if (!n.read_at && ts && ts < unreadCut) return;
-        var uid = n.recipient_user_id || '_';
-        (byUser[uid] = byUser[uid] || []).push(n);
-      });
-
-      var kept = [];
-      Object.keys(byUser).forEach(function (uid) {
-        var list = byUser[uid].slice().sort(function (a, b) {
-          var ka = String(a.created_at || '') + a.notification_id;
-          var kb = String(b.created_at || '') + b.notification_id;
-          return ka > kb ? -1 : ka < kb ? 1 : 0;
-        });
-        var unreadKept = 0, totalKept = 0;
-        list.forEach(function (n) {
-          if (!n.read_at) {
-            if (unreadKept < maxUnread && (totalKept < maxPerUser || unreadKept < maxUnread)) {
-              // Giữ tối đa maxPerUser mới nhất; phần chưa đọc dư được giữ thêm tối đa tới maxUnread.
-              if (totalKept < maxPerUser || unreadKept < maxUnread) {
-                kept.push(n);
-                unreadKept++;
-                totalKept++;
-              }
-            }
-          } else if (totalKept < maxPerUser) {
-            kept.push(n);
-            totalKept++;
-          }
-        });
-      });
-
-      kept.sort(function (a, b) {
-        var ka = String(a.created_at || '') + a.notification_id;
-        var kb = String(b.created_at || '') + b.notification_id;
-        return ka < kb ? -1 : ka > kb ? 1 : 0;
-      });
-      var removed = all.length - kept.length;
-      if (removed > 0) {
-        Q.Repo.beginBatch();
-        Q.Repo.notifications.replaceAll(kept.map(function (n) { return Object.assign({}, n); }));
-        Q.Derived.recomputeAll();
+      Q.Repo.beginBatch();
+      var res = Q.NotificationService.purge();
+      if (res.removed > 0) {
         Q.Repo.commitBatch();
         Q.Env.flush();
+        var sh = book().getSheetByName('Notifications');
+        if (sh) trimSheet(sh, Q.Schema.cols('Notifications').length, PAD_ROWS);
+        if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate('Notifications');
+      } else {
+        Q.Repo.commitBatch();
       }
-      return { removed: removed, kept: kept.length };
+      return res;
     });
   };
 })(QLCV);
@@ -358,14 +312,12 @@ function installTriggers() { return QLCV.Setup.installTriggers(); }
 function showConfig() { return QLCV.Setup.showConfig(); }
 function dailyBackup() {
   QLCV.Env.flush();
-  var res = QLCV.Backup.run('daily');
-  try {
-    if (QLCV.Setup && QLCV.Setup.cleanupNotifications) {
-      var nc = QLCV.Setup.cleanupNotifications();
-      console.log('cleanupNotifications: ' + JSON.stringify(nc));
-    }
-  } catch (e) { console.error('cleanupNotifications error: ' + e); }
-  return res;
+  return QLCV.Backup.run('daily');
+}
+function purgeNotifications() {
+  var r = QLCV.Setup.purgeNotifications();
+  console.log('purgeNotifications: ' + JSON.stringify(r));
+  return r;
 }
 function archiveOldLogs() { return QLCV.Setup.archiveOldLogs(); }
 function trimAllSheets() { return QLCV.Setup.trimAllSheets(); }

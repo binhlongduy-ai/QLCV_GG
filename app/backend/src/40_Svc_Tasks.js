@@ -337,8 +337,10 @@
     }
 
     var mailRes = Q.MailService ? Q.MailService.enqueueRemind(ctx, task, mailUsers, note) : { queued: 0, remindCount: 1 };
+    var remindTag = mailRes.remindCount && mailRes.remindCount > 1 ? ' [Nhắc lần ' + mailRes.remindCount + ']' : '';
+    var remindMsg = msg + remindTag;
     notifyIds.forEach(function (uid) {
-      if (Q.Notify.upsertRemind ? Q.Notify.upsertRemind(uid, task.task_id, msg, mailRes.remindCount) : Q.Notify.send(uid, 'task_reminder', task.task_id, msg)) {
+      if (Q.Notify.upsert ? Q.Notify.upsert(uid, 'task_reminder', task.task_id, remindMsg) : Q.Notify.send(uid, 'task_reminder', task.task_id, remindMsg)) {
         sent++;
       }
     });

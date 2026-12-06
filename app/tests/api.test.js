@@ -862,7 +862,7 @@ test('Admin Lưu trữ & Xóa EmailOutbox (Lựa chọn A): phân quyền, bắt
   assert.deepEqual(trashedBatches, [2, 1]);
 });
 
-test('Notify.upsertRemind gộp nhắc việc chưa đọc & Perf tổng hợp ERROR_LOG/PerfLogs theo giờ', () => {
+test('Notify.upsert gộp nhắc việc 1 dòng duy nhất & Perf tổng hợp ERROR_LOG/PerfLogs theo giờ', () => {
   const { Q, call } = fresh();
   const t = ok(call(KSV, 'task.create', {
     customerId: 'CUS-001',
@@ -884,10 +884,16 @@ test('Notify.upsertRemind gộp nhắc việc chưa đọc & Perf tổng hợp E
   assert.equal(Q.Repo.users.find('USR-005').unread_notifications, unread1);
   assert.ok(after2.some((n) => n.source_record_id === t.taskId && n.message.includes('[Nhắc lần 2]')));
 
-  // Đánh dấu đã đọc hết cho USR-005 (C2) rồi nhắc lần 3 -> tạo dòng mới
+  // Đánh dấu đã đọc hết cho USR-005 (C2) rồi nhắc lần 3 -> vẫn giữ 1 dòng duy nhất, đặt lại chưa đọc & tăng unread
   ok(call(C2, 'notification.markAllRead', {}));
+  assert.equal(Q.Repo.users.find('USR-005').unread_notifications, 0);
   ok(call(KSV, 'task.remind', { taskId: t.taskId, note: 'Nhắc lần 3' }));
-  assert.equal(Q.Repo.notifications.forRecipient('USR-005').length, after2.length + 1);
+  const after3 = Q.Repo.notifications.forRecipient('USR-005');
+  assert.equal(after3.length, after2.length);
+  assert.equal(Q.Repo.users.find('USR-005').unread_notifications, 1);
+  const rem = after3.find((n) => n.source_record_id === t.taskId && n.event_type === 'task_reminder');
+  assert.equal(rem.read_at, '');
+  assert.ok(rem.message.includes('[Nhắc lần 3]'));
 
   // Tổng hợp PerfLogs theo giờ & ERROR_LOG gộp + trần dòng
   const pRows = Q.Perf.aggregatePerfRows(

@@ -121,4 +121,66 @@
     Q.Audit.log(ctx, 'notification.support', 'Support', ctx.user.user_id, key);
     return { sent: sent, replayed: false };
   };
+
+  /**
+   * Dọn thông báo cũ trực tiếp (không lưu Archive) & giới hạn theo người, rồi tính lại Users.unread_notifications.
+   * - Đã đọc quá NOTIF_READ_DAYS (theo read_at) -> xóa.
+   * - Chưa đọc quá NOTIF_UNREAD_DAYS (theo created_at) -> xóa.
+   * - Mỗi user giữ tối đa NOTIF_MAX_PER_USER mới nhất, cộng chưa đọc tối đa NOTIF_MAX_UNREAD.
+   */
+  N.purge = function () {
+    var nowMs = Q.Env.now().getTime();
+    var readDays = (Q.Config && Q.Config.NOTIF_READ_DAYS) || 14;
+    var unreadDays = (Q.Config && Q.Config.NOTIF_UNREAD_DAYS) || 60;
+    var maxPerUser = (Q.Config && Q.Config.NOTIF_MAX_PER_USER) || 50;
+    var maxUnread = (Q.Config && Q.Config.NOTIF_MAX_UNREAD) || 100;
+    var readCut = new Date(nowMs - readDays * 86400000).toISOString();
+    var unreadCut = new Date(nowMs - unreadDays * 86400000).toISOString();
+
+    var all = Q.Repo.notifications.all();
+    if (!all.length) return { removed: 0, kept: 0, total: 0 };
+
+    var byUser = {};
+    all.forEach(function (n) {
+      if (n.read_at && String(n.read_at) < readCut) return;
+      var ts = String(n.created_at || '');
+      if (!n.read_at && ts && ts < unreadCut) return;
+      var uid = n.recipient_user_id || '_';
+      (byUser[uid] = byUser[uid] || []).push(n);
+    });
+
+    var kept = [];
+    Object.keys(byUser).forEach(function (uid) {
+      var list = byUser[uid].slice().sort(function (a, b) {
+        var ka = String(a.created_at || '') + a.notification_id;
+        var kb = String(b.created_at || '') + b.notification_id;
+        return ka > kb ? -1 : ka < kb ? 1 : 0;
+      });
+      var unreadKept = 0, totalKept = 0;
+      list.forEach(function (n) {
+        if (!n.read_at) {
+          if (unreadKept < maxUnread && (totalKept < maxPerUser || unreadKept < maxUnread)) {
+            kept.push(n);
+            unreadKept++;
+            totalKept++;
+          }
+        } else if (totalKept < maxPerUser) {
+          kept.push(n);
+          totalKept++;
+        }
+      });
+    });
+
+    kept.sort(function (a, b) {
+      var ka = String(a.created_at || '') + a.notification_id;
+      var kb = String(b.created_at || '') + b.notification_id;
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
+    var removed = all.length - kept.length;
+    if (removed > 0) {
+      Q.Repo.notifications.replaceAll(kept.map(function (n) { return Object.assign({}, n); }));
+      Q.Derived.recomputeAll();
+    }
+    return { removed: removed, kept: kept.length, total: all.length };
+  };
 })(QLCV);

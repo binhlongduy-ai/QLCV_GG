@@ -66,34 +66,25 @@
       Q.Derived.onNotificationCreated(recipientId);
       return n;
     },
-    /** Gộp nhắc việc: nếu người nhận còn thông báo chưa đọc cùng việc thì cập nhật tại chỗ; ngược lại tạo dòng mới. */
-    upsertRemind: function (recipientId, taskId, message, remindCount) {
-      var existing = Q.Repo.notifications.forRecipient(recipientId);
-      var unreadSame = null, maxSeq = 0;
-      var prefix = 'evt-task_reminder-' + taskId + '-' + recipientId;
-      existing.forEach(function (r) {
-        if (r.event_type === 'task_reminder' && r.source_record_id === taskId) {
-          if (!r.read_at) unreadSame = r;
-          var k = String(r.request_or_event_key || '');
-          if (k === prefix) {
-            if (maxSeq < 1) maxSeq = 1;
-          } else if (k.indexOf(prefix + '-') === 0) {
-            var seq = parseInt(k.slice(prefix.length + 1), 10) || 0;
-            if (seq > maxSeq) maxSeq = seq;
-          }
-        }
-      });
-      var tag = remindCount && remindCount > 1 ? ' [Nhắc lần ' + remindCount + ']' : '';
-      var body = String(message + tag).slice(0, 260);
-      if (unreadSame) {
-        return Q.Repo.notifications.update(unreadSame.notification_id, { message: body, created_at: U.isoNow() });
+    /** Khóa khử trùng lặp có cập nhật (ví dụ nhắc việc): luôn giữ 1 dòng duy nhất, ghi đè nội dung & đặt lại chưa đọc. */
+    upsert: function (recipientId, eventType, sourceId, message) {
+      var key = 'evt-' + eventType + '-' + sourceId + '-' + recipientId;
+      var body = String(message).slice(0, 260);
+      var now = U.isoNow();
+      var found = Q.Repo.notifications.byKey(key);
+      if (found.length) {
+        var prev = found[0];
+        var wasRead = !!prev.read_at;
+        var updated = Q.Repo.notifications.update(prev.notification_id, { message: body, created_at: now, read_at: '' });
+        if (wasRead) Q.Derived.onNotificationCreated(recipientId);
+        return updated;
       }
-      var nextKey = maxSeq === 0 ? prefix : (prefix + '-' + (maxSeq + 1));
       var n = Q.Repo.notifications.insert({
         notification_id: Q.Repo.notifications.nextId(),
-        recipient_user_id: recipientId, event_type: 'task_reminder', source_record_id: taskId,
-        request_or_event_key: nextKey, message: body, created_at: U.isoNow(), read_at: ''
+        recipient_user_id: recipientId, event_type: eventType, source_record_id: sourceId,
+        request_or_event_key: key, message: body, created_at: now, read_at: ''
       });
+      try { if (Q.Env.cachePut) Q.Env.cachePut(notifCacheKey(key), '1', (Q.Config && Q.Config.IDEMP_CACHE_SEC) || 21600); } catch (e) { /* bỏ qua */ }
       Q.Derived.onNotificationCreated(recipientId);
       return n;
     }

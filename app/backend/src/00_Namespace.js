@@ -30,7 +30,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     MAIL_ARCHIVE_DAYS: 14,         // lưu trữ EmailOutbox đã xử lý xong (SENT/CANCELLED) cũ hơn số ngày này
     MAIL_TRASH_OLDER_DAYS: 7,      // tự động chuyển thư đã gửi trên Gmail cũ hơn số ngày này vào Thùng rác
     NOTIF_READ_DAYS: 14,           // xóa thông báo đã đọc cũ hơn số ngày này (không lưu Archive)
-    NOTIF_UNREAD_DAYS: 30,         // xóa thông báo chưa đọc cũ hơn số ngày này
+    NOTIF_UNREAD_DAYS: 60,         // xóa thông báo chưa đọc cũ hơn số ngày này
     NOTIF_MAX_PER_USER: 50,        // mỗi người giữ tối đa số thông báo mới nhất này
     NOTIF_MAX_UNREAD: 100,         // mỗi người giữ tối đa thông báo chưa đọc
     PERF_ARCHIVE_DAYS: 30,         // giữ dòng tổng hợp PerfLogs và ERROR_LOG tối đa số ngày này
