@@ -23,6 +23,17 @@
   }
   function vnYmd(iso) { return vnIso(iso).slice(0, 10); }
   function vnDateHour(iso) { return vnIso(iso).slice(0, 13).replace('T', ' '); }
+  /** Ô khóa ngày/giờ đọc từ Sheets: Sheets có thể đã đổi chuỗi thành Date (hoặc còn lại chuỗi "Sun Dec 06 2026 ..."). */
+  function keyText(v, toKey) {
+    if (v === null || v === undefined || v === '') return '';
+    var isDate = Object.prototype.toString.call(v) === '[object Date]';
+    if (!isDate && /^\d{4}-\d{2}-\d{2}/.test(String(v))) return String(v);
+    var d = isDate ? v : new Date(String(v));
+    return isNaN(d.getTime()) ? String(v) : toKey(d.toISOString());
+  }
+  function timeText(v) {
+    return Object.prototype.toString.call(v) === '[object Date]' ? v.toISOString().replace(/\.\d{3}Z$/, 'Z') : String(v || '');
+  }
 
   function readJsonBuf(key) {
     try {
@@ -121,12 +132,17 @@
     var slowMs = (Q.Config && Q.Config.PERF_SLOW_MS) || 2000;
     var byKey = {}, order = [];
     (existingRows || []).forEach(function (r) {
-      var dh = String(r[0] || '');
+      var dh = keyText(r[0], vnDateHour);
       if (!dh || dh.slice(0, 10) < cutoffYmd) return;
       var k = dh + '|' + String(r[1] || '');
-      byKey[k] = [dh, String(r[1] || ''), Number(r[2]) || 0, Number(r[3]) || 0, Number(r[4]) || 0,
-        Number(r[5]) || 0, Number(r[6]) || 0, Number(r[7]) || 0, String(r[8] || '')];
-      order.push(k);
+      var row = [dh, String(r[1] || ''), Number(r[2]) || 0, Number(r[3]) || 0, Number(r[4]) || 0,
+        Number(r[5]) || 0, Number(r[6]) || 0, Number(r[7]) || 0, timeText(r[8])];
+      var prev = byKey[k];
+      if (!prev) { byKey[k] = row; order.push(k); return; }
+      if (prev[2] === row[2] && prev[8] === row[8]) return;   // bản sao y hệt của cùng một dòng
+      prev[2] += row[2]; prev[3] += row[3]; prev[4] += row[4];
+      prev[5] = Math.max(prev[5], row[5]); prev[6] = Math.max(prev[6], row[6]); prev[7] += row[7];
+      if (row[8] > prev[8]) prev[8] = row[8];
     });
     var groups = {};
     (buf || []).forEach(function (r) {
@@ -165,12 +181,21 @@
   Perf.aggregateErrorRows = function (existingRows, errBuf, cutoffYmd, maxRows) {
     var byKey = {}, order = [];
     (existingRows || []).forEach(function (r) {
-      var d = String(r[0] || '');
+      var d = keyText(r[0], vnYmd);
       if (!d || d < cutoffYmd) return;
       var k = d + '|' + String(r[1] || '') + '|' + String(r[2] || '');
-      byKey[k] = [d, String(r[1] || ''), String(r[2] || ''), Number(r[3]) || 0,
-        String(r[4] || ''), String(r[5] || ''), String(r[6] || '')];
-      order.push(k);
+      var row = [d, String(r[1] || ''), String(r[2] || ''), Number(r[3]) || 0,
+        timeText(r[4]), timeText(r[5]), String(r[6] || '')];
+      var prev = byKey[k];
+      if (!prev) { byKey[k] = row; order.push(k); return; }
+      // Cùng khoảng thời gian = bản sao do lỗi gộp trước đây (không cộng dồn); khác khoảng = hai phần của cùng một ngày.
+      if (prev[4] === row[4] && prev[5] === row[5]) prev[3] = Math.max(prev[3], row[3]);
+      else {
+        prev[3] += row[3];
+        if (row[4] && (!prev[4] || row[4] < prev[4])) prev[4] = row[4];
+        if (row[5] > prev[5]) prev[5] = row[5];
+      }
+      if (!prev[6]) prev[6] = row[6];
     });
     (errBuf || []).forEach(function (e) {
       var d = vnYmd(e.ts), code = String(e.code || ''), act = String(e.action || '');
@@ -207,6 +232,7 @@
     }
     var last = sh.getLastRow();
     if (rows.length) {
+      sh.getRange(2, 1, rows.length, 1).setNumberFormat('@');   // cột khóa ngày giữ dạng văn bản
       sh.getRange(2, 1, rows.length, cols.length).setValues(rows);
       if (last > 1 + rows.length) sh.getRange(2 + rows.length, 1, last - 1 - rows.length, cols.length).clearContent();
     } else if (last > 1) {

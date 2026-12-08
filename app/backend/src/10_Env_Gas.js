@@ -12,6 +12,7 @@
   Q.Env = {
     runtime: 'gas',
     allowDemoTokens: false,           // Không bao giờ bật trên môi trường thật
+    allowOpaqueTokens: false,         // chỉ bộ giả lập kiểm thử bật (token không phải JWT)
     now: function () { return new Date(); },
     prop: function (k) { return PropertiesService.getScriptProperties().getProperty(k); },
     lock: function (fn) {

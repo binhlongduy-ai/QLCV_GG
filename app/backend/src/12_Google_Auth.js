@@ -33,7 +33,7 @@
 
   /** Tiền kiểm ngoại tuyến cho chuỗi JWT có dấu '.': sai cấu trúc, sai aud/iss hoặc đã hết hạn thì từ chối ngay. */
   function precheckJwt(token, clientId, nowSec) {
-    if (token.indexOf('.') < 0) return true;   // token thử nghiệm dạng opaque trong fake-gas
+    if (token.indexOf('.') < 0) return Q.Env.allowOpaqueTokens === true;   // token opaque chỉ do bộ giả lập kiểm thử bật
     var parts = token.split('.');
     if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return false;
     try {
@@ -71,16 +71,25 @@
       U.fail('UNAUTHENTICATED', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.');
     }
 
+    // Trần số lần xác minh thất bại mỗi phút (chung cho mọi người gọi): Web App mở ẩn danh, token giả đúng dạng vẫn lọt
+    // tiền kiểm vì Client ID là công khai, nên phải chặn trước khi cạn hạn mức UrlFetch trong ngày.
+    var failKey = 'authfail:' + Math.floor(nowSec / 60);
+    var fails = parseInt(Env.cacheGet(failKey) || '0', 10);
+    if (fails >= Q.Config.AUTH_FAIL_PER_MIN) U.fail('TOO_MANY_REQUESTS', 'Hệ thống đang nhận quá nhiều lượt đăng nhập lỗi, vui lòng thử lại sau một phút.');
+    function noteFailure() {
+      try { Env.cachePut(nk, '1', 60); Env.cachePut(failKey, String(fails + 1), 70); } catch (e) { /* bỏ qua */ }
+    }
+
     var r = Env.fetchJson('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken));
     if (r.status !== 200 || !r.json) {
-      try { Env.cachePut(nk, '1', 60); } catch (e) { /* bỏ qua */ }
+      noteFailure();
       U.fail('UNAUTHENTICATED', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.');
     }
 
     var t = r.json;
     nowSec = Math.floor(Env.now().getTime() / 1000);
     function rejectAuth(msg) {
-      try { Env.cachePut(nk, '1', 60); } catch (e) { /* bỏ qua */ }
+      noteFailure();
       U.fail('UNAUTHENTICATED', msg);
     }
     if (t.aud !== clientId) rejectAuth('Mã đăng nhập không dành cho ứng dụng này.');

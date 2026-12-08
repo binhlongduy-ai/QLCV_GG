@@ -111,7 +111,8 @@ export function openBroadcastDialog(app, { defaultUnit = '', onDone } = {}) {
         message: v.message
       }, { requestId });
       const mailTxt = res.emailsQueued ? `, ${res.emailsQueued} email` : '';
-      toast(`Đã gửi thông báo nhóm tới ${res.sent} cán bộ (${res.unit}${mailTxt})`, 'ok');
+      // replayed: lần gửi đầu đã thành công nhưng phản hồi bị mất, lần thử lại chỉ xác nhận.
+      toast(res.replayed ? 'Thông báo nhóm đã được gửi' : `Đã gửi thông báo nhóm tới ${res.sent} cán bộ (${res.unit}${mailTxt})`, 'ok');
       onDone && onDone(res);
     }
   });

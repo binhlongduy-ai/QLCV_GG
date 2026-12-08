@@ -133,7 +133,7 @@ export async function helpView(app, root) {
       fields: [{ name: 'message', label: 'Nội dung cần hỗ trợ / báo lỗi', type: 'textarea', required: true, maxlength: 250 }],
       onSubmit: async (v, { requestId }) => {
         const res = await api.call('notification.support', { message: v.message }, { requestId });
-        toast(`Đã gửi thông báo hỗ trợ tới ${res.sent} quản trị viên`, 'ok');
+        toast(res.replayed ? 'Thông báo hỗ trợ đã được gửi' : `Đã gửi thông báo hỗ trợ tới ${res.sent} quản trị viên`, 'ok');
       }
     });
   }

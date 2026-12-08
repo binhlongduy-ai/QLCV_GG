@@ -921,3 +921,16 @@ test('Notify.upsert gộp nhắc việc 1 dòng duy nhất & Perf tổng hợp E
   assert.equal(eRows[0][3], 2);
   assert.equal(eRows[0][6], 'e1');
 });
+
+test('ERROR_LOG: ô ngày bị Sheets đổi sang Date được chuẩn hóa, gộp dòng trùng và vẫn bị dọn theo hạn', () => {
+  const { Q } = require('./harness').fresh();
+  const bad = 'Tue Oct 13 2026 00:00:00 GMT+0700 (Indochina Time)';
+  const dup = [bad, 'VALIDATION', 'customer.create', 2, '2026-10-13T07:31:22Z', '2026-10-13T07:31:41Z', ''];
+  const rows = Q.Perf.aggregateErrorRows(
+    [dup, dup.slice(), ['Thu Jan 01 2026 00:00:00 GMT+0700', 'BUSY', 'x', 1, '', '', '']],
+    [{ ts: '2026-10-13T08:00:00Z', code: 'VALIDATION', action: 'customer.create' }],
+    '2026-09-13', 500);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0][0], '2026-10-13');
+  assert.equal(rows[0][3], 3, '2 (bản sao không cộng dồn) + 1 lỗi mới');
+});

@@ -247,8 +247,7 @@ export async function taskDetailView(app, root, [taskId]) {
       }
       if (info.status === 'FAILED' && canRetryMail) {
         const retryBtn = h('button', {
-          class: 'btn sm',
-          style: 'margin-left:8px',
+          class: 'btn sm gap-l',
           onclick: async () => {
             retryBtn.disabled = true;
             try {

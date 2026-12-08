@@ -20,6 +20,7 @@ function boot(opts) {
   fs.readdirSync(SRC).filter((x) => x.endsWith('.js')).sort()
     .forEach((x) => vm.runInContext(fs.readFileSync(path.join(SRC, x), 'utf8'), ctx, { filename: x }));
   const Q = vm.runInContext('QLCV', ctx);
+  Q.Env.allowOpaqueTokens = true;   // kiểm thử dùng token dạng tên ngắn
   const post = (body) => JSON.parse(Q.doPost({ postData: { contents: JSON.stringify(body) } }).text);
   const goodToken = (name, email, extra = {}) => {
     f.tokens[name] = { aud: f.props.GOOGLE_CLIENT_ID, iss: 'https://accounts.google.com', email, email_verified: 'true',
@@ -290,4 +291,29 @@ test('Tối ưu DB Sheets: cắt ô/cột thừa, cảnh báo công thức và l
   assert.equal(b.f.sheets.Archive_Tasks.getLastRow(), 2);
   assert.equal(b.f.sheets.Archive_TaskAssignees.getLastRow(), 2);
   assert.equal(b.run('checkIntegrity().ok'), true, 'toàn vẹn dữ liệu vẫn đạt sau khi lưu trữ công việc đã đóng');
+});
+
+test('Mặc định production: token không phải JWT bị từ chối ngoại tuyến, 0 UrlFetch', () => {
+  const b = boot();
+  b.Q.Setup.bootstrapDatabase();
+  b.Q.Env.allowOpaqueTokens = false;
+  const n = b.f.fetches();
+  for (let i = 0; i < 30; i++) assert.equal(b.post({ action: 'auth.me', idToken: 'rac-' + i }).error.code, 'UNAUTHENTICATED');
+  assert.equal(b.f.fetches(), n);
+});
+
+test('JWT giả đúng dạng: số lần gọi tokeninfo bị chặn ở AUTH_FAIL_PER_MIN mỗi phút', () => {
+  const b = boot();
+  b.Q.Setup.bootstrapDatabase();
+  b.Q.Env.allowOpaqueTokens = false;
+  const fixed = new Date('2026-10-13T12:00:00Z');
+  b.Q.Env.now = () => fixed;
+  const enc = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const forged = (i) => enc({ alg: 'RS256' }) + '.' + enc({ aud: b.f.props.GOOGLE_CLIENT_ID, iss: 'https://accounts.google.com',
+    exp: Math.floor(fixed.getTime() / 1000) + 600, n: i }) + '.chuky';
+  const n = b.f.fetches();
+  const codes = [];
+  for (let i = 0; i < 25; i++) codes.push(b.post({ action: 'auth.me', idToken: forged(i) }).error.code);
+  assert.equal(b.f.fetches() - n, b.Q.Config.AUTH_FAIL_PER_MIN);
+  assert.equal(codes[24], 'TOO_MANY_REQUESTS');
 });

@@ -52,11 +52,12 @@ export async function dashboardView(app, root) {
     return { d, dir };
   }, ({ d, dir }, reload) => {
     const k = d.kpis;
+    const unitQs = canFilterUnit && orgUnit ? '&orgUnit=' + encodeURIComponent(orgUnit) : '';
     // KSV và CBTD hiển thị tương đương tại Tổng quan theo đơn vị; Admin/BGD xem toàn bộ hoặc lọc theo đơn vị.
     const cards = [
       kpi('Tổng công việc', k.total, { href: '#/tasks' }),
-      kpi('Đang thực hiện', k.inProgress),
-      kpi('Quá hạn', k.overdue, { tone: k.overdue ? 'bad' : '' }),
+      kpi('Đang thực hiện', k.inProgress, { href: '#/tasks?status=in_progress' + unitQs }),
+      kpi('Quá hạn', k.overdue, { tone: k.overdue ? 'bad' : '', href: '#/tasks?overdue=1' + unitQs }),
       kpi('Tỷ lệ hoàn thành', k.completionRate + '%', { hint: k.completed + '/' + k.total }),
       k.pendingReviews !== undefined && kpi('Chờ duyệt', k.pendingReviews, { tone: k.pendingReviews ? 'warn' : '', href: '#/reviews' }),
       kpi('Khách hàng', k.customers, { href: '#/customers' })

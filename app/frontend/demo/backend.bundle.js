@@ -22,6 +22,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     MAX_BODY_BYTES: 64 * 1024,
     RATE_LIMIT_PER_MIN: 240,
     TOKEN_CACHE_SEC: 300,
+    AUTH_FAIL_PER_MIN: 10,         // trần xác minh token thất bại mỗi phút: tối đa ~14.400 UrlFetch/ngày do token rác
     USER_CACHE_SEC: 300,           // hồ sơ người dùng theo email; cập nhật qua API ghi xuyên ngay, sửa trực tiếp trên Sheets có hiệu lực sau tối đa chừng này giây
     REF_CACHE_SEC: 21600,          // bảng tham chiếu (vai trò/quyền) ít đổi (6 giờ), có Policy.clearReference() khi nạp lại
     TABLE_CACHE_SEC: 300,          // cache đọc-qua từng bảng theo khóa phiên bản ver:<bảng> trong CacheService
@@ -32,7 +33,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     MAIL_ARCHIVE_DAYS: 14,         // lưu trữ EmailOutbox đã xử lý xong (SENT/CANCELLED) cũ hơn số ngày này
     MAIL_TRASH_OLDER_DAYS: 7,      // tự động chuyển thư đã gửi trên Gmail cũ hơn số ngày này vào Thùng rác
     NOTIF_READ_DAYS: 14,           // xóa thông báo đã đọc cũ hơn số ngày này (không lưu Archive)
-    NOTIF_UNREAD_DAYS: 30,         // xóa thông báo chưa đọc cũ hơn số ngày này
+    NOTIF_UNREAD_DAYS: 60,         // xóa thông báo chưa đọc cũ hơn số ngày này
     NOTIF_MAX_PER_USER: 50,        // mỗi người giữ tối đa số thông báo mới nhất này
     NOTIF_MAX_UNREAD: 100,         // mỗi người giữ tối đa thông báo chưa đọc
     PERF_ARCHIVE_DAYS: 30,         // giữ dòng tổng hợp PerfLogs và ERROR_LOG tối đa số ngày này
@@ -613,6 +614,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Env = {
     runtime: 'gas',
     allowDemoTokens: false,           // Không bao giờ bật trên môi trường thật
+    allowOpaqueTokens: false,         // chỉ bộ giả lập kiểm thử bật (token không phải JWT)
     now: function () { return new Date(); },
     prop: function (k) { return PropertiesService.getScriptProperties().getProperty(k); },
     lock: function (fn) {
@@ -1072,7 +1074,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
   /** Tiền kiểm ngoại tuyến cho chuỗi JWT có dấu '.': sai cấu trúc, sai aud/iss hoặc đã hết hạn thì từ chối ngay. */
   function precheckJwt(token, clientId, nowSec) {
-    if (token.indexOf('.') < 0) return true;   // token thử nghiệm dạng opaque trong fake-gas
+    if (token.indexOf('.') < 0) return Q.Env.allowOpaqueTokens === true;   // token opaque chỉ do bộ giả lập kiểm thử bật
     var parts = token.split('.');
     if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return false;
     try {
@@ -1110,16 +1112,25 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       U.fail('UNAUTHENTICATED', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.');
     }
 
+    // Trần số lần xác minh thất bại mỗi phút (chung cho mọi người gọi): Web App mở ẩn danh, token giả đúng dạng vẫn lọt
+    // tiền kiểm vì Client ID là công khai, nên phải chặn trước khi cạn hạn mức UrlFetch trong ngày.
+    var failKey = 'authfail:' + Math.floor(nowSec / 60);
+    var fails = parseInt(Env.cacheGet(failKey) || '0', 10);
+    if (fails >= Q.Config.AUTH_FAIL_PER_MIN) U.fail('TOO_MANY_REQUESTS', 'Hệ thống đang nhận quá nhiều lượt đăng nhập lỗi, vui lòng thử lại sau một phút.');
+    function noteFailure() {
+      try { Env.cachePut(nk, '1', 60); Env.cachePut(failKey, String(fails + 1), 70); } catch (e) { /* bỏ qua */ }
+    }
+
     var r = Env.fetchJson('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken));
     if (r.status !== 200 || !r.json) {
-      try { Env.cachePut(nk, '1', 60); } catch (e) { /* bỏ qua */ }
+      noteFailure();
       U.fail('UNAUTHENTICATED', 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.');
     }
 
     var t = r.json;
     nowSec = Math.floor(Env.now().getTime() / 1000);
     function rejectAuth(msg) {
-      try { Env.cachePut(nk, '1', 60); } catch (e) { /* bỏ qua */ }
+      noteFailure();
       U.fail('UNAUTHENTICATED', msg);
     }
     if (t.aud !== clientId) rejectAuth('Mã đăng nhập không dành cho ứng dụng này.');
@@ -1161,6 +1172,17 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   }
   function vnYmd(iso) { return vnIso(iso).slice(0, 10); }
   function vnDateHour(iso) { return vnIso(iso).slice(0, 13).replace('T', ' '); }
+  /** Ô khóa ngày/giờ đọc từ Sheets: Sheets có thể đã đổi chuỗi thành Date (hoặc còn lại chuỗi "Sun Dec 06 2026 ..."). */
+  function keyText(v, toKey) {
+    if (v === null || v === undefined || v === '') return '';
+    var isDate = Object.prototype.toString.call(v) === '[object Date]';
+    if (!isDate && /^\d{4}-\d{2}-\d{2}/.test(String(v))) return String(v);
+    var d = isDate ? v : new Date(String(v));
+    return isNaN(d.getTime()) ? String(v) : toKey(d.toISOString());
+  }
+  function timeText(v) {
+    return Object.prototype.toString.call(v) === '[object Date]' ? v.toISOString().replace(/\.\d{3}Z$/, 'Z') : String(v || '');
+  }
 
   function readJsonBuf(key) {
     try {
@@ -1259,12 +1281,17 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var slowMs = (Q.Config && Q.Config.PERF_SLOW_MS) || 2000;
     var byKey = {}, order = [];
     (existingRows || []).forEach(function (r) {
-      var dh = String(r[0] || '');
+      var dh = keyText(r[0], vnDateHour);
       if (!dh || dh.slice(0, 10) < cutoffYmd) return;
       var k = dh + '|' + String(r[1] || '');
-      byKey[k] = [dh, String(r[1] || ''), Number(r[2]) || 0, Number(r[3]) || 0, Number(r[4]) || 0,
-        Number(r[5]) || 0, Number(r[6]) || 0, Number(r[7]) || 0, String(r[8] || '')];
-      order.push(k);
+      var row = [dh, String(r[1] || ''), Number(r[2]) || 0, Number(r[3]) || 0, Number(r[4]) || 0,
+        Number(r[5]) || 0, Number(r[6]) || 0, Number(r[7]) || 0, timeText(r[8])];
+      var prev = byKey[k];
+      if (!prev) { byKey[k] = row; order.push(k); return; }
+      if (prev[2] === row[2] && prev[8] === row[8]) return;   // bản sao y hệt của cùng một dòng
+      prev[2] += row[2]; prev[3] += row[3]; prev[4] += row[4];
+      prev[5] = Math.max(prev[5], row[5]); prev[6] = Math.max(prev[6], row[6]); prev[7] += row[7];
+      if (row[8] > prev[8]) prev[8] = row[8];
     });
     var groups = {};
     (buf || []).forEach(function (r) {
@@ -1303,12 +1330,21 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Perf.aggregateErrorRows = function (existingRows, errBuf, cutoffYmd, maxRows) {
     var byKey = {}, order = [];
     (existingRows || []).forEach(function (r) {
-      var d = String(r[0] || '');
+      var d = keyText(r[0], vnYmd);
       if (!d || d < cutoffYmd) return;
       var k = d + '|' + String(r[1] || '') + '|' + String(r[2] || '');
-      byKey[k] = [d, String(r[1] || ''), String(r[2] || ''), Number(r[3]) || 0,
-        String(r[4] || ''), String(r[5] || ''), String(r[6] || '')];
-      order.push(k);
+      var row = [d, String(r[1] || ''), String(r[2] || ''), Number(r[3]) || 0,
+        timeText(r[4]), timeText(r[5]), String(r[6] || '')];
+      var prev = byKey[k];
+      if (!prev) { byKey[k] = row; order.push(k); return; }
+      // Cùng khoảng thời gian = bản sao do lỗi gộp trước đây (không cộng dồn); khác khoảng = hai phần của cùng một ngày.
+      if (prev[4] === row[4] && prev[5] === row[5]) prev[3] = Math.max(prev[3], row[3]);
+      else {
+        prev[3] += row[3];
+        if (row[4] && (!prev[4] || row[4] < prev[4])) prev[4] = row[4];
+        if (row[5] > prev[5]) prev[5] = row[5];
+      }
+      if (!prev[6]) prev[6] = row[6];
     });
     (errBuf || []).forEach(function (e) {
       var d = vnYmd(e.ts), code = String(e.code || ''), act = String(e.action || '');
@@ -1345,6 +1381,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     }
     var last = sh.getLastRow();
     if (rows.length) {
+      sh.getRange(2, 1, rows.length, 1).setNumberFormat('@');   // cột khóa ngày giữ dạng văn bản
       sh.getRange(2, 1, rows.length, cols.length).setValues(rows);
       if (last > 1 + rows.length) sh.getRange(2 + rows.length, 1, last - 1 - rows.length, cols.length).clearContent();
     } else if (last > 1) {
@@ -2292,34 +2329,25 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       Q.Derived.onNotificationCreated(recipientId);
       return n;
     },
-    /** Gộp nhắc việc: nếu người nhận còn thông báo chưa đọc cùng việc thì cập nhật tại chỗ; ngược lại tạo dòng mới. */
-    upsertRemind: function (recipientId, taskId, message, remindCount) {
-      var existing = Q.Repo.notifications.forRecipient(recipientId);
-      var unreadSame = null, maxSeq = 0;
-      var prefix = 'evt-task_reminder-' + taskId + '-' + recipientId;
-      existing.forEach(function (r) {
-        if (r.event_type === 'task_reminder' && r.source_record_id === taskId) {
-          if (!r.read_at) unreadSame = r;
-          var k = String(r.request_or_event_key || '');
-          if (k === prefix) {
-            if (maxSeq < 1) maxSeq = 1;
-          } else if (k.indexOf(prefix + '-') === 0) {
-            var seq = parseInt(k.slice(prefix.length + 1), 10) || 0;
-            if (seq > maxSeq) maxSeq = seq;
-          }
-        }
-      });
-      var tag = remindCount && remindCount > 1 ? ' [Nhắc lần ' + remindCount + ']' : '';
-      var body = String(message + tag).slice(0, 260);
-      if (unreadSame) {
-        return Q.Repo.notifications.update(unreadSame.notification_id, { message: body, created_at: U.isoNow() });
+    /** Khóa khử trùng lặp có cập nhật (ví dụ nhắc việc): luôn giữ 1 dòng duy nhất, ghi đè nội dung & đặt lại chưa đọc. */
+    upsert: function (recipientId, eventType, sourceId, message) {
+      var key = 'evt-' + eventType + '-' + sourceId + '-' + recipientId;
+      var body = String(message).slice(0, 260);
+      var now = U.isoNow();
+      var found = Q.Repo.notifications.byKey(key);
+      if (found.length) {
+        var prev = found[0];
+        var wasRead = !!prev.read_at;
+        var updated = Q.Repo.notifications.update(prev.notification_id, { message: body, created_at: now, read_at: '' });
+        if (wasRead) Q.Derived.onNotificationCreated(recipientId);
+        return updated;
       }
-      var nextKey = maxSeq === 0 ? prefix : (prefix + '-' + (maxSeq + 1));
       var n = Q.Repo.notifications.insert({
         notification_id: Q.Repo.notifications.nextId(),
-        recipient_user_id: recipientId, event_type: 'task_reminder', source_record_id: taskId,
-        request_or_event_key: nextKey, message: body, created_at: U.isoNow(), read_at: ''
+        recipient_user_id: recipientId, event_type: eventType, source_record_id: sourceId,
+        request_or_event_key: key, message: body, created_at: now, read_at: ''
       });
+      try { if (Q.Env.cachePut) Q.Env.cachePut(notifCacheKey(key), '1', (Q.Config && Q.Config.IDEMP_CACHE_SEC) || 21600); } catch (e) { /* bỏ qua */ }
       Q.Derived.onNotificationCreated(recipientId);
       return n;
     }
@@ -2804,8 +2832,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     }
 
     var mailRes = Q.MailService ? Q.MailService.enqueueRemind(ctx, task, mailUsers, note) : { queued: 0, remindCount: 1 };
+    var remindTag = mailRes.remindCount && mailRes.remindCount > 1 ? ' [Nhắc lần ' + mailRes.remindCount + ']' : '';
+    var remindMsg = msg + remindTag;
     notifyIds.forEach(function (uid) {
-      if (Q.Notify.upsertRemind ? Q.Notify.upsertRemind(uid, task.task_id, msg, mailRes.remindCount) : Q.Notify.send(uid, 'task_reminder', task.task_id, msg)) {
+      if (Q.Notify.upsert ? Q.Notify.upsert(uid, 'task_reminder', task.task_id, remindMsg) : Q.Notify.send(uid, 'task_reminder', task.task_id, remindMsg)) {
         sent++;
       }
     });
@@ -3501,6 +3531,68 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     });
     Q.Audit.log(ctx, 'notification.support', 'Support', ctx.user.user_id, key);
     return { sent: sent, replayed: false };
+  };
+
+  /**
+   * Dọn thông báo cũ trực tiếp (không lưu Archive) & giới hạn theo người, rồi tính lại Users.unread_notifications.
+   * - Đã đọc quá NOTIF_READ_DAYS (theo read_at) -> xóa.
+   * - Chưa đọc quá NOTIF_UNREAD_DAYS (theo created_at) -> xóa.
+   * - Mỗi user giữ tối đa NOTIF_MAX_PER_USER mới nhất, cộng chưa đọc tối đa NOTIF_MAX_UNREAD.
+   */
+  N.purge = function () {
+    var nowMs = Q.Env.now().getTime();
+    var readDays = (Q.Config && Q.Config.NOTIF_READ_DAYS) || 14;
+    var unreadDays = (Q.Config && Q.Config.NOTIF_UNREAD_DAYS) || 60;
+    var maxPerUser = (Q.Config && Q.Config.NOTIF_MAX_PER_USER) || 50;
+    var maxUnread = (Q.Config && Q.Config.NOTIF_MAX_UNREAD) || 100;
+    var readCut = new Date(nowMs - readDays * 86400000).toISOString();
+    var unreadCut = new Date(nowMs - unreadDays * 86400000).toISOString();
+
+    var all = Q.Repo.notifications.all();
+    if (!all.length) return { removed: 0, kept: 0, total: 0 };
+
+    var byUser = {};
+    all.forEach(function (n) {
+      if (n.read_at && String(n.read_at) < readCut) return;
+      var ts = String(n.created_at || '');
+      if (!n.read_at && ts && ts < unreadCut) return;
+      var uid = n.recipient_user_id || '_';
+      (byUser[uid] = byUser[uid] || []).push(n);
+    });
+
+    var kept = [];
+    Object.keys(byUser).forEach(function (uid) {
+      var list = byUser[uid].slice().sort(function (a, b) {
+        var ka = String(a.created_at || '') + a.notification_id;
+        var kb = String(b.created_at || '') + b.notification_id;
+        return ka > kb ? -1 : ka < kb ? 1 : 0;
+      });
+      var unreadKept = 0, totalKept = 0;
+      list.forEach(function (n) {
+        if (!n.read_at) {
+          if (unreadKept < maxUnread && (totalKept < maxPerUser || unreadKept < maxUnread)) {
+            kept.push(n);
+            unreadKept++;
+            totalKept++;
+          }
+        } else if (totalKept < maxPerUser) {
+          kept.push(n);
+          totalKept++;
+        }
+      });
+    });
+
+    kept.sort(function (a, b) {
+      var ka = String(a.created_at || '') + a.notification_id;
+      var kb = String(b.created_at || '') + b.notification_id;
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
+    var removed = all.length - kept.length;
+    if (removed > 0) {
+      Q.Repo.notifications.replaceAll(kept.map(function (n) { return Object.assign({}, n); }));
+      Q.Derived.recomputeAll();
+    }
+    return { removed: removed, kept: kept.length, total: all.length };
   };
 })(QLCV);
 
@@ -4930,6 +5022,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
   }
   Q.doPost = function (e) {
+    if (e && !e.postData && e.triggerUid) {
+      console.warn('doPost triggered by non-HTTP event, ignoring');
+      return;
+    }
     var raw = e && e.postData && e.postData.contents;
     if (!raw || raw.length > Q.Config.MAX_BODY_BYTES) {
       return out({ ok: false, error: { code: 'VALIDATION', message: 'Nội dung yêu cầu trống hoặc quá lớn.' } });
@@ -5119,7 +5215,7 @@ function doGet(e) { return QLCV.doGet(e); }
   };
 
   Setup.installTriggers = function () {
-    var managed = { dailyBackup: 1, keepWarm: 1, flushPerfLogs: 1, archiveOldLogs: 1, buildDigest: 1, dispatchMail: 1, dailyHealth: 1, cleanupSentGmail: 1 };
+    var managed = { dailyBackup: 1, keepWarm: 1, flushPerfLogs: 1, archiveOldLogs: 1, buildDigest: 1, dispatchMail: 1, dailyHealth: 1, cleanupSentGmail: 1, purgeNotifications: 1 };
     ScriptApp.getProjectTriggers().forEach(function (tr) {
       if (managed[tr.getHandlerFunction()]) ScriptApp.deleteTrigger(tr);
     });
@@ -5128,6 +5224,7 @@ function doGet(e) { return QLCV.doGet(e); }
     ScriptApp.newTrigger('flushPerfLogs').timeBased().everyMinutes(5).create();
     ScriptApp.newTrigger('archiveOldLogs').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
     ScriptApp.newTrigger('cleanupSentGmail').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(4).create();
+    ScriptApp.newTrigger('purgeNotifications').timeBased().everyDays(1).atHour(4).nearMinute(10).create();
     ScriptApp.newTrigger('buildDigest').timeBased().everyDays(1).atHour(7).nearMinute(45).create();
     ScriptApp.newTrigger('dispatchMail').timeBased().everyMinutes(10).create();
     ScriptApp.newTrigger('dailyHealth').timeBased().everyDays(1).atHour(17).nearMinute(30).create();
@@ -5230,69 +5327,22 @@ function doGet(e) { return QLCV.doGet(e); }
     });
   };
 
-  /** Dọn thông báo cũ trực tiếp (không lưu Archive) & giới hạn theo người, rồi tính lại Users.unread_notifications. */
-  Setup.cleanupNotifications = function () {
+  /** Dọn thông báo cũ trực tiếp (không lưu Archive) & cắt ô thừa trên sheet Notifications. */
+  Setup.purgeNotifications = function () {
     return Q.Env.lock(function () {
       Q.Repo.resetTables(['Users', 'Notifications']);
-      var nowMs = Q.Env.now().getTime();
-      var readDays = (Q.Config && Q.Config.NOTIF_READ_DAYS) || 14;
-      var unreadDays = (Q.Config && Q.Config.NOTIF_UNREAD_DAYS) || 30;
-      var maxPerUser = (Q.Config && Q.Config.NOTIF_MAX_PER_USER) || 50;
-      var maxUnread = (Q.Config && Q.Config.NOTIF_MAX_UNREAD) || 100;
-      var readCut = new Date(nowMs - readDays * 86400000).toISOString();
-      var unreadCut = new Date(nowMs - unreadDays * 86400000).toISOString();
-
-      var all = Q.Repo.notifications.all();
-      if (!all.length) return { removed: 0, kept: 0 };
-
-      var byUser = {};
-      all.forEach(function (n) {
-        var ts = String(n.created_at || '');
-        if (n.read_at && ts && ts < readCut) return;
-        if (!n.read_at && ts && ts < unreadCut) return;
-        var uid = n.recipient_user_id || '_';
-        (byUser[uid] = byUser[uid] || []).push(n);
-      });
-
-      var kept = [];
-      Object.keys(byUser).forEach(function (uid) {
-        var list = byUser[uid].slice().sort(function (a, b) {
-          var ka = String(a.created_at || '') + a.notification_id;
-          var kb = String(b.created_at || '') + b.notification_id;
-          return ka > kb ? -1 : ka < kb ? 1 : 0;
-        });
-        var unreadKept = 0, totalKept = 0;
-        list.forEach(function (n) {
-          if (!n.read_at) {
-            if (unreadKept < maxUnread && (totalKept < maxPerUser || unreadKept < maxUnread)) {
-              // Giữ tối đa maxPerUser mới nhất; phần chưa đọc dư được giữ thêm tối đa tới maxUnread.
-              if (totalKept < maxPerUser || unreadKept < maxUnread) {
-                kept.push(n);
-                unreadKept++;
-                totalKept++;
-              }
-            }
-          } else if (totalKept < maxPerUser) {
-            kept.push(n);
-            totalKept++;
-          }
-        });
-      });
-
-      kept.sort(function (a, b) {
-        var ka = String(a.created_at || '') + a.notification_id;
-        var kb = String(b.created_at || '') + b.notification_id;
-        return ka < kb ? -1 : ka > kb ? 1 : 0;
-      });
-      var removed = all.length - kept.length;
-      if (removed > 0) {
-        Q.Repo.beginBatch();
-        Q.Repo.notifications.replaceAll(kept.map(function (n) { return Object.assign({}, n); }));
-        Q.Derived.recomputeAll();
+      Q.Repo.beginBatch();
+      var res = Q.NotificationService.purge();
+      if (res.removed > 0) {
         Q.Repo.commitBatch();
         Q.Env.flush();
+        var sh = book().getSheetByName('Notifications');
+        if (sh) trimSheet(sh, Q.Schema.cols('Notifications').length, PAD_ROWS);
+        if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate('Notifications');
+      } else {
+        Q.Repo.commitBatch();
       }
-      return { removed: removed, kept: kept.length };
+      return res;
     });
   };
 })(QLCV);
@@ -5306,14 +5356,12 @@ function installTriggers() { return QLCV.Setup.installTriggers(); }
 function showConfig() { return QLCV.Setup.showConfig(); }
 function dailyBackup() {
   QLCV.Env.flush();
-  var res = QLCV.Backup.run('daily');
-  try {
-    if (QLCV.Setup && QLCV.Setup.cleanupNotifications) {
-      var nc = QLCV.Setup.cleanupNotifications();
-      console.log('cleanupNotifications: ' + JSON.stringify(nc));
-    }
-  } catch (e) { console.error('cleanupNotifications error: ' + e); }
-  return res;
+  return QLCV.Backup.run('daily');
+}
+function purgeNotifications() {
+  var r = QLCV.Setup.purgeNotifications();
+  console.log('purgeNotifications: ' + JSON.stringify(r));
+  return r;
 }
 function archiveOldLogs() { return QLCV.Setup.archiveOldLogs(); }
 function trimAllSheets() { return QLCV.Setup.trimAllSheets(); }
@@ -6225,6 +6273,7 @@ function benchPerformance(spreadsheetId) { return QLCV.Bench.run(spreadsheetId);
  */
 (function (Q) {
   'use strict';
+  var U = Q.Util;
   if (typeof SpreadsheetApp === 'undefined') { Q.Backup = {}; return; }
 
   function book() { return Q.SheetDriver.book(); }

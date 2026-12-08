@@ -382,7 +382,7 @@ export async function adminSystemView(app, root) {
         kpi('Đã gửi', mc.sent || 0),
         kpi('Lỗi gửi mail', mc.failed || 0, { tone: (mc.failed || 0) > 0 ? 'late' : undefined })),
       mail && mail.failed && mail.failed.length
-        ? h('div', { style: 'margin-top:12px' },
+        ? h('div', { class: 'gap-t' },
             h('h4', null, 'Thư lỗi gần nhất (tối đa 30)'),
             h('table', { class: 'tbl rwd' },
               h('thead', null, h('tr', null, ['Mã thư', 'Loại', 'Công việc', 'Người nhận', 'Lỗi', 'Thời điểm', ''].map((x) => h('th', null, x)))),
