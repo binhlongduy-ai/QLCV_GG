@@ -78,6 +78,10 @@
     return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
   }
   Q.doPost = function (e) {
+    if (e && !e.postData && e.triggerUid) {
+      console.warn('doPost triggered by non-HTTP event, ignoring');
+      return;
+    }
     var raw = e && e.postData && e.postData.contents;
     if (!raw || raw.length > Q.Config.MAX_BODY_BYTES) {
       return out({ ok: false, error: { code: 'VALIDATION', message: 'Nội dung yêu cầu trống hoặc quá lớn.' } });

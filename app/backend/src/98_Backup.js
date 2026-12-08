@@ -4,6 +4,7 @@
  */
 (function (Q) {
   'use strict';
+  var U = Q.Util;
   if (typeof SpreadsheetApp === 'undefined') { Q.Backup = {}; return; }
 
   function book() { return Q.SheetDriver.book(); }
