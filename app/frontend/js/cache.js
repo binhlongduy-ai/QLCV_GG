@@ -16,16 +16,20 @@ function keyOf(action, params) {
 export function get(action, params, ttlMs) {
   const k = keyOf(action, params);
   const hit = store.get(k);
-  if (!hit) return null;
+  if (!hit || hit.stale) return null;
   if (Date.now() - hit.ts > ttlMs) {
-    store.delete(k);
     return null;
   }
   return hit.data;
 }
 
+/** Đọc bản lưu trong RAM kể cả khi đã đánh dấu stale/hết TTL để hiển thị tức thì theo mô hình SWR. */
+export function peek(action, params) {
+  return store.get(keyOf(action, params)) || null;
+}
+
 export function set(action, params, data) {
-  store.set(keyOf(action, params), { ts: Date.now(), data });
+  store.set(keyOf(action, params), { ts: Date.now(), data, stale: false });
 }
 
 export function invalidatePrefix(prefix) {
@@ -34,26 +38,32 @@ export function invalidatePrefix(prefix) {
   }
 }
 
+export function markStalePrefix(prefix) {
+  for (const [k, v] of store.entries()) {
+    if (k.startsWith(prefix) && v) v.stale = true;
+  }
+}
+
 export function invalidateFor(writeAction) {
   if (writeAction.startsWith('task.') || writeAction.startsWith('progress.')) {
-    invalidatePrefix('task.');
-    invalidatePrefix('progress.');
-    invalidatePrefix('dashboard.');
-    invalidatePrefix('customer.get');
-    invalidatePrefix('notification.');
-    invalidatePrefix('mail.');
+    markStalePrefix('task.');
+    markStalePrefix('progress.');
+    markStalePrefix('dashboard.');
+    markStalePrefix('customer.get');
+    markStalePrefix('notification.');
+    markStalePrefix('mail.');
   } else if (writeAction.startsWith('mail.')) {
-    invalidatePrefix('mail.');
+    markStalePrefix('mail.');
   } else if (writeAction.startsWith('customer.')) {
-    invalidatePrefix('customer.');
-    invalidatePrefix('dashboard.');
-    invalidatePrefix('task.');
+    markStalePrefix('customer.');
+    markStalePrefix('dashboard.');
+    markStalePrefix('task.');
   } else if (writeAction.startsWith('user.')) {
-    invalidatePrefix('user.');
-    invalidatePrefix('dashboard.');
-    invalidatePrefix('task.');
+    markStalePrefix('user.');
+    markStalePrefix('dashboard.');
+    markStalePrefix('task.');
   } else if (writeAction.startsWith('notification.')) {
-    invalidatePrefix('notification.');
+    markStalePrefix('notification.');
   } else if (writeAction.startsWith('admin.')) {
     store.clear();
   }

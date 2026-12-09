@@ -183,7 +183,7 @@
     ScriptApp.newTrigger('purgeNotifications').timeBased().everyDays(1).atHour(4).nearMinute(10).create();
     ScriptApp.newTrigger('buildDigest').timeBased().everyDays(1).atHour(7).nearMinute(45).create();
     ScriptApp.newTrigger('dispatchMail').timeBased().everyMinutes(10).create();
-    ScriptApp.newTrigger('dailyHealth').timeBased().everyDays(1).atHour(17).nearMinute(30).create();
+    ScriptApp.newTrigger('dailyHealth').timeBased().everyDays(1).atHour(22).create();
   };
 
   Setup.showConfig = function () {

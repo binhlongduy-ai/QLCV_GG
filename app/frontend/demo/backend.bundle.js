@@ -2839,9 +2839,17 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         sent++;
       }
     });
-    var smsRes = (Q.NotifyExternal && Q.NotifyExternal.sendSmsReminders)
-      ? Q.NotifyExternal.sendSmsReminders({ task: task, late: late, smsRecipients: smsRecipients })
-      : { smsSent: 0, smsStatus: 'not_configured' };
+    var smsRes = { smsSent: 0, smsStatus: 'not_configured' };
+    if (Q.NotifyExternal && Q.NotifyExternal.sendSmsReminders) {
+      if (meta && meta.postLock && Q.Env.runtime === 'gas') {
+        meta.postLock(function () {
+          Q.NotifyExternal.sendSmsReminders({ task: task, late: late, smsRecipients: smsRecipients });
+        });
+        smsRes = { smsSent: 0, smsStatus: 'queued' };
+      } else {
+        smsRes = Q.NotifyExternal.sendSmsReminders({ task: task, late: late, smsRecipients: smsRecipients });
+      }
+    }
 
     Q.Audit.log(ctx, 'task.remind', 'Task', task.task_id, key);
     return {
@@ -4872,6 +4880,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       }
       var data;
       if (def.write) {
+        var postLock = [];
         data = Env.lock(function () {
           var lockT0 = Env.now().getTime();
           // Chỉ làm mới các tab mà action sử dụng (K-03, K-11), giữ lại bảng tham chiếu.
@@ -4881,7 +4890,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
           ctx = Q.Policy.build(fresh);
           Q.Repo.beginBatch();
           try {
-            var res = def.fn(ctx, params, { requestId: String(requestId) });
+            var res = def.fn(ctx, params, {
+              requestId: String(requestId),
+              postLock: function (fn) { if (typeof fn === 'function') postLock.push(fn); }
+            });
             Q.Repo.commitBatch();
             Env.flush();
             meta.lockMs = Env.now().getTime() - lockT0;
@@ -4893,6 +4905,9 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
             throw err;
           }
         });
+        for (var pi = 0; pi < postLock.length; pi++) {
+          try { postLock[pi](); } catch (postErr) { Env.logError({ action: action, user: who, message: 'postLock: ' + String(postErr && postErr.message) }); }
+        }
       } else {
         // Đọc: dùng bộ đệm đã nạp lúc xác thực (không đặt lại để khỏi đọc lại Users, Roles...).
         data = def.fn(ctx, params, { requestId: requestId });
@@ -5227,7 +5242,7 @@ function doGet(e) { return QLCV.doGet(e); }
     ScriptApp.newTrigger('purgeNotifications').timeBased().everyDays(1).atHour(4).nearMinute(10).create();
     ScriptApp.newTrigger('buildDigest').timeBased().everyDays(1).atHour(7).nearMinute(45).create();
     ScriptApp.newTrigger('dispatchMail').timeBased().everyMinutes(10).create();
-    ScriptApp.newTrigger('dailyHealth').timeBased().everyDays(1).atHour(17).nearMinute(30).create();
+    ScriptApp.newTrigger('dailyHealth').timeBased().everyDays(1).atHour(22).create();
   };
 
   Setup.showConfig = function () {

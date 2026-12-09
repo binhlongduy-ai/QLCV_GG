@@ -344,9 +344,17 @@
         sent++;
       }
     });
-    var smsRes = (Q.NotifyExternal && Q.NotifyExternal.sendSmsReminders)
-      ? Q.NotifyExternal.sendSmsReminders({ task: task, late: late, smsRecipients: smsRecipients })
-      : { smsSent: 0, smsStatus: 'not_configured' };
+    var smsRes = { smsSent: 0, smsStatus: 'not_configured' };
+    if (Q.NotifyExternal && Q.NotifyExternal.sendSmsReminders) {
+      if (meta && meta.postLock && Q.Env.runtime === 'gas') {
+        meta.postLock(function () {
+          Q.NotifyExternal.sendSmsReminders({ task: task, late: late, smsRecipients: smsRecipients });
+        });
+        smsRes = { smsSent: 0, smsStatus: 'queued' };
+      } else {
+        smsRes = Q.NotifyExternal.sendSmsReminders({ task: task, late: late, smsRecipients: smsRecipients });
+      }
+    }
 
     Q.Audit.log(ctx, 'task.remind', 'Task', task.task_id, key);
     return {

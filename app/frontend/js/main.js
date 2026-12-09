@@ -208,6 +208,30 @@ function seedInitialCache(initial) {
 }
 
 let autoDemoTried = false;
+function bootCacheKey(email) { return email ? 'qlcv_boot_v1:' + String(email).toLowerCase() : ''; }
+function readBootSnap(email) {
+  try {
+    const raw = sessionStorage.getItem(bootCacheKey(email));
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+function writeBootSnap(email, boot) {
+  try {
+    if (email && boot && boot.me) {
+      sessionStorage.setItem(bootCacheKey(email), JSON.stringify({ me: boot.me, initial: boot.initial || {} }));
+    }
+  } catch (e) { /* bỏ qua nếu đầy bộ nhớ */ }
+}
+function prefetchLookups() {
+  if (!me) return;
+  if (app.can('task.create') || app.can('task.update')) {
+    api.callCached('user.options', {}, { ttl: 300000 }).catch(() => {});
+  }
+  if (app.can('task.create') || app.can('customer.view')) {
+    api.callCached('customer.list', { pageSize: 100 }, { ttl: 300000 }).catch(() => {});
+  }
+}
+
 async function start() {
   if (api.isDemoMode()) {
     try {
@@ -223,9 +247,9 @@ async function start() {
       }
     } catch (e) { /* bỏ qua, để showLogin xử lý */ }
   }
-  if (!auth.getSession()) return showLogin();
-  mount($app, spinner('Đang khởi tạo phiên làm việc…'));
-  // Tải trước module view song song với app.bootstrap để render tức thì sau khi có dữ liệu.
+  const sess = auth.getSession();
+  if (!sess) return showLogin();
+  // Tải trước module view song song với app.bootstrap để render tức thì.
   const { path } = parseHash();
   const preloadHit = path ? ROUTES.find((r) => r.re.test(path)) : null;
   if (preloadHit) preloadHit.load().catch(() => {});
@@ -234,13 +258,27 @@ async function start() {
     import('./views/dashboard.js').catch(() => {});
     import('./views/reviews.js').catch(() => {});
   }
+
+  const snap = readBootSnap(sess.email);
+  let renderedFromSnap = false;
+  if (snap && snap.me) {
+    me = snap.me;
+    seedInitialCache(snap.initial);
+    renderShell();
+    route();
+    renderedFromSnap = true;
+  } else {
+    mount($app, spinner('Đang khởi tạo phiên làm việc…'));
+  }
+
   try {
     // Một request duy nhất trả cả hồ sơ phiên và dữ liệu màn hình đầu (QLCV-05).
     const boot = await api.call('app.bootstrap');
+    const prevSig = renderedFromSnap ? JSON.stringify(snap.initial || {}) : '';
     me = boot.me;
     seedInitialCache(boot.initial);
+    writeBootSnap(sess.email, boot);
     // Ghi log đăng nhập độc lập chạy ngầm 1 lần mỗi phiên (không chặn hiển thị giao diện).
-    const sess = auth.getSession();
     const sessKey = sess ? (sess.email + ':' + sess.exp) : '';
     try {
       if (sessKey && sessionStorage.getItem('qlcv_login_recorded') !== sessKey) {
@@ -250,16 +288,23 @@ async function start() {
         });
       }
     } catch (e) { /* bỏ qua */ }
+    if (renderedFromSnap) {
+      updateBell(me.unreadNotifications);
+      if (prevSig !== JSON.stringify(boot.initial || {})) route();
+    }
   } catch (e) {
     if (e.code === 'UNAUTHENTICATED') return showLogin('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
     if (e.code === 'FORBIDDEN') return showDenied(e.message);
-    return mount($app, h('div', { class: 'login' }, h('div', { class: 'login-card' }, errorState(e, start))));
+    if (!renderedFromSnap) return mount($app, h('div', { class: 'login' }, h('div', { class: 'login-card' }, errorState(e, start))));
   }
-  renderShell();
+  if (!renderedFromSnap) {
+    renderShell();
+    route();
+  }
   clearInterval(bellTimer);
   // Mỗi lần đếm thông báo là một request riêng: thăm dò 5 phút/lần và bỏ qua nếu vừa có API đồng bộ meta.unread.
   bellTimer = setInterval(() => { if (!document.hidden && Date.now() - api.lastCallAt() > 240000) refreshBell(); }, 300000);
-  route();
+  setTimeout(prefetchLookups, 500);
 }
 
 // PWA: đăng ký service worker (chỉ trên HTTPS hoặc localhost). Lỗi đăng ký không ảnh hưởng ứng dụng.

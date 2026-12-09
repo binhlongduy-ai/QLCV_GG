@@ -49,6 +49,7 @@
       }
       var data;
       if (def.write) {
+        var postLock = [];
         data = Env.lock(function () {
           var lockT0 = Env.now().getTime();
           // Chỉ làm mới các tab mà action sử dụng (K-03, K-11), giữ lại bảng tham chiếu.
@@ -58,7 +59,10 @@
           ctx = Q.Policy.build(fresh);
           Q.Repo.beginBatch();
           try {
-            var res = def.fn(ctx, params, { requestId: String(requestId) });
+            var res = def.fn(ctx, params, {
+              requestId: String(requestId),
+              postLock: function (fn) { if (typeof fn === 'function') postLock.push(fn); }
+            });
             Q.Repo.commitBatch();
             Env.flush();
             meta.lockMs = Env.now().getTime() - lockT0;
@@ -70,6 +74,9 @@
             throw err;
           }
         });
+        for (var pi = 0; pi < postLock.length; pi++) {
+          try { postLock[pi](); } catch (postErr) { Env.logError({ action: action, user: who, message: 'postLock: ' + String(postErr && postErr.message) }); }
+        }
       } else {
         // Đọc: dùng bộ đệm đã nạp lúc xác thực (không đặt lại để khỏi đọc lại Users, Roles...).
         data = def.fn(ctx, params, { requestId: requestId });

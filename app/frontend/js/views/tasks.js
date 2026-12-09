@@ -273,7 +273,10 @@ export async function taskDetailView(app, root, [taskId]) {
       stopDetailMailPoll();
       const t = d.task, can = d.can;
       const buttons = [
-        can.start && h('button', { class: 'btn primary', onclick: () => act(() => api.call('task.start', { taskId }), 'Đã chuyển sang Đang thực hiện', patchTask) }, 'Bắt đầu thực hiện'),
+        can.start && h('button', { class: 'btn primary', onclick: () => {
+          patchTask({ ...t, status: 'in_progress' });
+          act(() => api.call('task.start', { taskId }), 'Đã chuyển sang Đang thực hiện', patchTask);
+        } }, 'Bắt đầu thực hiện'),
         can.submitProgress && h('button', { class: 'btn primary', onclick: () => submitProgress(t, reload) }, 'Gửi tiến độ'),
         can.edit && h('button', { class: 'btn', onclick: () => editTask(t, patchTask) }, 'Sửa'),
         can.transfer && h('button', { class: 'btn', onclick: () => transfer(t, reload) }, 'Chuyển giao người chính'),

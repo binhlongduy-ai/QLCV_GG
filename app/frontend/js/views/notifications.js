@@ -25,15 +25,22 @@ export async function notificationsView(app, root) {
             canBroadcast && h('button', { class: 'btn primary', onclick: () => openBroadcastDialog(app, { onDone: reload }) }, '+ Thông báo nhóm'),
             h('label', { class: 'filter check' }, h('input', { type: 'checkbox', checked: unreadOnly, onchange: (e) => { unreadOnly = e.target.checked; page = 1; run(); } }), h('span', null, 'Chỉ chưa đọc')),
             h('button', { class: 'btn', disabled: !res.unread, onclick: async () => {
+              const prevUnread = res.unread;
+              const now = new Date().toISOString();
+              const prevItems = res.items.map((n) => ({ ...n }));
+              res.unread = 0;
+              res.items.forEach((n) => { if (!n.readAt) n.readAt = now; });
+              if (unreadOnly) { res.items = []; res.total = 0; }
+              mount(root, renderList());
               try {
                 await api.call('notification.markAllRead');
-                res.unread = 0;
-                const now = new Date().toISOString();
-                res.items.forEach((n) => { if (!n.readAt) n.readAt = now; });
-                if (unreadOnly) { res.items = []; res.total = 0; }
                 toast('Đã đánh dấu tất cả là đã đọc', 'ok');
-                mount(root, renderList());
-              } catch (e) { toast(e.message, 'error'); reload(); }
+              } catch (e) {
+                res.unread = prevUnread;
+                res.items = prevItems;
+                toast(e.message, 'error');
+                reload();
+              }
             } }, 'Đánh dấu đã đọc tất cả'))),
         res.items.length
           ? h('div', { class: 'card list' }, res.items.map((n) => h('a', { class: 'row-link notif' + (n.readAt ? '' : ' unread'), href: n.targetHash || target(app, n),

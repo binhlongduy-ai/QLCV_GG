@@ -166,3 +166,25 @@ export async function callCached(action, params = {}, opts = {}) {
   cache.set(action, params, data);
   return data;
 }
+
+/**
+ * Stale-While-Revalidate: nếu có bản lưu trong RAM (kể cả đã cũ/stale), trả về ngay qua onData
+ * để giao diện hiển thị tức thì, đồng thời gọi API ngầm cập nhật lại khi cần.
+ */
+export async function callSWR(action, params = {}, onData, opts = {}) {
+  const ttl = opts.ttl ?? 45000;
+  const hit = !opts.force ? cache.peek(action, params) : null;
+  if (hit) {
+    const isStale = !!(hit.stale || (Date.now() - hit.ts > ttl));
+    onData(hit.data, { stale: isStale });
+    if (!isStale) return hit.data;
+    const fresh = await call(action, params, opts);
+    cache.set(action, params, fresh);
+    onData(fresh, { stale: false });
+    return fresh;
+  }
+  const data = await call(action, params, opts);
+  cache.set(action, params, data);
+  onData(data, { stale: false });
+  return data;
+}
