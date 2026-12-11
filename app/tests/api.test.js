@@ -934,3 +934,39 @@ test('ERROR_LOG: ô ngày bị Sheets đổi sang Date được chuẩn hóa, g�
   assert.equal(rows[0][0], '2026-10-13');
   assert.equal(rows[0][3], 3, '2 (bản sao không cộng dồn) + 1 lỗi mới');
 });
+
+test('Lọc theo CBTD theo đơn vị (user.options filter, customer.list, dashboard.overview) & khóa tính năng trên GAS', () => {
+  const { Q, call } = fresh();
+  // user.options mode=filter: CBTD được phép lấy danh sách cán bộ cùng đơn vị cho Dashboard
+  const cbtdOpts = ok(call(C1, 'user.options', { mode: 'filter' }));
+  assert.ok(cbtdOpts.items.length >= 2);
+  assert.ok(cbtdOpts.items.every((u) => u.orgUnit === 'DV-THU-NGHIEM'));
+
+  // KSV lọc theo đơn vị của mình kể cả khi truyền unit khác
+  const ksvOpts = ok(call(KSV, 'user.options', { mode: 'filter', unit: 'HOI-SO' }));
+  assert.ok(ksvOpts.items.every((u) => u.orgUnit === 'DV-THU-NGHIEM'));
+
+  // customer.list lọc theo assigneeUserId
+  const c2Custs = ok(call(KSV, 'customer.list', { assigneeUserId: 'USR-005' }));
+  const tForC2 = ok(call(KSV, 'task.list', { assigneeUserId: 'USR-005' }));
+  const expectedCustIds = new Set(tForC2.items.map((t) => t.customer && t.customer.customerId).filter(Boolean));
+  assert.equal(c2Custs.items.length, expectedCustIds.size);
+  assert.ok(c2Custs.items.every((c) => expectedCustIds.has(c.customerId)));
+
+  // dashboard.overview lọc theo assigneeUserId
+  const dashAll = ok(call(KSV, 'dashboard.overview', {}));
+  const dashC1 = ok(call(KSV, 'dashboard.overview', { assigneeUserId: 'USR-004' }));
+  assert.ok(dashC1.dashboard.kpis.total <= dashAll.dashboard.kpis.total);
+  assert.ok(dashC1.dashboard.byAssignee.every((r) => r.userId === 'USR-004'));
+
+  // Khóa action nhạy cảm khi runtime = 'gas'
+  const prevRuntime = Q.Env.runtime;
+  Q.Env.runtime = 'gas';
+  try {
+    ['admin.restore', 'admin.reconcile', 'admin.mailClear', 'audit.clear'].forEach((act) => {
+      err(call(ADMIN, act, {}), 'NOT_ENABLED');
+    });
+  } finally {
+    Q.Env.runtime = prevRuntime;
+  }
+});

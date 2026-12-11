@@ -28,14 +28,25 @@
     };
   };
 
-  function dashboardTasksFor(ctx, orgUnit) {
+  function dashboardTasksFor(ctx, orgUnit, assigneeUserId) {
     var unit = (ctx.role === 'KSV' || ctx.role === 'CBTD') ? ctx.user.org_unit : (orgUnit || '');
     var tasks = Q.Repo.tasks.all().filter(function (t) { return !t.archived_at; });
     if (unit) {
       var unitIds = P.taskIdsForUnit(unit);
       tasks = tasks.filter(function (t) { return !!unitIds[t.task_id]; });
     }
-    return { tasks: tasks, selectedOrgUnit: unit };
+    var selectedAssignee = '';
+    if (assigneeUserId) {
+      var targetUser = Q.Repo.users.find(assigneeUserId);
+      if (!targetUser || (unit && !P.sameUnit(targetUser.org_unit, unit))) {
+        tasks = [];
+      } else {
+        var theirIds = P.assignedTaskIds(assigneeUserId);
+        tasks = tasks.filter(function (t) { return !!theirIds[t.task_id]; });
+        selectedAssignee = assigneeUserId;
+      }
+    }
+    return { tasks: tasks, selectedOrgUnit: unit, selectedAssigneeUserId: selectedAssignee };
   }
 
   /** Số liệu chung trên phạm vi đơn vị (Admin/BGD lọc theo đơn vị hoặc xem tất cả; KSV & CBTD xem tương đương theo đơn vị mình). */
@@ -43,14 +54,14 @@
     P.require(ctx, 'dashboard.view');
     p = p || {};
     var today = U.today();
-    var scoped = dashboardTasksFor(ctx, p.orgUnit);
+    var scoped = dashboardTasksFor(ctx, p.orgUnit, p.assigneeUserId);
     var tasks = scoped.tasks;
     var open = tasks.filter(function (t) { return t.status !== 'completed'; });
     function n(status) { return tasks.filter(function (t) { return t.status === status; }).length; }
     var overdue = open.filter(function (t) { return t.due_at < today; });   // hạn = hôm nay chưa tính quá hạn
     var custIds = {};
     tasks.forEach(function (t) { custIds[t.customer_id] = true; });
-    var customerCount = scoped.selectedOrgUnit
+    var customerCount = (scoped.selectedOrgUnit || p.assigneeUserId)
       ? Q.Repo.customers.all().filter(function (c) { return !c.archived_at && custIds[c.customer_id]; }).length
       : Q.Repo.customers.all().filter(function (c) { return !c.archived_at; }).length;
     var kpis = {
@@ -77,6 +88,7 @@
     Q.Repo.assignments.all().forEach(function (a) {
       if (!a.active || a.assignment_role !== 'primary') return;
       if (unitIds && !unitIds[a.task_id]) return;
+      if (p.assigneeUserId && a.user_id !== p.assigneeUserId) return;
       var t = Q.Repo.tasks.find(a.task_id), u = Q.Repo.users.find(a.user_id);
       if (!t) return;
       var archived = !!t.archived_at;
@@ -100,7 +112,7 @@
     P.require(ctx, 'dashboard.view_director');
     p = p || {};
     var today = U.today();
-    var scoped = dashboardTasksFor(ctx, p.orgUnit);
+    var scoped = dashboardTasksFor(ctx, p.orgUnit, p.assigneeUserId);
     var rows = scoped.tasks.filter(function (t) {
       return D.Task.isOpen(t) && (t.priority === 'high' || D.Task.isLate(t, today));
     });

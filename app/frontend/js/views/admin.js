@@ -265,8 +265,7 @@ export async function adminAuditView(app, root) {
     }
   };
   mount(root, h('div', null, h('div', { class: 'page-h' }, h('h1', null, 'Quản trị'),
-    h('div', { class: 'actions' }, ...exportButtons('audit', () => ({ action: f.action, from: f.from, to: f.to })),
-      h('button', { class: 'btn sm danger', onclick: (e) => clearAuditLogs(e.currentTarget) }, 'Xóa nhật ký'))), tabs('audit'),
+    h('div', { class: 'actions' }, ...exportButtons('audit', () => ({ action: f.action, from: f.from, to: f.to })))), tabs('audit'),
     h('p', { class: 'muted sm' }, 'Nhật ký chỉ được ghi thêm; không có thao tác sửa hay xóa. Không chứa dữ liệu khách hàng, token hay mật khẩu.'),
     h('div', { class: 'filters' },
       h('label', { class: 'filter' }, h('span', null, 'Hành động'), h('select', { onchange: set('action') }, [h('option', { value: '' }, 'Tất cả'), ...Object.entries(L.audit).map(([k, v]) => h('option', { value: k }, v))])),
@@ -371,7 +370,6 @@ export async function adminSystemView(app, root) {
       h('div', { class: 'page-h' }, h('h3', null, 'Hàng đợi Email & Quota Gmail'),
         h('div', { class: 'actions' },
           h('button', { class: 'btn sm', onclick: (e) => exportOutboxOnly(e.currentTarget) }, 'Xuất .xlsx'),
-          h('button', { class: 'btn sm danger', onclick: (e) => archiveAndClearOutbox(e.currentTarget) }, 'Lưu trữ & Xóa'),
           h('button', { class: 'btn sm', onclick: reload }, 'Làm mới'))),
       mailWarn && h('p', { class: 'notice bad' }, mailWarn),
       h('div', { class: 'kpis' },
@@ -413,14 +411,12 @@ export async function adminSystemView(app, root) {
         integ.warnings && integ.warnings.length ? h('ul', { class: 'plain' }, integ.warnings.map((w) => h('li', { class: 'muted sm' }, '⚠️ ' + w))) : null,
         !integ.ok && h('ul', { class: 'plain' }, integ.issues.map((i) => h('li', null, `${i.table} ${i.id}: ${i.message}`))),
         h('p', { class: 'muted sm' }, 'Kiểm tra lúc ' + fmtDateTime(integ.checkedAt)),
-        h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: reload }, 'Kiểm tra lại'),
-          h('button', { class: 'btn', onclick: () => run('admin.reconcile', (r) => r.fixed.length ? `Đã vá ${r.fixed.length} báo cáo` : 'Không có dữ liệu duyệt dở cần vá', { title: 'Vá hệ quả duyệt dở', text: 'Hoàn tất các công việc đã được duyệt 100% nhưng chưa chuyển sang hoàn thành. An toàn khi chạy lại.' }) }, 'Vá hệ quả duyệt dở'))),
+        h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: reload }, 'Kiểm tra lại'))),
       h('div', { class: 'card' }, h('h3', null, 'Sao lưu & khôi phục'),
         h('p', { class: 'muted' }, 'Hệ thống tự sao lưu hằng ngày (nếu đã cài trigger). Bạn có thể sao lưu thủ công ngay bây giờ.'),
         h('div', { class: 'actions' },
-          h('button', { class: 'btn primary', onclick: () => run('admin.backup', (r) => r.enabled === false ? r.message : 'Đã tạo bản sao lưu ' + r.name) }, 'Sao lưu ngay'),
-          h('button', { class: 'btn', onclick: () => run('admin.restore', 'Đã khôi phục', { title: 'Khôi phục dữ liệu', text: 'Thao tác này sẽ ghi đè dữ liệu hiện tại bằng bản sao lưu được chọn. Bạn có chắc muốn tiếp tục?' }) }, 'Khôi phục…')),
-        h('p', { class: 'muted sm' }, 'Khôi phục đang bị khóa trên môi trường sản xuất cho tới khi hoàn tất kiểm thử U7 (xem operations-runbook).')),
+          h('button', { class: 'btn primary', onclick: () => run('admin.backup', (r) => r.enabled === false ? r.message : 'Đã tạo bản sao lưu ' + r.name) }, 'Sao lưu ngay')),
+        h('p', { class: 'muted sm' }, 'Các công cụ bảo trì nhạy cảm (Khôi phục, Vá duyệt dở, Xóa nhật ký, Lưu trữ & Xóa EmailOutbox) đang tạm khóa trên Live để giảm tải và bảo toàn dữ liệu.')),
       exportCard(),
       h('div', { class: 'card' }, h('h3', null, 'Phiên bản'), h('p', null, `Máy chủ ${app.me.version}${app.me.buildId ? ' (' + app.me.buildId + ')' : ''} · ngày hệ thống ${app.me.today}`)));
   });

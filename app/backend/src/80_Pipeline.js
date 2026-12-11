@@ -94,7 +94,7 @@
         meta.unread = (cu ? cu.unread_notifications : ctx.user.unread_notifications) || 0;
       }
       if (who) Env.log({ action: action, user: who, ok: true, ms: meta.ms, lockMs: meta.lockMs || 0, sheetCalls: meta.sheetCalls || 0 });
-      if (Q.Perf && Q.Perf.record && action !== 'system.health') {
+      if (!(Q.Env.runtime === 'gas' && Q.Config && Q.Config.ENABLE_PERF_RECORD === false) && Q.Perf && Q.Perf.record && action !== 'system.health') {
         Q.Perf.record({ ts: meta.serverTime, action: action, user: who || '', ok: true, code: 'OK', ms: meta.ms, lockMs: meta.lockMs || 0, sheetCalls: meta.sheetCalls || 0, retries429: (st && st.retries429) || 0 });
       }
       return { ok: true, data: data, meta: meta };
@@ -104,7 +104,7 @@
       var errSt = (Q.SheetDriver && Q.SheetDriver.stats) ? Q.SheetDriver.stats() : null;
       if (e instanceof U.AppError) {
         Env.log({ action: action, user: who, ok: false, code: e.code, ms: errMs });
-        if (Q.Perf && Q.Perf.record) {
+        if (!(Q.Env.runtime === 'gas' && Q.Config && Q.Config.ENABLE_PERF_RECORD === false) && Q.Perf && Q.Perf.record) {
           Q.Perf.record({ ts: meta.serverTime, action: action, user: who || '', ok: false, code: e.code, ms: errMs, lockMs: meta.lockMs || 0, sheetCalls: (errSt && errSt.calls) || 0, retries429: (errSt && errSt.retries429) || 0 });
         }
         if (Q.Perf && Q.Perf.recordError) {
@@ -114,7 +114,7 @@
       }
       var errorId = Env.uuid().slice(0, 8);
       Env.logError({ errorId: errorId, action: action, user: who, message: String(e && e.message), stack: String(e && e.stack).slice(0, 800) });
-      if (Q.Perf && Q.Perf.record) {
+      if (!(Q.Env.runtime === 'gas' && Q.Config && Q.Config.ENABLE_PERF_RECORD === false) && Q.Perf && Q.Perf.record) {
         Q.Perf.record({ ts: meta.serverTime, action: action, user: who || '', ok: false, code: 'INTERNAL', ms: errMs, lockMs: meta.lockMs || 0, sheetCalls: (errSt && errSt.calls) || 0, retries429: (errSt && errSt.retries429) || 0 });
       }
       if (Q.Perf && Q.Perf.recordError) {

@@ -1,6 +1,6 @@
 import { h, mount, load, listLoader, emptyState, pager, statusBadge, priorityBadge, fmtDate, formDialog, confirmDialog, badge, toast, L, lbl } from '../ui.js';
 import * as api from '../api.js';
-import { mapOptions, ORG_UNITS } from './shared.js';
+import { mapOptions, ORG_UNITS, populateAssigneeFilter } from './shared.js';
 
 function customerForm(app, c, onDone) {
   const edit = !!c;
@@ -37,10 +37,11 @@ function customerForm(app, c, onDone) {
 
 export async function customerListView(app, root) {
   const canFilterUnit = app.me && (app.me.role.code === 'Admin' || app.me.role.code === 'BGD');
-  const f = { q: '', type: '', status: '', orgUnit: '', page: 1 };
+  const canFilterAssignee = app.me && app.me.role.code !== 'CBTD';
+  const f = { q: '', type: '', status: '', orgUnit: '', assigneeUserId: '', page: 1 };
   const results = h('div');
   let timer;
-  const fetchPage = listLoader(results, () => api.callCached('customer.list', { q: f.q, type: f.type, status: f.status, orgUnit: f.orgUnit, page: f.page, pageSize: 20 }, { ttl: 60000 }), (res) =>
+  const fetchPage = listLoader(results, () => api.callCached('customer.list', { q: f.q, type: f.type, status: f.status, orgUnit: f.orgUnit, assigneeUserId: f.assigneeUserId, page: f.page, pageSize: 20 }, { ttl: 60000 }), (res) =>
       res.total ? h('div', null,
         h('table', { class: 'tbl rwd' }, h('thead', null, h('tr', null, ['Mã', 'Tên', 'Loại', 'Đơn vị', 'Nhóm'].map((x) => h('th', null, x)))),
           h('tbody', null, res.items.map((c) => h('tr', null,
@@ -50,8 +51,13 @@ export async function customerListView(app, root) {
             h('td', { 'data-label': 'Đơn vị' }, c.orgUnit || '—'),
             h('td', { 'data-label': 'Nhóm' }, lbl(L.cstatus, c.status)))))),
         pager(res, (p) => { f.page = p; fetchPage(); }))
-        : emptyState(f.q || f.type || f.status || f.orgUnit ? 'Không có khách hàng nào khớp.' : 'Không có khách hàng nào bạn được phép xem.',
+        : emptyState(f.q || f.type || f.status || f.orgUnit || f.assigneeUserId ? 'Không có khách hàng nào khớp.' : 'Không có khách hàng nào bạn được phép xem.',
           app.me.role.code === 'CBTD' ? 'Bạn chỉ thấy khách hàng thuộc đơn vị mình.' : app.can('customer.maintain') ? 'Hãy thêm khách hàng đầu tiên.' : null));
+  const assigneeSel = canFilterAssignee
+    ? h('select', { onchange: (e) => { f.assigneeUserId = e.target.value; f.page = 1; fetchPage(); } }, h('option', { value: '' }, 'Tất cả cán bộ'))
+    : null;
+  const loadAssignees = () => canFilterAssignee && populateAssigneeFilter(assigneeSel, canFilterUnit ? f.orgUnit : (app.me.user && app.me.user.orgUnit) || '', f.assigneeUserId);
+
   mount(root, h('div', null,
     h('div', { class: 'page-h' }, h('h1', null, 'Khách hàng'),
       h('div', { class: 'actions' },
@@ -60,13 +66,15 @@ export async function customerListView(app, root) {
     h('div', { class: 'filters' },
       h('label', { class: 'filter grow' }, h('span', null, 'Tìm kiếm'), h('input', { type: 'search', placeholder: 'Tên, mã, SĐT…', maxlength: 100,
         oninput: (e) => { clearTimeout(timer); const v = e.target.value; timer = setTimeout(() => { f.q = v; f.page = 1; fetchPage(); }, 300); } })),
-      canFilterUnit && h('label', { class: 'filter' }, h('span', null, 'Đơn vị'), h('select', { onchange: (e) => { f.orgUnit = e.target.value; f.page = 1; fetchPage(); } },
+      canFilterUnit && h('label', { class: 'filter' }, h('span', null, 'Đơn vị'), h('select', { onchange: (e) => { f.orgUnit = e.target.value; f.assigneeUserId = ''; f.page = 1; loadAssignees(); fetchPage(); } },
         [{ value: '', label: 'Tất cả đơn vị' }, ...ORG_UNITS.map((u) => ({ value: u, label: u }))].map((o) => h('option', { value: o.value }, o.label)))),
+      canFilterAssignee && h('label', { class: 'filter' }, h('span', null, 'Cán bộ (CBTD)'), assigneeSel),
       h('label', { class: 'filter' }, h('span', null, 'Loại'), h('select', { onchange: (e) => { f.type = e.target.value; f.page = 1; fetchPage(); } },
         [{ value: '', label: 'Tất cả' }, ...Object.entries(L.ctype).map(([value, label]) => ({ value, label }))].map((o) => h('option', { value: o.value }, o.label)))),
       h('label', { class: 'filter' }, h('span', null, 'Nhóm khách hàng'), h('select', { onchange: (e) => { f.status = e.target.value; f.page = 1; fetchPage(); } },
         [{ value: '', label: 'Tất cả' }, ...Object.entries(L.cstatus).map(([value, label]) => ({ value, label }))].map((o) => h('option', { value: o.value }, o.label))))),
     results));
+  loadAssignees();
   await fetchPage();
 }
 

@@ -41,20 +41,22 @@
     return page;
   };
 
-  /** Danh sách chọn người thực hiện: BGD/Admin thấy toàn bộ KSV+CBTD; KSV thấy KSV+CBTD cùng phòng (+ Thẩm Định khi chọn phối hợp); CBTD chỉ thấy chính mình (R6). */
+  /** Danh sách chọn người thực hiện: BGD/Admin thấy toàn bộ KSV+CBTD; KSV thấy KSV+CBTD cùng phòng (+ Thẩm Định khi chọn phối hợp); CBTD chỉ thấy chính mình (hoặc cùng phòng khi mode='filter' trên Dashboard). */
   Users.options = function (ctx, p) {
     p = p || {};
     var cbtdId = Q.Repo.roles.idByCode('CBTD'), ksvId = Q.Repo.roles.idByCode('KSV');
-    if (!P.isScoped(ctx) && !(P.has(ctx, 'task.create') || P.has(ctx, 'task.transfer') || P.has(ctx, 'task.update') || P.has(ctx, 'progress.review'))) {
+    var isFilter = p.mode === 'filter';
+    var isCollab = p.mode === 'collaborator';
+    if (!isFilter && !P.isScoped(ctx) && !(P.has(ctx, 'task.create') || P.has(ctx, 'task.transfer') || P.has(ctx, 'task.update') || P.has(ctx, 'progress.review'))) {
       U.fail('FORBIDDEN', 'Bạn không có quyền thực hiện thao tác này.');
     }
-    var isCollab = p.mode === 'collaborator';
-    if (P.isScoped(ctx) && !isCollab) {
+    if (P.isScoped(ctx) && !isCollab && !isFilter) {
       return { items: [{ userId: ctx.user.user_id, fullName: ctx.user.full_name, orgUnit: ctx.user.org_unit, employeeCode: ctx.user.employee_code, roleCode: 'CBTD' }] };
     }
     var roles = roleMap();
     var allAssignees = Q.Repo.users.byRole(cbtdId).concat(Q.Repo.users.byRole(ksvId)).filter(function (u) { return u.status === 'active'; });
-    var baseUnit = P.isUnitScoped(ctx) ? ctx.user.org_unit : (p.unit || '');
+    var unitScoped = P.isUnitScoped(ctx) || (isFilter && P.isScoped(ctx));
+    var baseUnit = unitScoped ? ctx.user.org_unit : (p.unit || '');
     if (!baseUnit && p.primaryUserId) {
       var pu = Q.Repo.users.find(p.primaryUserId);
       if (pu) baseUnit = pu.org_unit;
@@ -64,7 +66,7 @@
         if (P.sameUnit(u.org_unit, 'Thẩm Định')) return true;
         return baseUnit ? P.sameUnit(u.org_unit, baseUnit) : !P.isUnitScoped(ctx);
       }
-      if (P.isUnitScoped(ctx)) return P.sameUnit(u.org_unit, ctx.user.org_unit);
+      if (unitScoped) return P.sameUnit(u.org_unit, ctx.user.org_unit);
       return baseUnit ? P.sameUnit(u.org_unit, baseUnit) : true;
     });
     list = U.sortBy(list, function (u) { return u.org_unit + u.full_name; }, 'asc');

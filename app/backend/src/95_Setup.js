@@ -130,6 +130,9 @@
   /** Chỉ cho môi trường thử: nạp dữ liệu tổng hợp (data/appsheet-synthetic). Từ chối nếu đã có dữ liệu. */
   Setup.seedDemoData = function () {
     if (Q.Env.prop('ALLOW_SEED') !== 'true') throw new Error('Từ chối: cần ALLOW_SEED=true (chỉ môi trường thử, dữ liệu tổng hợp).');
+    if (Q.Env.runtime === 'gas' && Q.Config && Q.Config.LOCK_TEST_TOOLS) {
+      throw new Error('Từ chối: công cụ nạp dữ liệu mẫu đã bị khóa trên Live (LOCK_TEST_TOOLS=true).');
+    }
     Q.Store.reset();
     Setup.ensureTabs();
     Q.Store.reset();
@@ -177,7 +180,6 @@
     });
     ScriptApp.newTrigger('dailyBackup').timeBased().everyDays(1).atHour(2).create();
     ScriptApp.newTrigger('keepWarm').timeBased().everyMinutes(5).create();
-    ScriptApp.newTrigger('flushPerfLogs').timeBased().everyMinutes(5).create();
     ScriptApp.newTrigger('archiveOldLogs').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
     ScriptApp.newTrigger('cleanupSentGmail').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(4).create();
     ScriptApp.newTrigger('purgeNotifications').timeBased().everyDays(1).atHour(4).nearMinute(10).create();

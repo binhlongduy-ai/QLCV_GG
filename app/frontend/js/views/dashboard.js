@@ -1,6 +1,6 @@
 import { h, mount, load, kpi, emptyState, statusBadge, priorityBadge, fmtDate, formDialog, toast, lbl, L } from '../ui.js';
 import * as api from '../api.js';
-import { openBroadcastDialog } from './shared.js';
+import { openBroadcastDialog, populateAssigneeFilter } from './shared.js';
 
 function remindDialog(t, onDone) {
   formDialog({
@@ -45,32 +45,43 @@ export async function dashboardView(app, root) {
   const canFilterUnit = role === 'Admin' || role === 'BGD';
   const canRemind = role === 'Admin' || role === 'BGD' || role === 'KSV';
   let orgUnit = canFilterUnit ? '' : (app.me.user.orgUnit || '');
+  let assigneeUserId = '';
 
   const render = () => load(root, async () => {
-    const params = orgUnit ? { orgUnit } : {};
+    const params = { ...(orgUnit ? { orgUnit } : {}), ...(assigneeUserId ? { assigneeUserId } : {}) };
     const { dashboard: d, director: dir } = await api.callCached('dashboard.overview', params, { ttl: 45000 });
     return { d, dir };
   }, ({ d, dir }, reload) => {
     const k = d.kpis;
     const unitQs = canFilterUnit && orgUnit ? '&orgUnit=' + encodeURIComponent(orgUnit) : '';
-    // KSV và CBTD hiển thị tương đương tại Tổng quan theo đơn vị; Admin/BGD xem toàn bộ hoặc lọc theo đơn vị.
+    const cbtdQs = role !== 'CBTD' && assigneeUserId ? '&assigneeUserId=' + encodeURIComponent(assigneeUserId) : '';
+    const qs = unitQs + cbtdQs;
+    const qsFirst = qs ? '?' + qs.slice(1) : '';
+    // KSV và CBTD hiển thị tương đương tại Tổng quan theo đơn vị; Admin/BGD xem toàn bộ hoặc lọc theo đơn vị + CBTD.
     const cards = [
-      kpi('Tổng công việc', k.total, { href: '#/tasks' }),
-      kpi('Đang thực hiện', k.inProgress, { href: '#/tasks?status=in_progress' + unitQs }),
-      kpi('Quá hạn', k.overdue, { tone: k.overdue ? 'bad' : '', href: '#/tasks?overdue=1' + unitQs }),
+      kpi('Tổng công việc', k.total, { href: '#/tasks' + qsFirst }),
+      kpi('Đang thực hiện', k.inProgress, { href: '#/tasks?status=in_progress' + qs }),
+      kpi('Quá hạn', k.overdue, { tone: k.overdue ? 'bad' : '', href: '#/tasks?overdue=1' + qs }),
       kpi('Tỷ lệ hoàn thành', k.completionRate + '%', { hint: k.completed + '/' + k.total }),
       k.pendingReviews !== undefined && kpi('Chờ duyệt', k.pendingReviews, { tone: k.pendingReviews ? 'warn' : '', href: '#/reviews' }),
       kpi('Khách hàng', k.customers, { href: '#/customers' })
     ].filter(Boolean);
 
     const units = d.orgUnits || [];
-    const headerSide = canFilterUnit
-      ? h('label', { class: 'filter' }, h('span', null, 'Đơn vị'),
-          h('select', {
-            value: orgUnit,
-            onchange: (e) => { orgUnit = e.target.value; render(); }
-          }, [h('option', { value: '' }, 'Tất cả đơn vị'), ...units.map((u) => h('option', { value: u }, u))]))
-      : h('span', { class: 'chip' }, 'Đơn vị: ' + (d.selectedOrgUnit || app.me.user.orgUnit || 'Chưa phân đơn vị'));
+    const assigneeSel = h('select', {
+      value: assigneeUserId,
+      onchange: (e) => { assigneeUserId = e.target.value; render(); }
+    }, h('option', { value: '' }, 'Tất cả cán bộ'));
+    populateAssigneeFilter(assigneeSel, canFilterUnit ? orgUnit : (d.selectedOrgUnit || app.me.user.orgUnit || ''), assigneeUserId);
+    const headerSide = h('div', { class: 'actions' },
+      canFilterUnit
+        ? h('label', { class: 'filter' }, h('span', null, 'Đơn vị'),
+            h('select', {
+              value: orgUnit,
+              onchange: (e) => { orgUnit = e.target.value; assigneeUserId = ''; render(); }
+            }, [h('option', { value: '' }, 'Tất cả đơn vị'), ...units.map((u) => h('option', { value: u }, u))]))
+        : h('span', { class: 'chip' }, 'Đơn vị: ' + (d.selectedOrgUnit || app.me.user.orgUnit || 'Chưa phân đơn vị')),
+      h('label', { class: 'filter' }, h('span', null, 'Cán bộ (CBTD)'), assigneeSel));
     const leftSide = h('div', { class: 'page-h-left' },
       h('h1', null, 'Tổng quan'),
       canRemind && h('button', { class: 'btn primary', onclick: () => openBroadcastDialog(app, { defaultUnit: orgUnit, onDone: reload }) }, '+ Thông báo nhóm'));

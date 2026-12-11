@@ -21,6 +21,9 @@
   Q.Bench = {
     /** spreadsheetId (tùy chọn): cần khi chạy qua API (clasp run), vì khi đó không có bảng tính "đang mở". Chỉ có hiệu lực trong lần chạy này. */
     run: function (spreadsheetId) {
+      if (Q.Config && Q.Config.LOCK_TEST_TOOLS) {
+        throw new Error('Công cụ Benchmark đã bị khóa trên Live để giảm tải (LOCK_TEST_TOOLS=true).');
+      }
       if (!spreadsheetId) return Q.Bench.measure();
       var orig = Q.Env.prop;
       Q.Env.prop = function (k) { return k === 'SPREADSHEET_ID' ? spreadsheetId : orig(k); };

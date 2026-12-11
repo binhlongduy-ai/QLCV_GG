@@ -1,6 +1,6 @@
 import { h, mount, load, listLoader, emptyState, pager, statusBadge, priorityBadge, mailStatusBadge, fmtDate, fmtDateTime, todayYmd, formDialog, confirmDialog, toast, L, lbl } from '../ui.js';
 import * as api from '../api.js';
-import { opts, mapOptions, userLabel, updateItem, progressBar, ORG_UNITS } from './shared.js';
+import { opts, mapOptions, userLabel, updateItem, progressBar, ORG_UNITS, populateAssigneeFilter } from './shared.js';
 
 const MAIL_POLL_MS = 180000;
 const MAIL_POLL_MAX = 5;
@@ -9,7 +9,8 @@ const MAIL_POLL_MAX = 5;
 export async function taskListView(app, root, _p, query, afterRender) {
   const scoped = app.me.role.code === 'CBTD';
   const canFilterUnit = app.me && (app.me.role.code === 'Admin' || app.me.role.code === 'BGD');
-  const f = { q: '', status: query.status || '', priority: query.priority || '', orgUnit: query.orgUnit || '', overdue: query.overdue === '1', mine: false, page: 1 };
+  const canFilterAssignee = !scoped;
+  const f = { q: '', status: query.status || '', priority: query.priority || '', orgUnit: query.orgUnit || '', assigneeUserId: query.assigneeUserId || '', overdue: query.overdue === '1', mine: false, page: 1 };
   const results = h('div');
   let timer;
 
@@ -42,7 +43,7 @@ export async function taskListView(app, root, _p, query, afterRender) {
   };
 
   const fetchPage = listLoader(results,
-    () => api.callCached('task.list', { q: f.q, status: f.status, priority: f.priority, orgUnit: f.orgUnit, overdue: f.overdue, mine: f.mine, page: f.page, pageSize: 20 }, { ttl: 45000 }),
+    () => api.callCached('task.list', { q: f.q, status: f.status, priority: f.priority, orgUnit: f.orgUnit, assigneeUserId: f.assigneeUserId, overdue: f.overdue, mine: f.mine, page: f.page, pageSize: 20 }, { ttl: 45000 }),
     (res) => renderResults(res));
   const set = (k, v) => { f[k] = v; f.page = 1; fetchPage(); };
 
@@ -51,7 +52,7 @@ export async function taskListView(app, root, _p, query, afterRender) {
     mailSlots.clear();
     currentIds = [];
     if (!res.total) {
-      const filtered = f.q || f.status || f.priority || f.orgUnit || f.overdue || f.mine;
+      const filtered = f.q || f.status || f.priority || f.orgUnit || f.assigneeUserId || f.overdue || f.mine;
       return emptyState(filtered ? 'Không có công việc nào khớp bộ lọc.' : 'Không có công việc nào bạn được phép xem.',
         filtered ? 'Thử bỏ bớt bộ lọc.' : scoped ? 'Bạn chưa được phân công. Hãy liên hệ KSV, hoặc tạo công việc nếu bạn là người phụ trách chính.' : 'Hãy tạo công việc đầu tiên.',
         !filtered && app.can('task.create') && h('a', { class: 'btn primary', href: '#/tasks/new' }, 'Tạo công việc'));
@@ -93,6 +94,11 @@ export async function taskListView(app, root, _p, query, afterRender) {
   const select = (name, label, o) => h('label', { class: 'filter' }, h('span', null, label),
     h('select', { onchange: (e) => set(name, e.target.value), value: f[name] }, o.map((x) => h('option', { value: x.value }, x.label))));
 
+  const assigneeSel = canFilterAssignee
+    ? h('select', { onchange: (e) => set('assigneeUserId', e.target.value), value: f.assigneeUserId }, h('option', { value: '' }, 'Tất cả cán bộ'))
+    : null;
+  const loadAssignees = () => canFilterAssignee && populateAssigneeFilter(assigneeSel, canFilterUnit ? f.orgUnit : (app.me.user && app.me.user.orgUnit) || '', f.assigneeUserId);
+
   mount(root, h('div', null,
     h('div', { class: 'page-h' }, h('h1', null, scoped ? 'Công việc của tôi' : 'Công việc'),
       h('div', { class: 'actions' },
@@ -101,12 +107,16 @@ export async function taskListView(app, root, _p, query, afterRender) {
     h('div', { class: 'filters' },
       h('label', { class: 'filter grow' }, h('span', null, 'Tìm kiếm'), h('input', { type: 'search', placeholder: 'Mã, tiêu đề, khách hàng…', value: f.q, maxlength: 100,
         oninput: (e) => { clearTimeout(timer); const v = e.target.value; timer = setTimeout(() => set('q', v), 300); } })),
-      canFilterUnit && select('orgUnit', 'Đơn vị', [{ value: '', label: 'Tất cả đơn vị' }, ...ORG_UNITS.map((u) => ({ value: u, label: u }))]),
+      canFilterUnit && h('label', { class: 'filter' }, h('span', null, 'Đơn vị'),
+        h('select', { onchange: (e) => { f.orgUnit = e.target.value; f.assigneeUserId = ''; f.page = 1; loadAssignees(); fetchPage(); }, value: f.orgUnit },
+          [{ value: '', label: 'Tất cả đơn vị' }, ...ORG_UNITS.map((u) => ({ value: u, label: u }))].map((x) => h('option', { value: x.value }, x.label)))),
+      canFilterAssignee && h('label', { class: 'filter' }, h('span', null, 'Cán bộ (CBTD)'), assigneeSel),
       select('status', 'Trạng thái', [{ value: '', label: 'Tất cả' }, ...Object.entries(L.status).map(([value, label]) => ({ value, label })), { value: 'archived', label: 'Đã lưu trữ' }]),
       select('priority', 'Ưu tiên', [{ value: '', label: 'Tất cả' }, ...Object.entries(L.priority).map(([value, label]) => ({ value, label }))]),
       h('label', { class: 'filter check' }, h('input', { type: 'checkbox', checked: f.overdue, onchange: (e) => set('overdue', e.target.checked) }), h('span', null, 'Quá hạn')),
       !scoped && h('label', { class: 'filter check' }, h('input', { type: 'checkbox', onchange: (e) => set('mine', e.target.checked) }), h('span', null, 'Của tôi'))),
     results));
+  loadAssignees();
   await fetchPage();
   if (afterRender) afterRender();
 }

@@ -70,7 +70,12 @@
   };
 
   /** Xử lý một request đã parse (dùng cho cả Apps Script, demo trình duyệt và kiểm thử). */
-  Q.handle = function (body) { return Q.Pipeline.run(body, ACTIONS); };
+  Q.handle = function (body) {
+    if (Q.Env.runtime === 'gas' && body && body.action && Q.Config && Q.Config.LOCKED_ACTIONS && Q.Config.LOCKED_ACTIONS[body.action]) {
+      return { ok: false, error: { code: 'NOT_ENABLED', message: 'Tính năng này đang tạm khóa để giảm tải và bảo vệ dữ liệu trên hệ thống Live.', details: null }, meta: {} };
+    }
+    return Q.Pipeline.run(body, ACTIONS);
+  };
   Q.actions = function () { return Object.keys(ACTIONS); };
 
   // ---- Điểm vào của Apps Script Web App ----

@@ -3,8 +3,7 @@
 // Token lưu sessionStorage (mất khi đóng tab) – không dùng localStorage; hết hạn sau ~1 giờ và được làm mới êm qua GIS.
 
 const CFG = () => window.QLCV_CONFIG || {};
-const isLocalHost = () => typeof location !== 'undefined' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1');
-const isDemoMode = () => !!(CFG().DEMO_MODE || (isLocalHost() && new URLSearchParams(location.search).get('demo') === '1'));
+const isDemoMode = () => !!CFG().DEMO_MODE;
 const KEY = 'qlcv_session_v1';
 
 let session = null;

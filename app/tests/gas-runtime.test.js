@@ -139,7 +139,7 @@ test('seedDemoData bị chặn khi thiếu ALLOW_SEED hoặc đã có dữ liệ
   const b = boot();
   assert.throws(() => b.run('seedDemoData()'), /ALLOW_SEED/);
   const c = boot({ props: { ALLOW_SEED: 'true' } });
-  c.run('seedDemoData()');
+  c.run('QLCV.Config.LOCK_TEST_TOOLS = false; seedDemoData()');
   assert.equal(c.f.sheets.Tasks.rows.length - 1, 4);
   assert.equal(c.f.sheets.Users.rows[1][1], 'boss@bank.vn');       // Admin mẫu đổi sang email người cài đặt
   assert.throws(() => c.run('seedDemoData()'), /đã có dữ liệu/);
@@ -148,7 +148,7 @@ test('seedDemoData bị chặn khi thiếu ALLOW_SEED hoặc đã có dữ liệ
 
 test('tối ưu đọc Sheets (cache đọc-qua theo bảng) + tiền kiểm JWT + app.bootstrap + meta.unread', () => {
   const b = boot({ props: { ALLOW_SEED: 'true' } });
-  b.run('seedDemoData()');
+  b.run('QLCV.Config.LOCK_TEST_TOOLS = false; seedDemoData()');
   const cb = b.goodToken('cb1', 'cbtd01@example.com');
   const adm = b.goodToken('adm1', 'boss@bank.vn');
 
@@ -241,7 +241,7 @@ test('Env.flush() chạy bên trong khóa và installTriggers() tạo đủ trig
   b.run('installTriggers()');
   b.run('installTriggers()');
   const fns = b.f.triggers.map((t) => t.getHandlerFunction()).sort();
-  assert.deepEqual(fns, ['archiveOldLogs', 'buildDigest', 'cleanupSentGmail', 'dailyBackup', 'dailyHealth', 'dispatchMail', 'flushPerfLogs', 'keepWarm', 'purgeNotifications']);
+  assert.deepEqual(fns, ['archiveOldLogs', 'buildDigest', 'cleanupSentGmail', 'dailyBackup', 'dailyHealth', 'dispatchMail', 'keepWarm', 'purgeNotifications']);
 });
 
 test('Tối ưu DB Sheets: cắt ô/cột thừa, cảnh báo công thức và lưu trữ công việc đã đóng kèm bảng con', () => {

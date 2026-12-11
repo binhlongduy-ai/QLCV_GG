@@ -8,6 +8,22 @@ export const mapOptions = (map, blank) => opts(Object.entries(map).map(([k, v]) 
 /** Nhãn hiển thị một cán bộ trong danh sách chọn. */
 export const userLabel = (u) => `${u.fullName} (${u.employeeCode}${u.orgUnit ? ' · ' + u.orgUnit : ''})`;
 
+/** Nạp danh sách CBTD/KSV theo đơn vị vào thẻ <select> lọc cán bộ. */
+export async function populateAssigneeFilter(selectEl, unit, selectedId) {
+  if (!selectEl) return;
+  try {
+    const res = await api.callCached('user.options', { mode: 'filter', ...(unit ? { unit } : {}) }, { ttl: 300000 });
+    const items = (res && res.items) || [];
+    selectEl.textContent = '';
+    selectEl.appendChild(h('option', { value: '' }, 'Tất cả cán bộ'));
+    items.forEach((u) => {
+      const label = unit ? `${u.fullName} (${u.employeeCode})` : `${u.fullName} (${u.orgUnit || u.employeeCode})`;
+      selectEl.appendChild(h('option', { value: u.userId }, label));
+    });
+    selectEl.value = items.some((u) => u.userId === selectedId) ? selectedId : '';
+  } catch (e) { /* giữ lựa chọn mặc định nếu lỗi tải */ }
+}
+
 export async function approve(u, done, app) {
   if (u.progressPct < 100 && u.task && app && app.can('task.update')) {
     try {

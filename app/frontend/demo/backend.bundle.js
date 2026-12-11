@@ -61,6 +61,9 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     PERFLOG_WARN_ROWS: 20000,
     TRIGGER_WARN: 16,              // giới hạn 20 trigger/người dùng/script
     HEALTH_KEEP_ROWS: 400,         // số dòng SYS_HEALTH giữ lại (~1 năm làm việc)
+    LOCK_TEST_TOOLS: true,         // khóa công cụ test/benchmark/seed trên môi trường Live
+    ENABLE_PERF_RECORD: false,     // tắt ghi Perf.record trên mỗi request để giảm tải Live (vẫn giữ ERROR_LOG)
+    LOCKED_ACTIONS: { 'admin.restore': 1, 'admin.reconcile': 1, 'admin.mailClear': 1, 'audit.clear': 1 },
     LIMITS: { title: 200, description: 2000, narrative: 2000, comment: 1000, name: 200, phone: 20, org: 100 }
   };
 
@@ -3042,6 +3045,19 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var rows = P.visibleCustomers(ctx);
     if (!U.bool(p.includeArchived)) rows = rows.filter(function (c) { return !c.archived_at; });
     if ((ctx.role === 'Admin' || ctx.role === 'BGD') && p.orgUnit) rows = P.filterCustomersByUnit(rows, p.orgUnit);
+    if (p.assigneeUserId) {
+      var targetUser = Q.Repo.users.find(p.assigneeUserId);
+      if (!targetUser || (P.isUnitScoped(ctx) && !P.sameUnit(targetUser.org_unit, ctx.user.org_unit))) {
+        rows = [];
+      } else {
+        var theirTaskIds = P.assignedTaskIds(p.assigneeUserId);
+        var custIdsForUser = {};
+        Q.Repo.tasks.all().forEach(function (t) {
+          if (!t.archived_at && theirTaskIds[t.task_id]) custIdsForUser[t.customer_id] = true;
+        });
+        rows = rows.filter(function (c) { return !!custIdsForUser[c.customer_id]; });
+      }
+    }
     if (p.type) rows = rows.filter(function (c) { return c.type === p.type; });
     if (p.status) rows = rows.filter(function (c) { return c.status === p.status; });
     if (p.q) {
@@ -3182,20 +3198,22 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     return page;
   };
 
-  /** Danh sách chọn người thực hiện: BGD/Admin thấy toàn bộ KSV+CBTD; KSV thấy KSV+CBTD cùng phòng (+ Thẩm Định khi chọn phối hợp); CBTD chỉ thấy chính mình (R6). */
+  /** Danh sách chọn người thực hiện: BGD/Admin thấy toàn bộ KSV+CBTD; KSV thấy KSV+CBTD cùng phòng (+ Thẩm Định khi chọn phối hợp); CBTD chỉ thấy chính mình (hoặc cùng phòng khi mode='filter' trên Dashboard). */
   Users.options = function (ctx, p) {
     p = p || {};
     var cbtdId = Q.Repo.roles.idByCode('CBTD'), ksvId = Q.Repo.roles.idByCode('KSV');
-    if (!P.isScoped(ctx) && !(P.has(ctx, 'task.create') || P.has(ctx, 'task.transfer') || P.has(ctx, 'task.update') || P.has(ctx, 'progress.review'))) {
+    var isFilter = p.mode === 'filter';
+    var isCollab = p.mode === 'collaborator';
+    if (!isFilter && !P.isScoped(ctx) && !(P.has(ctx, 'task.create') || P.has(ctx, 'task.transfer') || P.has(ctx, 'task.update') || P.has(ctx, 'progress.review'))) {
       U.fail('FORBIDDEN', 'Bạn không có quyền thực hiện thao tác này.');
     }
-    var isCollab = p.mode === 'collaborator';
-    if (P.isScoped(ctx) && !isCollab) {
+    if (P.isScoped(ctx) && !isCollab && !isFilter) {
       return { items: [{ userId: ctx.user.user_id, fullName: ctx.user.full_name, orgUnit: ctx.user.org_unit, employeeCode: ctx.user.employee_code, roleCode: 'CBTD' }] };
     }
     var roles = roleMap();
     var allAssignees = Q.Repo.users.byRole(cbtdId).concat(Q.Repo.users.byRole(ksvId)).filter(function (u) { return u.status === 'active'; });
-    var baseUnit = P.isUnitScoped(ctx) ? ctx.user.org_unit : (p.unit || '');
+    var unitScoped = P.isUnitScoped(ctx) || (isFilter && P.isScoped(ctx));
+    var baseUnit = unitScoped ? ctx.user.org_unit : (p.unit || '');
     if (!baseUnit && p.primaryUserId) {
       var pu = Q.Repo.users.find(p.primaryUserId);
       if (pu) baseUnit = pu.org_unit;
@@ -3205,7 +3223,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         if (P.sameUnit(u.org_unit, 'Thẩm Định')) return true;
         return baseUnit ? P.sameUnit(u.org_unit, baseUnit) : !P.isUnitScoped(ctx);
       }
-      if (P.isUnitScoped(ctx)) return P.sameUnit(u.org_unit, ctx.user.org_unit);
+      if (unitScoped) return P.sameUnit(u.org_unit, ctx.user.org_unit);
       return baseUnit ? P.sameUnit(u.org_unit, baseUnit) : true;
     });
     list = U.sortBy(list, function (u) { return u.org_unit + u.full_name; }, 'asc');
@@ -3300,14 +3318,25 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     };
   };
 
-  function dashboardTasksFor(ctx, orgUnit) {
+  function dashboardTasksFor(ctx, orgUnit, assigneeUserId) {
     var unit = (ctx.role === 'KSV' || ctx.role === 'CBTD') ? ctx.user.org_unit : (orgUnit || '');
     var tasks = Q.Repo.tasks.all().filter(function (t) { return !t.archived_at; });
     if (unit) {
       var unitIds = P.taskIdsForUnit(unit);
       tasks = tasks.filter(function (t) { return !!unitIds[t.task_id]; });
     }
-    return { tasks: tasks, selectedOrgUnit: unit };
+    var selectedAssignee = '';
+    if (assigneeUserId) {
+      var targetUser = Q.Repo.users.find(assigneeUserId);
+      if (!targetUser || (unit && !P.sameUnit(targetUser.org_unit, unit))) {
+        tasks = [];
+      } else {
+        var theirIds = P.assignedTaskIds(assigneeUserId);
+        tasks = tasks.filter(function (t) { return !!theirIds[t.task_id]; });
+        selectedAssignee = assigneeUserId;
+      }
+    }
+    return { tasks: tasks, selectedOrgUnit: unit, selectedAssigneeUserId: selectedAssignee };
   }
 
   /** Số liệu chung trên phạm vi đơn vị (Admin/BGD lọc theo đơn vị hoặc xem tất cả; KSV & CBTD xem tương đương theo đơn vị mình). */
@@ -3315,14 +3344,14 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     P.require(ctx, 'dashboard.view');
     p = p || {};
     var today = U.today();
-    var scoped = dashboardTasksFor(ctx, p.orgUnit);
+    var scoped = dashboardTasksFor(ctx, p.orgUnit, p.assigneeUserId);
     var tasks = scoped.tasks;
     var open = tasks.filter(function (t) { return t.status !== 'completed'; });
     function n(status) { return tasks.filter(function (t) { return t.status === status; }).length; }
     var overdue = open.filter(function (t) { return t.due_at < today; });   // hạn = hôm nay chưa tính quá hạn
     var custIds = {};
     tasks.forEach(function (t) { custIds[t.customer_id] = true; });
-    var customerCount = scoped.selectedOrgUnit
+    var customerCount = (scoped.selectedOrgUnit || p.assigneeUserId)
       ? Q.Repo.customers.all().filter(function (c) { return !c.archived_at && custIds[c.customer_id]; }).length
       : Q.Repo.customers.all().filter(function (c) { return !c.archived_at; }).length;
     var kpis = {
@@ -3349,6 +3378,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     Q.Repo.assignments.all().forEach(function (a) {
       if (!a.active || a.assignment_role !== 'primary') return;
       if (unitIds && !unitIds[a.task_id]) return;
+      if (p.assigneeUserId && a.user_id !== p.assigneeUserId) return;
       var t = Q.Repo.tasks.find(a.task_id), u = Q.Repo.users.find(a.user_id);
       if (!t) return;
       var archived = !!t.archived_at;
@@ -3372,7 +3402,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     P.require(ctx, 'dashboard.view_director');
     p = p || {};
     var today = U.today();
-    var scoped = dashboardTasksFor(ctx, p.orgUnit);
+    var scoped = dashboardTasksFor(ctx, p.orgUnit, p.assigneeUserId);
     var rows = scoped.tasks.filter(function (t) {
       return D.Task.isOpen(t) && (t.priority === 'high' || D.Task.isLate(t, today));
     });
@@ -4453,10 +4483,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     try {
       quota = Q.Env.quotaLeft ? Q.Env.quotaLeft() : null;
     } catch (e) {
-      warning = (warning ? warning + ' · ' : '') + 'Chưa đọc được quota MailApp (kiểm tra quyền script.send_mail).';
-    }
-    if (quota === null && !warning) {
-      warning = 'Chưa đọc được quota MailApp' + (Q.Env._lastQuotaErr ? ': ' + Q.Env._lastQuotaErr : ' (hãy Deploy bản mới và cấp quyền gửi email trên Apps Script).');
+      quota = null;
     }
     return {
       quotaLeft: quota,
@@ -4925,7 +4952,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         meta.unread = (cu ? cu.unread_notifications : ctx.user.unread_notifications) || 0;
       }
       if (who) Env.log({ action: action, user: who, ok: true, ms: meta.ms, lockMs: meta.lockMs || 0, sheetCalls: meta.sheetCalls || 0 });
-      if (Q.Perf && Q.Perf.record && action !== 'system.health') {
+      if (!(Q.Env.runtime === 'gas' && Q.Config && Q.Config.ENABLE_PERF_RECORD === false) && Q.Perf && Q.Perf.record && action !== 'system.health') {
         Q.Perf.record({ ts: meta.serverTime, action: action, user: who || '', ok: true, code: 'OK', ms: meta.ms, lockMs: meta.lockMs || 0, sheetCalls: meta.sheetCalls || 0, retries429: (st && st.retries429) || 0 });
       }
       return { ok: true, data: data, meta: meta };
@@ -4935,7 +4962,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       var errSt = (Q.SheetDriver && Q.SheetDriver.stats) ? Q.SheetDriver.stats() : null;
       if (e instanceof U.AppError) {
         Env.log({ action: action, user: who, ok: false, code: e.code, ms: errMs });
-        if (Q.Perf && Q.Perf.record) {
+        if (!(Q.Env.runtime === 'gas' && Q.Config && Q.Config.ENABLE_PERF_RECORD === false) && Q.Perf && Q.Perf.record) {
           Q.Perf.record({ ts: meta.serverTime, action: action, user: who || '', ok: false, code: e.code, ms: errMs, lockMs: meta.lockMs || 0, sheetCalls: (errSt && errSt.calls) || 0, retries429: (errSt && errSt.retries429) || 0 });
         }
         if (Q.Perf && Q.Perf.recordError) {
@@ -4945,7 +4972,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       }
       var errorId = Env.uuid().slice(0, 8);
       Env.logError({ errorId: errorId, action: action, user: who, message: String(e && e.message), stack: String(e && e.stack).slice(0, 800) });
-      if (Q.Perf && Q.Perf.record) {
+      if (!(Q.Env.runtime === 'gas' && Q.Config && Q.Config.ENABLE_PERF_RECORD === false) && Q.Perf && Q.Perf.record) {
         Q.Perf.record({ ts: meta.serverTime, action: action, user: who || '', ok: false, code: 'INTERNAL', ms: errMs, lockMs: meta.lockMs || 0, sheetCalls: (errSt && errSt.calls) || 0, retries429: (errSt && errSt.retries429) || 0 });
       }
       if (Q.Perf && Q.Perf.recordError) {
@@ -5029,7 +5056,12 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   };
 
   /** Xử lý một request đã parse (dùng cho cả Apps Script, demo trình duyệt và kiểm thử). */
-  Q.handle = function (body) { return Q.Pipeline.run(body, ACTIONS); };
+  Q.handle = function (body) {
+    if (Q.Env.runtime === 'gas' && body && body.action && Q.Config && Q.Config.LOCKED_ACTIONS && Q.Config.LOCKED_ACTIONS[body.action]) {
+      return { ok: false, error: { code: 'NOT_ENABLED', message: 'Tính năng này đang tạm khóa để giảm tải và bảo vệ dữ liệu trên hệ thống Live.', details: null }, meta: {} };
+    }
+    return Q.Pipeline.run(body, ACTIONS);
+  };
   Q.actions = function () { return Object.keys(ACTIONS); };
 
   // ---- Điểm vào của Apps Script Web App ----
@@ -5189,6 +5221,9 @@ function doGet(e) { return QLCV.doGet(e); }
   /** Chỉ cho môi trường thử: nạp dữ liệu tổng hợp (data/appsheet-synthetic). Từ chối nếu đã có dữ liệu. */
   Setup.seedDemoData = function () {
     if (Q.Env.prop('ALLOW_SEED') !== 'true') throw new Error('Từ chối: cần ALLOW_SEED=true (chỉ môi trường thử, dữ liệu tổng hợp).');
+    if (Q.Env.runtime === 'gas' && Q.Config && Q.Config.LOCK_TEST_TOOLS) {
+      throw new Error('Từ chối: công cụ nạp dữ liệu mẫu đã bị khóa trên Live (LOCK_TEST_TOOLS=true).');
+    }
     Q.Store.reset();
     Setup.ensureTabs();
     Q.Store.reset();
@@ -5236,7 +5271,6 @@ function doGet(e) { return QLCV.doGet(e); }
     });
     ScriptApp.newTrigger('dailyBackup').timeBased().everyDays(1).atHour(2).create();
     ScriptApp.newTrigger('keepWarm').timeBased().everyMinutes(5).create();
-    ScriptApp.newTrigger('flushPerfLogs').timeBased().everyMinutes(5).create();
     ScriptApp.newTrigger('archiveOldLogs').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
     ScriptApp.newTrigger('cleanupSentGmail').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(4).create();
     ScriptApp.newTrigger('purgeNotifications').timeBased().everyDays(1).atHour(4).nearMinute(10).create();
@@ -6208,6 +6242,9 @@ QLCV.SeedData = {
   Q.Bench = {
     /** spreadsheetId (tùy chọn): cần khi chạy qua API (clasp run), vì khi đó không có bảng tính "đang mở". Chỉ có hiệu lực trong lần chạy này. */
     run: function (spreadsheetId) {
+      if (Q.Config && Q.Config.LOCK_TEST_TOOLS) {
+        throw new Error('Công cụ Benchmark đã bị khóa trên Live để giảm tải (LOCK_TEST_TOOLS=true).');
+      }
       if (!spreadsheetId) return Q.Bench.measure();
       var orig = Q.Env.prop;
       Q.Env.prop = function (k) { return k === 'SPREADSHEET_ID' ? spreadsheetId : orig(k); };

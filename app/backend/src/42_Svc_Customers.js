@@ -29,6 +29,19 @@
     var rows = P.visibleCustomers(ctx);
     if (!U.bool(p.includeArchived)) rows = rows.filter(function (c) { return !c.archived_at; });
     if ((ctx.role === 'Admin' || ctx.role === 'BGD') && p.orgUnit) rows = P.filterCustomersByUnit(rows, p.orgUnit);
+    if (p.assigneeUserId) {
+      var targetUser = Q.Repo.users.find(p.assigneeUserId);
+      if (!targetUser || (P.isUnitScoped(ctx) && !P.sameUnit(targetUser.org_unit, ctx.user.org_unit))) {
+        rows = [];
+      } else {
+        var theirTaskIds = P.assignedTaskIds(p.assigneeUserId);
+        var custIdsForUser = {};
+        Q.Repo.tasks.all().forEach(function (t) {
+          if (!t.archived_at && theirTaskIds[t.task_id]) custIdsForUser[t.customer_id] = true;
+        });
+        rows = rows.filter(function (c) { return !!custIdsForUser[c.customer_id]; });
+      }
+    }
     if (p.type) rows = rows.filter(function (c) { return c.type === p.type; });
     if (p.status) rows = rows.filter(function (c) { return c.status === p.status; });
     if (p.q) {
