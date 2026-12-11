@@ -6473,5 +6473,21 @@
     "permission": "audit.view"
    }
   }
+ },
+ {
+  "who": "cbtd01@example.com",
+  "action": "customer.quickUpdateContact",
+  "params": {
+   "customerId": "CUS-001",
+   "phone": "0900000001"
+  },
+  "requestId": "rqqc-0001",
+  "ok": false,
+  "data": null,
+  "error": {
+   "code": "FORBIDDEN",
+   "message": "Chỉ KSV/Admin mới được sửa khách hàng đã có số điện thoại thật.",
+   "details": null
+  }
  }
 ]

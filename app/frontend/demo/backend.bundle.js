@@ -2567,7 +2567,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var me = ctx.user.user_id;
     var mineActive = history.some(function (h) { return h.userId === me && h.active; });
     var open = D.Task.isOpen(t);
-    return {
+    var cust = Q.Repo.customers.find(t.customer_id);
+    var out = {
       task: Q.Presenters.tasks(ctx, [t])[0],
       mailStatus: (Q.MailService ? Q.MailService.statusMap([t.task_id])[t.task_id] : null) || null,
       updates: Q.Presenters.updates(U.sortBy(updates, function (u) { return u.submitted_at + u.update_id; }, 'desc')),
@@ -2583,6 +2584,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         remind: open && ['Admin', 'BGD', 'KSV'].indexOf(ctx.role) >= 0 && (t.priority === 'high' || D.Task.isLate(t, U.today()))
       }
     };
+    if (cust && String(cust.phone || '') === '0000000000') {
+      out.customerContact = { customerId: cust.customer_id, code: cust.customer_code, name: cust.name, type: cust.type, phone: cust.phone, email: cust.email || '', taxCode: cust.tax_code || '' };
+    }
+    return out;
   };
 
   /** Tạo công việc (R6: CBTD chỉ tạo khi là người phụ trách chính). Thử lại cùng requestId trả về việc đã tạo. */
@@ -3151,6 +3156,33 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var out = { customer: Q.Presenters.customer(up) };
     if (archivedTaskCount > 0) out.archivedTaskCount = archivedTaskCount;
     return out;
+  };
+
+  /** Bổ sung nhanh SĐT / Email / MST từ màn hình Chi tiết công việc khi KH đang dùng SĐT mặc định 0000000000. */
+  C.quickUpdateContact = function (ctx, p, meta) {
+    var c = P.customerOrFail(ctx, p && p.customerId);
+    if (c.archived_at) U.fail('CONFLICT', 'Khách hàng đã được lưu trữ.');
+    var canMaintain = P.has(ctx, 'customer.maintain');
+    if (!canMaintain) {
+      if (String(c.phone || '') !== '0000000000') {
+        U.fail('FORBIDDEN', 'Chỉ KSV/Admin mới được sửa khách hàng đã có số điện thoại thật.');
+      }
+      var theirTaskIds = P.assignedTaskIds(ctx.user.user_id);
+      var hasOpen = Q.Repo.tasks.byCustomer(c.customer_id).some(function (t) { return D.Task.isOpen(t) && !!theirTaskIds[t.task_id]; });
+      if (!hasOpen) U.fail('FORBIDDEN', 'Bạn không phụ trách công việc nào đang mở của khách hàng này.');
+    }
+    var patch = {};
+    patch.phone = U.str(p.phone, { field: 'phone', label: 'Số điện thoại', required: true, max: L.phone, pattern: /^[0-9+\s().-]{8,20}$/ });
+    if (p.email !== undefined) patch.email = p.email ? U.email(p.email, { field: 'email' }) : '';
+    if (p.taxCode !== undefined) {
+      var tax = U.str(p.taxCode, { field: 'taxCode', label: 'Mã số thuế', max: 20, pattern: /^[0-9-]{10,20}$/ });
+      D.Customer.assertTaxCodeAllowed(c.type, tax);
+      patch.tax_code = tax;
+    }
+    patch.updated_at = U.isoNow();
+    var up = Q.Repo.customers.update(c.customer_id, patch);
+    Q.Audit.log(ctx, 'customer.quickUpdateContact', 'Customer', c.customer_id, 'evt-customer.quickUpdateContact-' + meta.requestId);
+    return { customer: Q.Presenters.customer(up) };
   };
 })(QLCV);
 
@@ -5024,6 +5056,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     'customer.get': { fn: Q.CustomerService.get },
     'customer.create': { write: true, tables: ['Users', 'Customers', 'AuditLogs'], fn: Q.CustomerService.create },
     'customer.update': { write: true, tables: ['Users', 'Customers', 'AuditLogs'], fn: Q.CustomerService.update },
+    'customer.quickUpdateContact': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'AuditLogs'], fn: Q.CustomerService.quickUpdateContact },
     'customer.archive': { write: true, tables: ['Users', 'Customers', 'Tasks', 'AuditLogs'], fn: Q.CustomerService.archive },
 
     'notification.list': { fn: Q.NotificationService.list },

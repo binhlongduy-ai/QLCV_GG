@@ -38,6 +38,7 @@
     'customer.get': { fn: Q.CustomerService.get },
     'customer.create': { write: true, tables: ['Users', 'Customers', 'AuditLogs'], fn: Q.CustomerService.create },
     'customer.update': { write: true, tables: ['Users', 'Customers', 'AuditLogs'], fn: Q.CustomerService.update },
+    'customer.quickUpdateContact': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'AuditLogs'], fn: Q.CustomerService.quickUpdateContact },
     'customer.archive': { write: true, tables: ['Users', 'Customers', 'Tasks', 'AuditLogs'], fn: Q.CustomerService.archive },
 
     'notification.list': { fn: Q.NotificationService.list },

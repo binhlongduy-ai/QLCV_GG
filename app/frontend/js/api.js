@@ -8,7 +8,7 @@ import { newRequestId } from './ids.js';
 const CFG = () => window.QLCV_CONFIG || {};
 export const isDemoMode = () => !!CFG().DEMO_MODE;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const WRITE_RE = /\.(create|update|start|transfer|setCollaborator|archive|remind|record|clear|submit|review|markRead|markAllRead|reconcile|backup|restore|retry|updateNotify|mailClear|broadcastUnit|support)$/;
+const WRITE_RE = /\.(create|update|quickUpdateContact|start|transfer|setCollaborator|archive|remind|record|clear|submit|review|markRead|markAllRead|reconcile|backup|restore|retry|updateNotify|mailClear|broadcastUnit|support)$/;
 const BUSY_WAITS = [800, 1600, 2500];
 
 let metaListener = null;

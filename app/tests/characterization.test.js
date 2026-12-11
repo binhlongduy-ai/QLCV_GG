@@ -180,6 +180,7 @@ const SCENARIO = [
   [C1, 'login.record', { source: 'web' }, 'rqlogin-0001'],
   [ADMIN, 'login.list', {}],
   [C1, 'login.list', {}],
+  [C1, 'customer.quickUpdateContact', { customerId: 'CUS-001', phone: '0900000001' }, 'rqqc-0001'],
 ];
 
 function run(env) {

@@ -969,4 +969,17 @@ test('Lọc theo CBTD theo đơn vị (user.options filter, customer.list, dashb
   } finally {
     Q.Env.runtime = prevRuntime;
   }
+
+  // Bổ sung nhanh SĐT/Email/MST KH từ chi tiết việc khi SĐT mặc định 0000000000
+  const custDef = ok(call(KSV, 'customer.create', { name: 'Cty Test Placeholder', type: 'business', phone: '0000000000', orgUnit: 'DV-THU-NGHIEM' })).customer;
+  ok(call(KSV, 'task.create', { customerId: custDef.customerId, title: 'Quản lý KH Test', dueAt: dueIn(5), primaryUserId: 'USR-004' }));
+  // CBTD ngoài phân công không được sửa
+  err(call(C2, 'customer.quickUpdateContact', { customerId: custDef.customerId, phone: '0912345678' }), 'FORBIDDEN');
+  // CBTD được giao việc sửa được khi SĐT đang là 0000000000
+  const qUpd = ok(call(C1, 'customer.quickUpdateContact', { customerId: custDef.customerId, phone: '0912345678', email: 'kh@corp.vn', taxCode: '0101234567' }));
+  assert.equal(qUpd.customer.phone, '0912345678');
+  assert.equal(qUpd.customer.email, 'kh@corp.vn');
+  assert.equal(qUpd.customer.taxCode, '0101234567');
+  // Sau khi đã có SĐT thật, CBTD không tự sửa lại được nữa
+  err(call(C1, 'customer.quickUpdateContact', { customerId: custDef.customerId, phone: '0987654321' }), 'FORBIDDEN');
 });

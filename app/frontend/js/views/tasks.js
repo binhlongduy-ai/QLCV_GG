@@ -297,6 +297,33 @@ export async function taskDetailView(app, root, [taskId]) {
         can.restore && h('button', { class: 'btn primary', onclick: () => restoreTask(t, reload) }, 'Khôi phục')
       ].filter(Boolean);
 
+      const custContact = d.customerContact || null;
+      const canQuickUpdateCust = !!(custContact && custContact.phone === '0000000000' &&
+        (app.can('customer.maintain') || d.assignments.some((a) => a.active && a.userId === (app.me && app.me.user && app.me.user.userId))));
+      const quickUpdateCust = () => {
+        const cust = custContact;
+        formDialog({
+          title: 'Bổ sung liên hệ khách hàng',
+          submitLabel: 'Lưu thông tin',
+          intro: `Khách hàng ${cust.name} (${cust.code}) đang dùng SĐT mặc định 0000000000. Vui lòng cập nhật thông tin thực tế.`,
+          fields: [
+            { name: 'phone', label: 'Số điện thoại thực tế', type: 'tel', required: true, maxlength: 20, inputmode: 'tel', placeholder: 'VD: 0912345678 hoặc 0243...' },
+            { name: 'email', label: 'Email khách hàng', type: 'email', maxlength: 254, value: cust.email || '' },
+            cust.type === 'business' && { name: 'taxCode', label: 'Mã số thuế (MST)', type: 'text', maxlength: 20, value: cust.taxCode || '' }
+          ].filter(Boolean),
+          onSubmit: async (v, { requestId }) => {
+            await api.call('customer.quickUpdateContact', {
+              customerId: cust.customerId,
+              phone: v.phone,
+              email: v.email || '',
+              ...(cust.type === 'business' ? { taxCode: v.taxCode || '' } : {})
+            }, { requestId });
+            toast('Đã cập nhật SĐT/Email/MST khách hàng', 'ok');
+            reload();
+          }
+        });
+      };
+
       const meta = (k, v) => h('div', { class: 'meta' }, h('dt', null, k), h('dd', null, v));
       setTimeout(() => {
         detailPollCount = 0;
@@ -316,6 +343,9 @@ export async function taskDetailView(app, root, [taskId]) {
         h('div', { class: 'page-h' }, h('div', null, h('div', { class: 'muted' }, t.taskCode), h('h1', null, t.title)), h('div', { class: 'actions' }, buttons)),
         t.archived && h('div', { class: 'notice' }, 'Công việc này đã được lưu trữ.'),
         t.status === 'completed' && h('div', { class: 'notice ok' }, 'Đã hoàn thành lúc ' + fmtDateTime(t.completedAt) + '. Đây là trạng thái cuối, không thể mở lại.'),
+        canQuickUpdateCust && h('div', { class: 'notice' },
+          'Khách hàng đang dùng SĐT mặc định 0000000000. ',
+          h('button', { class: 'btn sm primary gap-l', onclick: quickUpdateCust }, 'Bổ sung SĐT/Email/MST')),
         h('div', { class: 'grid2' },
           h('div', { class: 'card' }, h('h3', null, 'Thông tin'),
             h('dl', { class: 'metas' },

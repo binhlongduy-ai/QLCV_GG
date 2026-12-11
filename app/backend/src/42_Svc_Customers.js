@@ -136,4 +136,31 @@
     if (archivedTaskCount > 0) out.archivedTaskCount = archivedTaskCount;
     return out;
   };
+
+  /** Bổ sung nhanh SĐT / Email / MST từ màn hình Chi tiết công việc khi KH đang dùng SĐT mặc định 0000000000. */
+  C.quickUpdateContact = function (ctx, p, meta) {
+    var c = P.customerOrFail(ctx, p && p.customerId);
+    if (c.archived_at) U.fail('CONFLICT', 'Khách hàng đã được lưu trữ.');
+    var canMaintain = P.has(ctx, 'customer.maintain');
+    if (!canMaintain) {
+      if (String(c.phone || '') !== '0000000000') {
+        U.fail('FORBIDDEN', 'Chỉ KSV/Admin mới được sửa khách hàng đã có số điện thoại thật.');
+      }
+      var theirTaskIds = P.assignedTaskIds(ctx.user.user_id);
+      var hasOpen = Q.Repo.tasks.byCustomer(c.customer_id).some(function (t) { return D.Task.isOpen(t) && !!theirTaskIds[t.task_id]; });
+      if (!hasOpen) U.fail('FORBIDDEN', 'Bạn không phụ trách công việc nào đang mở của khách hàng này.');
+    }
+    var patch = {};
+    patch.phone = U.str(p.phone, { field: 'phone', label: 'Số điện thoại', required: true, max: L.phone, pattern: /^[0-9+\s().-]{8,20}$/ });
+    if (p.email !== undefined) patch.email = p.email ? U.email(p.email, { field: 'email' }) : '';
+    if (p.taxCode !== undefined) {
+      var tax = U.str(p.taxCode, { field: 'taxCode', label: 'Mã số thuế', max: 20, pattern: /^[0-9-]{10,20}$/ });
+      D.Customer.assertTaxCodeAllowed(c.type, tax);
+      patch.tax_code = tax;
+    }
+    patch.updated_at = U.isoNow();
+    var up = Q.Repo.customers.update(c.customer_id, patch);
+    Q.Audit.log(ctx, 'customer.quickUpdateContact', 'Customer', c.customer_id, 'evt-customer.quickUpdateContact-' + meta.requestId);
+    return { customer: Q.Presenters.customer(up) };
+  };
 })(QLCV);

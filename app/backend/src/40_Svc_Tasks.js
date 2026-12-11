@@ -69,7 +69,8 @@
     var me = ctx.user.user_id;
     var mineActive = history.some(function (h) { return h.userId === me && h.active; });
     var open = D.Task.isOpen(t);
-    return {
+    var cust = Q.Repo.customers.find(t.customer_id);
+    var out = {
       task: Q.Presenters.tasks(ctx, [t])[0],
       mailStatus: (Q.MailService ? Q.MailService.statusMap([t.task_id])[t.task_id] : null) || null,
       updates: Q.Presenters.updates(U.sortBy(updates, function (u) { return u.submitted_at + u.update_id; }, 'desc')),
@@ -85,6 +86,10 @@
         remind: open && ['Admin', 'BGD', 'KSV'].indexOf(ctx.role) >= 0 && (t.priority === 'high' || D.Task.isLate(t, U.today()))
       }
     };
+    if (cust && String(cust.phone || '') === '0000000000') {
+      out.customerContact = { customerId: cust.customer_id, code: cust.customer_code, name: cust.name, type: cust.type, phone: cust.phone, email: cust.email || '', taxCode: cust.tax_code || '' };
+    }
+    return out;
   };
 
   /** Tạo công việc (R6: CBTD chỉ tạo khi là người phụ trách chính). Thử lại cùng requestId trả về việc đã tạo. */
