@@ -26,7 +26,9 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     TABLE_CACHE_SEC: 300,          // cache đọc-qua từng bảng theo khóa phiên bản ver:<bảng> trong CacheService
     CACHE_WARN_CHUNKS: 6,          // cảnh báo sớm khi bảng đạt số chunk này (trần MAX_CHUNKS = 8)
     IDEMP_CACHE_SEC: 21600,        // cache nhanh khóa chống ghi trùng (6 giờ)
-    ARCHIVE_DAYS: 90,              // lưu trữ AuditLogs / LoginLogs cũ hơn số ngày này
+    ARCHIVE_DAYS: 90,              // lưu trữ công việc đã đóng cũ hơn số ngày này
+    AUDIT_RETENTION_DAYS: 30,      // giữ AuditLogs tối đa 30 ngày trong DB (cũ hơn xuất CSV lên Drive rồi xóa)
+    LOGIN_KEEP_PER_USER: 5,        // giữ 5 lần đăng nhập gần nhất/user trong LoginLogs (cũ hơn xuất CSV lên Drive rồi xóa)
     TASK_ARCHIVE_DAYS: 90,         // lưu trữ công việc đã đóng (completed/archived) cũ hơn số ngày này
     MAIL_ARCHIVE_DAYS: 14,         // lưu trữ EmailOutbox đã xử lý xong (SENT/CANCELLED) cũ hơn số ngày này
     MAIL_TRASH_OLDER_DAYS: 7,      // tự động chuyển thư đã gửi trên Gmail cũ hơn số ngày này vào Thùng rác

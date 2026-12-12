@@ -4078,7 +4078,7 @@
   "data": {
    "items": [
     {
-     "auditId": "AUD-033",
+     "auditId": "AUD-029",
      "actorUserId": "USR-001",
      "actorEmail": "admin@example.com",
      "action": "user.update",
@@ -4087,7 +4087,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-032",
+     "auditId": "AUD-028",
      "actorUserId": "USR-001",
      "actorEmail": "admin@example.com",
      "action": "user.create",
@@ -4096,7 +4096,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-031",
+     "auditId": "AUD-027",
      "actorUserId": "USR-001",
      "actorEmail": "admin@example.com",
      "action": "user.create",
@@ -4105,25 +4105,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-030",
-     "actorUserId": "USR-004",
-     "actorEmail": "cbtd01@example.com",
-     "action": "user.updateNotify",
-     "entityType": "User",
-     "entityId": "USR-004",
-     "createdAt": "2026-10-13T12:00:00Z"
-    },
-    {
-     "auditId": "AUD-029",
-     "actorUserId": "USR-004",
-     "actorEmail": "cbtd01@example.com",
-     "action": "user.updateNotify",
-     "entityType": "User",
-     "entityId": "USR-004",
-     "createdAt": "2026-10-13T12:00:00Z"
-    },
-    {
-     "auditId": "AUD-028",
+     "auditId": "AUD-026",
      "actorUserId": "USR-004",
      "actorEmail": "cbtd01@example.com",
      "action": "notification.support",
@@ -4132,7 +4114,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-027",
+     "auditId": "AUD-025",
      "actorUserId": "USR-003",
      "actorEmail": "ksv01@example.com",
      "action": "notification.broadcastUnit",
@@ -4141,25 +4123,25 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-026",
-     "actorUserId": "USR-003",
-     "actorEmail": "ksv01@example.com",
-     "action": "customer.update",
-     "entityType": "Customer",
-     "entityId": "CUS-001",
-     "createdAt": "2026-10-13T12:00:00Z"
-    },
-    {
-     "auditId": "AUD-025",
-     "actorUserId": "USR-003",
-     "actorEmail": "ksv01@example.com",
-     "action": "customer.update",
-     "entityType": "Customer",
-     "entityId": "CUS-001",
-     "createdAt": "2026-10-13T12:00:00Z"
-    },
-    {
      "auditId": "AUD-024",
+     "actorUserId": "USR-003",
+     "actorEmail": "ksv01@example.com",
+     "action": "customer.update",
+     "entityType": "Customer",
+     "entityId": "CUS-001",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "auditId": "AUD-023",
+     "actorUserId": "USR-003",
+     "actorEmail": "ksv01@example.com",
+     "action": "customer.update",
+     "entityType": "Customer",
+     "entityId": "CUS-001",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "auditId": "AUD-022",
      "actorUserId": "USR-003",
      "actorEmail": "ksv01@example.com",
      "action": "customer.update",
@@ -4168,7 +4150,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-023",
+     "auditId": "AUD-021",
      "actorUserId": "USR-003",
      "actorEmail": "ksv01@example.com",
      "action": "customer.create",
@@ -4177,7 +4159,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-022",
+     "auditId": "AUD-020",
      "actorUserId": "USR-003",
      "actorEmail": "ksv01@example.com",
      "action": "customer.create",
@@ -4186,7 +4168,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-021",
+     "auditId": "AUD-019",
      "actorUserId": "USR-001",
      "actorEmail": "admin@example.com",
      "action": "progress.approve",
@@ -4195,7 +4177,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-020",
+     "auditId": "AUD-018",
      "actorUserId": "USR-003",
      "actorEmail": "ksv01@example.com",
      "action": "progress.reject",
@@ -4204,7 +4186,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-019",
+     "auditId": "AUD-017",
      "actorUserId": "USR-003",
      "actorEmail": "ksv01@example.com",
      "action": "progress.approve",
@@ -4213,7 +4195,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-018",
+     "auditId": "AUD-016",
      "actorUserId": "USR-004",
      "actorEmail": "cbtd01@example.com",
      "action": "progress.submit",
@@ -4222,7 +4204,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-017",
+     "auditId": "AUD-015",
      "actorUserId": "USR-004",
      "actorEmail": "cbtd01@example.com",
      "action": "progress.submit",
@@ -4231,7 +4213,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-016",
+     "auditId": "AUD-014",
      "actorUserId": "USR-003",
      "actorEmail": "ksv01@example.com",
      "action": "task.remind",
@@ -4240,7 +4222,7 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-015",
+     "auditId": "AUD-013",
      "actorUserId": "USR-003",
      "actorEmail": "ksv01@example.com",
      "action": "task.restore",
@@ -4249,10 +4231,28 @@
      "createdAt": "2026-10-13T12:00:00Z"
     },
     {
-     "auditId": "AUD-014",
+     "auditId": "AUD-012",
      "actorUserId": "USR-003",
      "actorEmail": "ksv01@example.com",
      "action": "task.archive",
+     "entityType": "Task",
+     "entityId": "TSK-004",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "auditId": "AUD-011",
+     "actorUserId": "USR-003",
+     "actorEmail": "ksv01@example.com",
+     "action": "task.update",
+     "entityType": "Task",
+     "entityId": "TSK-002",
+     "createdAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "auditId": "AUD-010",
+     "actorUserId": "USR-003",
+     "actorEmail": "ksv01@example.com",
+     "action": "task.update",
      "entityType": "Task",
      "entityId": "TSK-004",
      "createdAt": "2026-10-13T12:00:00Z"
@@ -4260,7 +4260,7 @@
    ],
    "page": 1,
    "pageSize": 20,
-   "total": 33
+   "total": 29
   },
   "error": null
  },
@@ -4314,7 +4314,7 @@
   "data": {
    "items": [
     {
-     "auditId": "AUD-016",
+     "auditId": "AUD-014",
      "actorUserId": "USR-003",
      "actorEmail": "ksv01@example.com",
      "action": "task.remind",
@@ -4388,7 +4388,7 @@
     "TaskAssignees": 7,
     "TaskUpdates": 6,
     "Notifications": 19,
-    "AuditLogs": 33,
+    "AuditLogs": 29,
     "LoginLogs": 0,
     "EmailOutbox": 8
    },

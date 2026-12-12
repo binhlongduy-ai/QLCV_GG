@@ -296,10 +296,12 @@ test('Thông báo chỉ của chính mình; không đánh dấu đọc hộ ngư
 });
 
 /* ---------- Quản trị, audit, toàn vẹn (R12, R16) ---------- */
-test('Nhật ký kiểm toán: chỉ Admin xem; Store chặn sửa/xóa; không chứa token/mật khẩu', () => {
+test('Nhật ký kiểm toán: chỉ Admin xem; Store chặn sửa/xóa; không chứa token/mật khẩu; bỏ log phụ', () => {
   ok(call(C1, 'task.start', { taskId: 'TSK-002' }));
-  const a = ok(call(ADMIN, 'audit.list', { action: 'task.start' }));
-  assert.equal(a.total, 1); assert.equal(a.items[0].actorEmail, C1);
+  assert.equal(ok(call(ADMIN, 'audit.list', { action: 'task.start' })).total, 0, 'task.start không ghi AuditLogs');
+  ok(call(C1, 'progress.submit', { taskId: 'TSK-002', progressPct: 20, narrative: 'Đang kiểm tra' }));
+  const a = ok(call(ADMIN, 'audit.list', { action: 'progress.submit' }));
+  assert.ok(a.total >= 1); assert.equal(a.items[0].actorEmail, C1);
   assert.throws(() => Q.Store.update('AuditLogs', 'AUD-001', { action: 'x' }), /ghi thêm/);
   assert.throws(() => Q.Store.update('Tasks', 'TSK-001', { task_code: 'CV-HACK' }), /bất biến/);
   assert.throws(() => Q.Store.update('TaskUpdates', 'UPD-001', { progress_pct: 5 }), /bất biến/);

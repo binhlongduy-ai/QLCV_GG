@@ -549,7 +549,6 @@
     if (!rec) U.fail('NOT_FOUND', 'Không tìm thấy thư.');
     if (rec.status !== 'FAILED') U.fail('CONFLICT', 'Chỉ có thể gửi lại thư đang ở trạng thái Lỗi.');
     Q.Repo.outbox.update(rec.msg_id, { retry_requested: 'Y' });
-    Q.Audit.log(ctx, 'mail.retry', 'EmailOutbox', rec.msg_id, 'evt-mail.retry-' + meta.requestId);
     return { ok: true, msgId: rec.msg_id };
   };
 
@@ -649,7 +648,6 @@
     var optOut = U.bool(p && p.emailOptOut) ? 'Y' : '';
     Q.Repo.users.update(ctx.user.user_id, { email_optout: optOut, updated_at: U.isoNow() });
     Q.UserCache.clear(ctx.user.email);
-    Q.Audit.log(ctx, 'user.updateNotify', 'User', ctx.user.user_id, 'evt-user.notify-' + meta.requestId);
     return { emailOptOut: optOut === 'Y' };
   };
 

@@ -178,7 +178,6 @@
     if (P.isScoped(ctx) && !P.isAssignee(ctx, task.task_id)) U.fail('FORBIDDEN', 'Bạn không được giao công việc này.');
     if (task.status !== 'not_started') U.fail('CONFLICT', 'Công việc đã được bắt đầu.');
     Q.Repo.tasks.update(task.task_id, { status: 'in_progress', updated_at: U.isoNow() });
-    Q.Audit.log(ctx, 'task.start', 'Task', task.task_id, 'evt-task.start-' + meta.requestId);
     return { task: dtoOf(ctx, task.task_id) };
   };
 

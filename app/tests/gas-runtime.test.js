@@ -116,7 +116,8 @@ test('Luồng nghiệp vụ end-to-end trên Sheets giả lập: ghi đúng dòn
   assert.equal(b.f.sheets.TaskAssignees.rows[1][6], 'TRUE');          // bool lưu dạng TRUE/FALSE
   assert.equal(b.f.sheets.TaskUpdates.rows[1][2], 100);                // số nguyên
   const audit = b.f.sheets.AuditLogs.rows.slice(1).map((r) => r[3]);
-  for (const a of ['user.create', 'customer.create', 'task.create', 'task.assign', 'progress.submit', 'progress.approve', 'task.auto_complete']) assert.ok(audit.includes(a), a);
+  for (const a of ['user.create', 'customer.create', 'task.create', 'progress.submit', 'progress.approve', 'task.auto_complete']) assert.ok(audit.includes(a), a);
+  assert.equal(audit.includes('task.assign'), false, 'task.assign không còn ghi trùng AuditLogs');
 
   assert.equal(b.run('checkIntegrity().ok'), true);
   assert.equal(call(admin, 'admin.restore').error.code, 'NOT_ENABLED');
@@ -241,7 +242,7 @@ test('Env.flush() chạy bên trong khóa và installTriggers() tạo đủ trig
   b.run('installTriggers()');
   b.run('installTriggers()');
   const fns = b.f.triggers.map((t) => t.getHandlerFunction()).sort();
-  assert.deepEqual(fns, ['archiveOldLogs', 'buildDigest', 'cleanupSentGmail', 'dailyBackup', 'dailyHealth', 'dispatchMail', 'keepWarm', 'purgeNotifications']);
+  assert.deepEqual(fns, ['archiveOldLogs', 'buildDigest', 'cleanupSentGmail', 'dailyBackup', 'dailyHealth', 'dailyLogCleanup', 'dispatchMail', 'keepWarm', 'purgeNotifications']);
 });
 
 test('Tối ưu DB Sheets: cắt ô/cột thừa, cảnh báo công thức và lưu trữ công việc đã đóng kèm bảng con', () => {
@@ -316,4 +317,40 @@ test('JWT giả đúng dạng: số lần gọi tokeninfo bị chặn ở AUTH_F
   for (let i = 0; i < 25; i++) codes.push(b.post({ action: 'auth.me', idToken: forged(i) }).error.code);
   assert.equal(b.f.fetches() - n, b.Q.Config.AUTH_FAIL_PER_MIN);
   assert.equal(codes[24], 'TOO_MANY_REQUESTS');
+});
+
+test('dailyLogCleanup: xuất CSV lên Drive rồi xóa AuditLogs > 30 ngày & giữ 5 LoginLogs gần nhất/user', () => {
+  const b = boot();
+  b.Q.Setup.bootstrapDatabase();
+  const fixedNow = new Date('2026-12-12T18:00:00Z'); // 01:00 VN ngày 13/12
+  b.Q.Env.now = () => fixedNow;
+
+  // Chèn AuditLogs: 1 dòng cũ (>30 ngày) và 1 dòng mới (<30 ngày)
+  b.Q.Repo.audit.insert({ audit_id: 'AUD-OLD', actor_user_id: 'USR-001', actor_email_snapshot: 'a@b.vn', action: 'task.create', entity_type: 'Task', entity_id: 'TSK-1', request_or_event_key: 'k1', created_at: '2026-10-01T00:00:00Z' });
+  b.Q.Repo.audit.insert({ audit_id: 'AUD-NEW', actor_user_id: 'USR-001', actor_email_snapshot: 'a@b.vn', action: 'task.create', entity_type: 'Task', entity_id: 'TSK-2', request_or_event_key: 'k2', created_at: '2026-12-10T00:00:00Z' });
+
+  // Chèn 7 LoginLogs cho USR-001 -> phải giữ 5 bản mới nhất, xuất CSV 2 bản cũ nhất
+  for (let i = 1; i <= 7; i++) {
+    b.Q.Repo.loginLogs.insert({ login_id: 'LGN-00' + i, user_id: 'USR-001', email: 'boss@bank.vn', full_name: 'Admin', role_code: 'Admin', status: 'success', source: 'web', request_key: 'rk-' + i, created_at: '2026-12-0' + i + 'T08:00:00Z' });
+  }
+  b.Q.Env.flush();
+
+  // Nếu thiếu BACKUP_FOLDER_ID -> không xóa dữ liệu
+  const skipRes = b.Q.Setup.dailyLogCleanup();
+  assert.equal(skipRes.audit.skipped, 'missing_backup_folder');
+  assert.equal(b.f.sheets.AuditLogs.rows.length - 1, 2);
+  assert.equal(b.f.sheets.LoginLogs.rows.length - 1, 7);
+
+  // Khi Drive ghi CSV thành công -> xuất đủ dòng cũ và xóa khỏi DB
+  const files = {};
+  const okRes = b.Q.Setup.dailyLogCleanup({ driveWriter: (name, csv) => { files[name] = csv; } });
+  assert.equal(okRes.audit.exported, 1);
+  assert.equal(okRes.audit.kept, 1);
+  assert.equal(okRes.login.exported, 2);
+  assert.equal(okRes.login.kept, 5);
+  assert.ok(files['QLCV_AuditLogs_Archive_2026-12-13.csv'].includes('AUD-OLD'));
+  assert.ok(files['QLCV_LoginLogs_Archive_2026-12-13.csv'].includes('LGN-001'));
+  assert.ok(files['QLCV_LoginLogs_Archive_2026-12-13.csv'].includes('LGN-002'));
+  assert.equal(b.f.sheets.AuditLogs.rows.slice(1).filter((r) => r[0]).length, 1);
+  assert.equal(b.f.sheets.LoginLogs.rows.slice(1).filter((r) => r[0]).length, 5);
 });

@@ -44,7 +44,6 @@
         assignment_id: Q.Repo.assignments.nextId(), task_id: task.task_id, user_id: user.user_id,
         assignee_email_snapshot: user.email, assignment_role: role, assigned_at: U.isoNow(), active: true
       });
-      Q.Audit.log(ctx, 'task.assign', 'TaskAssignee', a.assignment_id, 'evt-task.assign-' + a.assignment_id);
       if (user.user_id !== ctx.user.user_id) {
         var shortTitle = Q.Notify.shortText ? Q.Notify.shortText(task.title, 50) : String(task.title || '').slice(0, 50);
         Q.Notify.send(user.user_id, 'task_assigned', a.assignment_id, 'Giao việc ' + task.task_code + ': ' + shortTitle);
