@@ -395,4 +395,35 @@ test('Tối ưu AuditLogs (nextIdTail + appendOnly không đọc cả bảng) v�
   assert.equal(res.ok, true, JSON.stringify(res.error));
   assert.match(res.data.login.loginId, /^LGN-\d{8}-[a-z0-9]{6}$/);
   assert.equal(b.f.sheets.LoginLogs.rows.length - 1, 1);
+
+  // Gọi trùng Q.Audit.log với cùng key 'rk-43' -> phải trúng CacheService ngay, 0 lần gọi getRange lên Sheets
+  let sheetReadsAfter = 0;
+  shAudit.getRange = (r, c, nr = 1, nc = 1) => { sheetReadsAfter++; return origGetRange(r, c, nr, nc); };
+  const dup = b.Q.Audit.log({ user: { user_id: 'USR-001', email: 'boss@bank.vn' } }, 'task.create', 'Task', 'TSK-2', 'rk-43');
+  assert.equal(dup, null);
+  assert.equal(sheetReadsAfter, 0, 'Khóa chống trùng phải được đưa vào cache ngay khi ghi');
+});
+
+test('dailyLogCleanup: giữ nhóm thao tác quản trị 365 ngày, nhóm thường giữ 30 ngày', () => {
+  const b = boot();
+  b.Q.Setup.bootstrapDatabase();
+  const fixedNow = new Date('2026-12-12T18:00:00Z'); // 01:00 VN ngày 13/12
+  b.Q.Env.now = () => fixedNow;
+
+  // Nghiệp vụ thường cũ 100 ngày -> xóa; quản trị cũ 100 ngày -> giữ; quản trị cũ 400 ngày -> xóa
+  b.Q.Repo.audit.insert({ audit_id: 'AUD-TASK-100D', actor_user_id: 'USR-001', actor_email_snapshot: 'a@b.vn', action: 'task.create', entity_type: 'Task', entity_id: 'TSK-1', request_or_event_key: 'k-t1', created_at: '2026-09-01T00:00:00Z' });
+  b.Q.Repo.audit.insert({ audit_id: 'AUD-ADM-100D', actor_user_id: 'USR-001', actor_email_snapshot: 'a@b.vn', action: 'user.update', entity_type: 'User', entity_id: 'USR-002', request_or_event_key: 'k-a1', created_at: '2026-09-01T00:00:00Z' });
+  b.Q.Repo.audit.insert({ audit_id: 'AUD-ADM-400D', actor_user_id: 'USR-001', actor_email_snapshot: 'a@b.vn', action: 'admin.backup', entity_type: 'System', entity_id: 'bak-1', request_or_event_key: 'k-a2', created_at: '2025-11-01T00:00:00Z' });
+  b.Q.Env.flush();
+
+  const files = {};
+  const res = b.Q.Setup.dailyLogCleanup({ driveWriter: (name, csv) => { files[name] = csv; } });
+  assert.equal(res.audit.kept, 1);
+  assert.equal(res.audit.exported, 2);
+  const csv = files['QLCV_AuditLogs_Archive_2026-12-13.csv'];
+  assert.ok(csv.includes('AUD-TASK-100D'));
+  assert.ok(csv.includes('AUD-ADM-400D'));
+  assert.ok(!csv.includes('AUD-ADM-100D'));
+  const keptIds = b.f.sheets.AuditLogs.rows.slice(1).filter((r) => r[0]).map((r) => r[0]);
+  assert.deepEqual(keptIds, ['AUD-ADM-100D']);
 });

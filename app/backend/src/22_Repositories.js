@@ -94,7 +94,7 @@
   Repo.audit.appendOnly = function (row) { return S().appendOnly('AuditLogs', row); };
   /** Tra khóa trong cửa sổ dòng gần nhất (K-10). Khóa cũ hơn cửa sổ coi như chưa ghi. */
   Repo.audit.recentByKey = function (key) {
-    var win = (Q.Config && Q.Config.AUDIT_DEDUP_WINDOW) || 2000;
+    var win = (Q.Config && Q.Config.AUDIT_DEDUP_WINDOW) || 300;
     var rows = Repo.audit.tail(win).items;
     for (var i = 0; i < rows.length; i++) if (rows[i].request_or_event_key === key) return rows[i];
     return null;
@@ -103,7 +103,7 @@
   Repo.loginLogs.tail = function (limit) { return S().readTail('LoginLogs', limit); };
   Repo.loginLogs.appendOnly = function (row) { return S().appendOnly('LoginLogs', row); };
   Repo.loginLogs.recentByKey = function (key) {
-    var win = (Q.Config && Q.Config.AUDIT_DEDUP_WINDOW) || 2000;
+    var win = (Q.Config && Q.Config.AUDIT_DEDUP_WINDOW) || 300;
     var rows = Repo.loginLogs.tail(win).items;
     for (var i = 0; i < rows.length; i++) if (rows[i].request_key === key) return rows[i];
     return null;

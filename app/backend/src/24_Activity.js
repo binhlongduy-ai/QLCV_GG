@@ -31,13 +31,19 @@
       if (Q.Audit.has(key)) return null;
       var idFn = Q.Repo.audit.nextIdTail || Q.Repo.audit.nextId;
       var insFn = Q.Repo.audit.appendOnly || Q.Repo.audit.insert;
-      return insFn({
+      var rec = insFn({
         audit_id: idFn(),
         actor_user_id: ctx.user.user_id,
         actor_email_snapshot: ctx.user.email,
         action: action, entity_type: entityType, entity_id: entityId,
         request_or_event_key: key, created_at: U.isoNow()
       });
+      if (rec) {
+        try {
+          Q.Env.cachePut(idempKey(key), JSON.stringify({ audit_id: rec.audit_id, entity_id: rec.entity_id }), (Q.Config && Q.Config.IDEMP_CACHE_SEC) || 21600);
+        } catch (e) { /* bỏ qua nếu CacheService lỗi */ }
+      }
+      return rec;
     }
   };
 

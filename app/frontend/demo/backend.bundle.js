@@ -14,8 +14,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Config = {
     APP: 'QLCV_CBTD',
     VERSION: '1.1.0',
-    BUILD_ID: '6d29306-20261206',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
-    AUDIT_DEDUP_WINDOW: 2000,      // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
+    BUILD_ID: 'cb0b14f-20261212',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
+    AUDIT_DEDUP_WINDOW: 300,       // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
     PAGE_SIZE_MAX: 100,
@@ -29,7 +29,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     CACHE_WARN_CHUNKS: 6,          // cảnh báo sớm khi bảng đạt số chunk này (trần MAX_CHUNKS = 8)
     IDEMP_CACHE_SEC: 21600,        // cache nhanh khóa chống ghi trùng (6 giờ)
     ARCHIVE_DAYS: 90,              // lưu trữ công việc đã đóng cũ hơn số ngày này
-    AUDIT_RETENTION_DAYS: 30,      // giữ AuditLogs tối đa 30 ngày trong DB (cũ hơn xuất CSV lên Drive rồi xóa)
+    AUDIT_RETENTION_DAYS: 30,      // giữ AuditLogs nghiệp vụ thường tối đa 30 ngày trong DB (cũ hơn xuất CSV lên Drive rồi xóa)
+    AUDIT_ADMIN_RETENTION_DAYS: 365, // giữ AuditLogs thao tác quản trị (user.*, audit.*, admin.*, mail.clearOutbox) tối đa 365 ngày trong DB
     LOGIN_KEEP_PER_USER: 5,        // giữ 5 lần đăng nhập gần nhất/user trong LoginLogs (cũ hơn xuất CSV lên Drive rồi xóa)
     TASK_ARCHIVE_DAYS: 90,         // lưu trữ công việc đã đóng (completed/archived) cũ hơn số ngày này
     MAIL_ARCHIVE_DAYS: 14,         // lưu trữ EmailOutbox đã xử lý xong (SENT/CANCELLED) cũ hơn số ngày này
@@ -2199,7 +2200,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Repo.audit.appendOnly = function (row) { return S().appendOnly('AuditLogs', row); };
   /** Tra khóa trong cửa sổ dòng gần nhất (K-10). Khóa cũ hơn cửa sổ coi như chưa ghi. */
   Repo.audit.recentByKey = function (key) {
-    var win = (Q.Config && Q.Config.AUDIT_DEDUP_WINDOW) || 2000;
+    var win = (Q.Config && Q.Config.AUDIT_DEDUP_WINDOW) || 300;
     var rows = Repo.audit.tail(win).items;
     for (var i = 0; i < rows.length; i++) if (rows[i].request_or_event_key === key) return rows[i];
     return null;
@@ -2208,7 +2209,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Repo.loginLogs.tail = function (limit) { return S().readTail('LoginLogs', limit); };
   Repo.loginLogs.appendOnly = function (row) { return S().appendOnly('LoginLogs', row); };
   Repo.loginLogs.recentByKey = function (key) {
-    var win = (Q.Config && Q.Config.AUDIT_DEDUP_WINDOW) || 2000;
+    var win = (Q.Config && Q.Config.AUDIT_DEDUP_WINDOW) || 300;
     var rows = Repo.loginLogs.tail(win).items;
     for (var i = 0; i < rows.length; i++) if (rows[i].request_key === key) return rows[i];
     return null;
@@ -2328,13 +2329,19 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       if (Q.Audit.has(key)) return null;
       var idFn = Q.Repo.audit.nextIdTail || Q.Repo.audit.nextId;
       var insFn = Q.Repo.audit.appendOnly || Q.Repo.audit.insert;
-      return insFn({
+      var rec = insFn({
         audit_id: idFn(),
         actor_user_id: ctx.user.user_id,
         actor_email_snapshot: ctx.user.email,
         action: action, entity_type: entityType, entity_id: entityId,
         request_or_event_key: key, created_at: U.isoNow()
       });
+      if (rec) {
+        try {
+          Q.Env.cachePut(idempKey(key), JSON.stringify({ audit_id: rec.audit_id, entity_id: rec.entity_id }), (Q.Config && Q.Config.IDEMP_CACHE_SEC) || 21600);
+        } catch (e) { /* bỏ qua nếu CacheService lỗi */ }
+      }
+      return rec;
     }
   };
 
@@ -5499,16 +5506,25 @@ function doGet(e) { return QLCV.doGet(e); }
 
   /**
    * Dọn tự động hằng ngày ngoài giờ (01:00):
-   * - AuditLogs: giữ 30 ngày (AUDIT_RETENTION_DAYS), quá hạn xuất CSV lên Drive rồi xóa.
+   * - AuditLogs: thao tác nghiệp vụ thường giữ 30 ngày (AUDIT_RETENTION_DAYS), thao tác quản trị giữ 365 ngày (AUDIT_ADMIN_RETENTION_DAYS); quá hạn xuất CSV lên Drive rồi xóa.
    * - LoginLogs: giữ 5 lần truy cập gần nhất mỗi user (LOGIN_KEEP_PER_USER), cũ hơn xuất CSV lên Drive rồi xóa.
    */
+  var ADMIN_AUDIT_ACTIONS = {
+    'user.create': 1, 'user.update': 1,
+    'audit.clear': 1,
+    'admin.reconcile': 1, 'admin.backup': 1,
+    'mail.clearOutbox': 1
+  };
+
   Setup.dailyLogCleanup = function (opts) {
     opts = opts || {};
     return Q.Env.lock(function () {
       var ss = book(), nowMs = Q.Env.now().getTime(), today = U.today();
       var auditDays = (Q.Config && Q.Config.AUDIT_RETENTION_DAYS) || 30;
+      var adminAuditDays = (Q.Config && Q.Config.AUDIT_ADMIN_RETENTION_DAYS) || 365;
       var keepPerUser = (Q.Config && Q.Config.LOGIN_KEEP_PER_USER) || 5;
       var auditCutoff = new Date(nowMs - auditDays * 86400000).toISOString();
+      var adminAuditCutoff = new Date(nowMs - adminAuditDays * 86400000).toISOString();
       var folderId = (opts.folderId !== undefined ? opts.folderId : (Q.Env.prop('BACKUP_FOLDER_ID') || '')).trim();
 
       function writeCsv(filename, csv) {
@@ -5552,11 +5568,13 @@ function doGet(e) { return QLCV.doGet(e); }
       }
 
       var auditRes = processTable('AuditLogs', function (vals, cols) {
-        var tsIdx = cols.indexOf('created_at');
+        var tsIdx = cols.indexOf('created_at'), actIdx = cols.indexOf('action');
         var kept = [], expired = [];
         vals.forEach(function (r) {
           var ts = String(r[tsIdx] || '');
-          if (ts && ts < auditCutoff) expired.push(r); else kept.push(r);
+          var act = String(r[actIdx] || '');
+          var cutoff = ADMIN_AUDIT_ACTIONS[act] ? adminAuditCutoff : auditCutoff;
+          if (ts && ts < cutoff) expired.push(r); else kept.push(r);
         });
         return { kept: kept, expired: expired };
       }, 'QLCV_AuditLogs_Archive');

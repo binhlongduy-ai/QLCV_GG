@@ -308,16 +308,25 @@
 
   /**
    * Dọn tự động hằng ngày ngoài giờ (01:00):
-   * - AuditLogs: giữ 30 ngày (AUDIT_RETENTION_DAYS), quá hạn xuất CSV lên Drive rồi xóa.
+   * - AuditLogs: thao tác nghiệp vụ thường giữ 30 ngày (AUDIT_RETENTION_DAYS), thao tác quản trị giữ 365 ngày (AUDIT_ADMIN_RETENTION_DAYS); quá hạn xuất CSV lên Drive rồi xóa.
    * - LoginLogs: giữ 5 lần truy cập gần nhất mỗi user (LOGIN_KEEP_PER_USER), cũ hơn xuất CSV lên Drive rồi xóa.
    */
+  var ADMIN_AUDIT_ACTIONS = {
+    'user.create': 1, 'user.update': 1,
+    'audit.clear': 1,
+    'admin.reconcile': 1, 'admin.backup': 1,
+    'mail.clearOutbox': 1
+  };
+
   Setup.dailyLogCleanup = function (opts) {
     opts = opts || {};
     return Q.Env.lock(function () {
       var ss = book(), nowMs = Q.Env.now().getTime(), today = U.today();
       var auditDays = (Q.Config && Q.Config.AUDIT_RETENTION_DAYS) || 30;
+      var adminAuditDays = (Q.Config && Q.Config.AUDIT_ADMIN_RETENTION_DAYS) || 365;
       var keepPerUser = (Q.Config && Q.Config.LOGIN_KEEP_PER_USER) || 5;
       var auditCutoff = new Date(nowMs - auditDays * 86400000).toISOString();
+      var adminAuditCutoff = new Date(nowMs - adminAuditDays * 86400000).toISOString();
       var folderId = (opts.folderId !== undefined ? opts.folderId : (Q.Env.prop('BACKUP_FOLDER_ID') || '')).trim();
 
       function writeCsv(filename, csv) {
@@ -361,11 +370,13 @@
       }
 
       var auditRes = processTable('AuditLogs', function (vals, cols) {
-        var tsIdx = cols.indexOf('created_at');
+        var tsIdx = cols.indexOf('created_at'), actIdx = cols.indexOf('action');
         var kept = [], expired = [];
         vals.forEach(function (r) {
           var ts = String(r[tsIdx] || '');
-          if (ts && ts < auditCutoff) expired.push(r); else kept.push(r);
+          var act = String(r[actIdx] || '');
+          var cutoff = ADMIN_AUDIT_ACTIONS[act] ? adminAuditCutoff : auditCutoff;
+          if (ts && ts < cutoff) expired.push(r); else kept.push(r);
         });
         return { kept: kept, expired: expired };
       }, 'QLCV_AuditLogs_Archive');

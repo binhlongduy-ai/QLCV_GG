@@ -12,8 +12,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Config = {
     APP: 'QLCV_CBTD',
     VERSION: '1.1.0',
-    BUILD_ID: '6d29306-20261206',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
-    AUDIT_DEDUP_WINDOW: 2000,      // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
+    BUILD_ID: 'cb0b14f-20261212',   // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
+    AUDIT_DEDUP_WINDOW: 300,       // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
     PAGE_SIZE_MAX: 100,
@@ -27,7 +27,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     CACHE_WARN_CHUNKS: 6,          // cảnh báo sớm khi bảng đạt số chunk này (trần MAX_CHUNKS = 8)
     IDEMP_CACHE_SEC: 21600,        // cache nhanh khóa chống ghi trùng (6 giờ)
     ARCHIVE_DAYS: 90,              // lưu trữ công việc đã đóng cũ hơn số ngày này
-    AUDIT_RETENTION_DAYS: 30,      // giữ AuditLogs tối đa 30 ngày trong DB (cũ hơn xuất CSV lên Drive rồi xóa)
+    AUDIT_RETENTION_DAYS: 30,      // giữ AuditLogs nghiệp vụ thường tối đa 30 ngày trong DB (cũ hơn xuất CSV lên Drive rồi xóa)
+    AUDIT_ADMIN_RETENTION_DAYS: 365, // giữ AuditLogs thao tác quản trị (user.*, audit.*, admin.*, mail.clearOutbox) tối đa 365 ngày trong DB
     LOGIN_KEEP_PER_USER: 5,        // giữ 5 lần đăng nhập gần nhất/user trong LoginLogs (cũ hơn xuất CSV lên Drive rồi xóa)
     TASK_ARCHIVE_DAYS: 90,         // lưu trữ công việc đã đóng (completed/archived) cũ hơn số ngày này
     MAIL_ARCHIVE_DAYS: 14,         // lưu trữ EmailOutbox đã xử lý xong (SENT/CANCELLED) cũ hơn số ngày này
