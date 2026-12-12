@@ -32,6 +32,12 @@ export function set(action, params, data) {
   store.set(keyOf(action, params), { ts: Date.now(), data, stale: false });
 }
 
+/** Đánh dấu cũ đúng một mục: lần mở sau vẫn hiện ngay nhưng sẽ tải lại ngầm. */
+export function markStale(action, params) {
+  const hit = store.get(keyOf(action, params));
+  if (hit) hit.stale = true;
+}
+
 export function invalidatePrefix(prefix) {
   for (const k of store.keys()) {
     if (k.startsWith(prefix)) store.delete(k);

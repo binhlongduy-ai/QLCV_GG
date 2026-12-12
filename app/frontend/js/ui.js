@@ -4,7 +4,7 @@
 
 import { newRequestId } from './ids.js';
 import {
-  h, clear, mount, Spinner, EmptyState, ErrorState, AsyncView, Pagination, toast as showToast,
+  h, clear, mount, Spinner, Skeleton, EmptyState, ErrorState, AsyncView, Pagination, toast as showToast,
   Dialog, confirm, FormDialog, Badge, Kpi
 } from './components/index.js';
 
@@ -97,10 +97,15 @@ export function listLoader(results, loader, render, opts = {}) {
 /**
  * Tải dữ liệu theo mô hình Stale-While-Revalidate (SWR):
  * Hiển thị ngay dữ liệu cache (nếu có) và âm thầm cập nhật khi mạng trả về dữ liệu mới khác bản cũ.
+ * Lần tải đầu (chưa có cache) luôn hiện khung xương, kể cả khi vùng chứa còn nội dung của màn hình trước.
+ * Các lần tải lại sau đó giữ nguyên nội dung đang hiện cho tới khi có dữ liệu mới.
+ * Chỉ kết quả của lần gọi reload() mới nhất được vẽ (bỏ kết quả muộn của lần gọi trước).
+ * opts.loading: tham số cho Skeleton ({ variant, rows }); bỏ trống thì dùng vòng xoay.
  */
 export function swrLoader(container, subscribe, render, opts = {}) {
   let seq = 0;
   let lastSig = null;
+  let everRendered = false;
   const reload = () => {
     const mySeq = ++seq;
     let hasRendered = false;
@@ -111,11 +116,12 @@ export function swrLoader(container, subscribe, render, opts = {}) {
       if (hasRendered && sig !== null && sig === lastSig) return;
       lastSig = sig;
       hasRendered = true;
+      everRendered = true;
       mount(container, render(data, reload));
     };
     const promise = Promise.resolve(subscribe(renderIfChanged));
-    if (!hasRendered && !(opts.keepPrevious !== false && container.childNodes.length)) {
-      mount(container, Spinner());
+    if (!hasRendered && (!everRendered || opts.keepPrevious === false)) {
+      mount(container, opts.loading ? Skeleton(opts.loading) : Spinner());
     }
     promise.catch((err) => {
       if (mySeq !== seq) return;

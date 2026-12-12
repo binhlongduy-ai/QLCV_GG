@@ -1,13 +1,16 @@
-import { h, mount, load, emptyState, pager, fmtDate, fmtDateTime, badge, confirmDialog, toast } from '../ui.js';
+import { h, mount, swrLoader, emptyState, pager, fmtDate, fmtDateTime, badge, confirmDialog, toast } from '../ui.js';
 import * as api from '../api.js';
+import * as cache from '../cache.js';
 import { approve, reject } from './shared.js';
 
 export async function reviewsView(app, root) {
   let page = 1;
   const isAdmin = app.me.role.code === 'Admin';
-  const run = () => load(root, () => api.callCached('progress.pending', { page, pageSize: 20 }, { ttl: 45000 }), (res, reload) => {
+  // Mở lại màn Chờ duyệt: hiện ngay danh sách đã lưu rồi cập nhật ngầm. Đổi trang gọi run() (= reload).
+  const run = swrLoader(root, (onData) => api.callSWR('progress.pending', { page, pageSize: 20 }, onData, { ttl: 45000 }), (res, reload) => {
     const done = (u) => (ok) => {
-      if (!ok) { reload(); return; }
+      // Lỗi (ví dụ báo cáo vừa được người khác duyệt): bỏ bản đã lưu và tải lại ngầm.
+      if (!ok) { cache.markStalePrefix('progress.'); reload(); return; }
       res.items = res.items.filter((x) => x.updateId !== u.updateId);
       res.total = Math.max(0, res.total - 1);
       if (!res.items.length && res.total > 0) reload();
@@ -43,5 +46,4 @@ export async function reviewsView(app, root) {
     }
     return renderList();
   }, { loading: { variant: 'cards', rows: 3 } });
-  await run();
 }

@@ -48,7 +48,8 @@ export async function dashboardView(app, root) {
   let orgUnit = canFilterUnit ? '' : (app.me.user.orgUnit || '');
   let assigneeUserId = '';
 
-  const render = () => swrLoader(root, (onData) => {
+  // Một bộ tải duy nhất cho cả màn hình: đổi bộ lọc gọi render() (= reload) nên kết quả muộn của bộ lọc cũ bị bỏ qua.
+  const render = swrLoader(root, (onData) => {
     const params = { ...(orgUnit ? { orgUnit } : {}), ...(assigneeUserId ? { assigneeUserId } : {}) };
     return api.callSWR('dashboard.overview', params, (res) => onData({ d: res.dashboard, dir: res.director }), { ttl: 45000 });
   }, ({ d, dir }, reload) => {
@@ -116,6 +117,4 @@ export async function dashboardView(app, root) {
     }
     return h('div', null, body);
   }, { loading: { variant: 'kpis', rows: 6 } });
-
-  await render();
 }

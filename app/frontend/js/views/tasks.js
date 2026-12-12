@@ -1,5 +1,6 @@
 import { h, mount, load, swrLoader, emptyState, pager, statusBadge, priorityBadge, mailStatusBadge, fmtDate, fmtDateTime, todayYmd, formDialog, confirmDialog, toast, L, lbl } from '../ui.js';
 import * as api from '../api.js';
+import * as cache from '../cache.js';
 import { opts, mapOptions, userLabel, updateItem, progressBar, ORG_UNITS, populateAssigneeFilter } from './shared.js';
 
 const MAIL_POLL_MS = 180000;
@@ -226,21 +227,51 @@ export async function taskNewView(app, root, p, query) {
 
 /* ---------- Chi tiết ---------- */
 export async function taskDetailView(app, root, [taskId]) {
-  await load(root, () => api.call('task.get', { taskId }), (d, reload) => {
-    const patchTask = (nextTask) => {
+  const detailKey = { taskId };
+  // Mở lại công việc đã xem: hiện ngay bản đã lưu, đồng thời tải bản mới ngầm (SWR).
+  swrLoader(root, (onData) => api.callSWR('task.get', detailKey, onData, { ttl: 30000 }), (d, reload) => {
+    // Cập nhật tại chỗ bằng dữ liệu máy chủ vừa trả về, không tải lại cả trang.
+    // revalidate=true: phần không có trong kết quả (lịch sử phân công, quyền thao tác) được tải lại ngầm, nội dung vẫn hiện.
+    const commit = (revalidate) => {
+      cache.set('task.get', detailKey, d);
+      if (revalidate) { cache.markStale('task.get', detailKey); reload(); }
+      else mount(root, renderDetail());
+    };
+    // Tải lại ngầm, giữ nội dung đang hiện (dùng sau lỗi hoặc khi kết quả không đủ để cập nhật tại chỗ).
+    const refresh = () => { cache.markStale('task.get', detailKey); reload(); };
+    const applyTask = (nextTask) => {
       d.task = nextTask;
       d.can.start = nextTask.status === 'not_started' && !nextTask.archived && d.can.start;
       d.can.archive = !nextTask.archived && app.can('task.update');
       d.can.restore = !!nextTask.archived && app.can('task.update');
-      mount(root, renderDetail());
     };
+    const patchTask = (nextTask) => { applyTask(nextTask); commit(false); };
+    let busy = false;
     const act = async (fn, okMsg, onOk) => {
+      if (busy) return;
+      busy = true;
+      // Khóa các nút hành động trong lúc gửi để không bấm lặp.
+      const btns = Array.from(root.querySelectorAll('.page-h .actions button'));
+      btns.forEach((b) => { b.disabled = true; });
       try {
         const res = await fn();
         if (okMsg) toast(okMsg, 'ok');
         if (onOk && res && res.task) { onOk(res.task); return; }
-      } catch (e) { toast(e.message, 'error'); }
-      reload();
+        refresh();
+      } catch (e) { toast(e.message, 'error'); refresh(); }
+      finally { busy = false; btns.forEach((b) => { b.disabled = false; }); }
+    };
+    const onSubmitted = (r) => {
+      if (!(r && r.update)) { refresh(); return; }
+      d.updates = [r.update, ...d.updates.filter((x) => x.updateId !== r.update.updateId)];
+      commit(false);
+    };
+    const onTaskChanged = (r) => { if (r && r.task) applyTask(r.task); commit(true); };
+    const onReviewed = (ok, r) => {
+      if (!(ok && r && r.update)) { refresh(); return; }
+      d.updates = d.updates.map((x) => (x.updateId === r.update.updateId ? r.update : x));
+      if (r.task) applyTask(r.task);
+      commit(true);
     };
 
     let detailMailTimer = null, detailPollCount = 0;
@@ -273,7 +304,8 @@ export async function taskDetailView(app, root, [taskId]) {
       if (!isMailActive(info)) stopDetailMailPoll();
     };
     const refreshDetailMail = async (force = false) => {
-      if (!root.isConnected) { stopDetailMailPoll(); return; }
+      // Dừng khi màn hình đã vẽ lại (mailBox cũ bị gỡ) hoặc người dùng đã rời trang.
+      if (!mailBox.isConnected) { stopDetailMailPoll(); return; }
       try {
         const r = await api.callCached('mail.status', { taskIds: [taskId] }, { ttl: 45000, force });
         applyDetailMail(r && r.items && r.items[taskId]);
@@ -288,14 +320,14 @@ export async function taskDetailView(app, root, [taskId]) {
           patchTask({ ...t, status: 'in_progress' });
           act(() => api.call('task.start', { taskId }), 'Đã chuyển sang Đang thực hiện', patchTask);
         } }, 'Bắt đầu thực hiện'),
-        can.submitProgress && h('button', { class: 'btn primary', onclick: () => submitProgress(t, reload) }, 'Gửi tiến độ'),
+        can.submitProgress && h('button', { class: 'btn primary', onclick: () => submitProgress(t, onSubmitted) }, 'Gửi tiến độ'),
         can.edit && h('button', { class: 'btn', onclick: () => editTask(t, patchTask) }, 'Sửa'),
-        can.transfer && h('button', { class: 'btn', onclick: () => transfer(t, reload) }, 'Chuyển giao người chính'),
-        can.edit && h('button', { class: 'btn', onclick: () => collaborator(t, reload) }, 'Người phối hợp'),
-        can.remind && h('button', { class: 'btn', onclick: () => remindTask(t, reload) }, 'Nhắc việc'),
+        can.transfer && h('button', { class: 'btn', onclick: () => transfer(t, onTaskChanged) }, 'Chuyển giao người chính'),
+        can.edit && h('button', { class: 'btn', onclick: () => collaborator(t, onTaskChanged) }, 'Người phối hợp'),
+        can.remind && h('button', { class: 'btn', onclick: () => remindTask(t, refresh) }, 'Nhắc việc'),
         can.archive && h('button', { class: 'btn', onclick: async () => { if (await confirmDialog('Lưu trữ công việc',
           'Công việc sẽ ẩn khỏi danh sách mặc định nhưng lịch sử vẫn được giữ.', 'Đồng ý')) act(() => api.call('task.archive', { taskId, archived: true }), 'Đã lưu trữ', patchTask); } }, 'Lưu trữ'),
-        can.restore && h('button', { class: 'btn primary', onclick: () => restoreTask(t, reload) }, 'Khôi phục')
+        can.restore && h('button', { class: 'btn primary', onclick: () => restoreTask(t, onTaskChanged) }, 'Khôi phục')
       ].filter(Boolean);
 
       const custContact = d.customerContact || null;
@@ -313,14 +345,15 @@ export async function taskDetailView(app, root, [taskId]) {
             cust.type === 'business' && { name: 'taxCode', label: 'Mã số thuế (MST)', type: 'text', maxlength: 20, value: cust.taxCode || '' }
           ].filter(Boolean),
           onSubmit: async (v, { requestId }) => {
-            await api.call('customer.quickUpdateContact', {
+            const r = await api.call('customer.quickUpdateContact', {
               customerId: cust.customerId,
               phone: v.phone,
               email: v.email || '',
               ...(cust.type === 'business' ? { taxCode: v.taxCode || '' } : {})
             }, { requestId });
             toast('Đã cập nhật SĐT/Email/MST khách hàng', 'ok');
-            reload();
+            if (!(r && r.customer && r.customer.phone === '0000000000')) d.customerContact = null;
+            commit(false);
           }
         });
       };
@@ -361,13 +394,13 @@ export async function taskDetailView(app, root, [taskId]) {
             h('ul', { class: 'plain' }, d.assignments.map((a) => h('li', { class: a.active ? '' : 'muted' },
               a.name + ' — ' + lbl(L.assign, a.role) + (a.active ? '' : ' (đã gỡ)') + ' · từ ' + fmtDateTime(a.assignedAt)))))),
         h('div', { class: 'card' }, h('h3', null, 'Lịch sử tiến độ'),
-          d.updates.length ? h('ol', { class: 'timeline' }, d.updates.map((u) => updateItem(app, u, reload)))
+          d.updates.length ? h('ol', { class: 'timeline' }, d.updates.map((u) => updateItem(app, u, onReviewed)))
             : emptyState('Chưa có báo cáo tiến độ.', can.submitProgress ? 'Bấm "Gửi tiến độ" để báo cáo kết quả.' : null)));
     }
     return renderDetail();
-  });
+  }, { loading: { variant: 'cards', rows: 3 } });
 
-  function submitProgress(t, reload) {
+  function submitProgress(t, onDone) {
     formDialog({
       title: 'Gửi báo cáo tiến độ', submitLabel: 'Gửi báo cáo', draftKey: 'progress_' + t.taskId,
       intro: 'Tiến độ là phần trăm lũy kế (0–100). Báo cáo sau khi gửi không thể sửa; cần bổ sung thì gửi báo cáo mới.',
@@ -375,7 +408,7 @@ export async function taskDetailView(app, root, [taskId]) {
         { name: 'progressPct', label: 'Tiến độ lũy kế', type: 'range', min: 0, max: 100, step: 1, value: t.approvedProgress, required: true },
         { name: 'narrative', label: 'Diễn giải kết quả', type: 'textarea', required: true, maxlength: 2000 }
       ],
-      onSubmit: async (v, { requestId }) => { await api.call('progress.submit', { taskId: t.taskId, progressPct: Number(v.progressPct), narrative: v.narrative }, { requestId }); toast('Đã gửi báo cáo, chờ KSV duyệt', 'ok'); reload(); }
+      onSubmit: async (v, { requestId }) => { const r = await api.call('progress.submit', { taskId: t.taskId, progressPct: Number(v.progressPct), narrative: v.narrative }, { requestId }); toast('Đã gửi báo cáo, chờ KSV duyệt', 'ok'); onDone(r); }
     });
   }
 
@@ -396,7 +429,7 @@ export async function taskDetailView(app, root, [taskId]) {
 
   async function pickUsers(params = {}) { return (await api.callCached('user.options', params, { ttl: 300000 })).items; }
 
-  function remindTask(t, reload) {
+  function remindTask(t, onDone) {
     formDialog({
       title: 'Nhắc việc / Cảnh báo tiến độ', submitLabel: 'Gửi nhắc việc',
       intro: `Gửi thông báo nhắc việc tới CBTD phụ trách và người phối hợp cho ${t.taskCode}.`,
@@ -406,34 +439,34 @@ export async function taskDetailView(app, root, [taskId]) {
         const smsTxt = r.smsSent ? `, ${r.smsSent} SMS` : '';
         toast(`Đã nhắc việc (${r.notified || 0} thông báo app, ${r.emailsSent || 0} email${smsTxt})`, 'ok');
         if (r.emailWarning) toast(r.emailWarning, 'info');
-        reload();
+        onDone(r);
       }
     });
   }
 
-  async function transfer(t, reload) {
+  async function transfer(t, onDone) {
     const primaryId = t.primary && t.primary.userId;
     const users = (await pickUsers({ primaryUserId: primaryId || '' })).filter((u) => !primaryId || u.userId !== primaryId);
     formDialog({
       title: 'Chuyển giao người phụ trách chính', submitLabel: 'Chuyển giao',
       intro: 'Chỉ chuyển giao cho KSV hoặc CBTD trong cùng đơn vị. Nếu người đó đang phối hợp, họ sẽ chuyển thành người chính.',
       fields: [{ name: 'newPrimaryUserId', label: 'Cán bộ nhận việc', type: 'select', required: true, options: opts(users, 'userId', userLabel, '— Chọn cán bộ —') }],
-      onSubmit: async (v, { requestId }) => { const r = await api.call('task.transfer', { taskId: t.taskId, newPrimaryUserId: v.newPrimaryUserId }, { requestId }); toast('Đã chuyển giao', 'ok'); if (r.emailWarning) toast(r.emailWarning, 'info'); reload(); }
+      onSubmit: async (v, { requestId }) => { const r = await api.call('task.transfer', { taskId: t.taskId, newPrimaryUserId: v.newPrimaryUserId }, { requestId }); toast('Đã chuyển giao', 'ok'); if (r.emailWarning) toast(r.emailWarning, 'info'); onDone(r); }
     });
   }
 
-  async function collaborator(t, reload) {
+  async function collaborator(t, onDone) {
     const primaryId = t.primary && t.primary.userId;
     const users = (await pickUsers({ mode: 'collaborator', primaryUserId: primaryId || '' })).filter((u) => !primaryId || u.userId !== primaryId);
     formDialog({
       title: 'Người phối hợp',
       intro: 'Danh sách gồm KSV/CBTD cùng đơn vị và toàn bộ cán bộ Thẩm Định.',
       fields: [{ name: 'userId', label: 'Cán bộ phối hợp', type: 'select', value: t.collaborator ? t.collaborator.userId : '', options: opts(users, 'userId', userLabel, '— Không có —') }],
-      onSubmit: async (v, { requestId }) => { const r = await api.call('task.setCollaborator', { taskId: t.taskId, userId: v.userId || null }, { requestId }); toast('Đã cập nhật', 'ok'); if (r.emailWarning) toast(r.emailWarning, 'info'); reload(); }
+      onSubmit: async (v, { requestId }) => { const r = await api.call('task.setCollaborator', { taskId: t.taskId, userId: v.userId || null }, { requestId }); toast('Đã cập nhật', 'ok'); if (r.emailWarning) toast(r.emailWarning, 'info'); onDone(r); }
     });
   }
 
-  async function restoreTask(t, reload) {
+  async function restoreTask(t, onDone) {
     const primaryId = t.primary && t.primary.userId;
     const [users, collabs] = await Promise.all([
       pickUsers({}),
@@ -455,7 +488,7 @@ export async function taskDetailView(app, root, [taskId]) {
           collaboratorUserId: v.collaboratorUserId || null
         }, { requestId });
         toast(res.restoredCustomer ? 'Đã khôi phục công việc và khách hàng tương ứng' : 'Đã khôi phục công việc', 'ok');
-        reload();
+        onDone(res);
       }
     });
   }

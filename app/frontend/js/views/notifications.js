@@ -1,4 +1,4 @@
-import { h, mount, load, emptyState, pager, fmtDateTime, toast } from '../ui.js';
+import { h, mount, swrLoader, emptyState, pager, fmtDateTime, toast } from '../ui.js';
 import * as api from '../api.js';
 import { openBroadcastDialog } from './shared.js';
 
@@ -17,7 +17,8 @@ export async function notificationsView(app, root) {
   let page = 1, unreadOnly = false;
   const canBroadcast = app.me && ['KSV', 'BGD', 'Admin'].includes(app.me.role.code);
 
-  const run = () => load(root, () => api.callCached('notification.list', { page, pageSize: 20, unreadOnly }, { ttl: 30000 }), (res, reload) => {
+  // Mở lại màn Thông báo: hiện ngay danh sách đã lưu rồi cập nhật ngầm. Đổi trang/bộ lọc gọi run() (= reload).
+  const run = swrLoader(root, (onData) => api.callSWR('notification.list', { page, pageSize: 20, unreadOnly }, onData, { ttl: 30000 }), (res, reload) => {
     function renderList() {
       return h('div', null,
         h('div', { class: 'page-h' }, h('h1', null, 'Thông báo'),
@@ -58,5 +59,4 @@ export async function notificationsView(app, root) {
     }
     return renderList();
   }, { loading: { variant: 'list', rows: 5 } });
-  await run();
 }

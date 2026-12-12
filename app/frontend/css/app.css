@@ -138,6 +138,14 @@ a.kpi{display:block;color:inherit;text-decoration:none} a.kpi:hover{text-decorat
 /* Toast */
 .toasts{position:fixed;right:max(1rem,env(safe-area-inset-right));bottom:max(1rem,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:.5rem;z-index:200;max-width:calc(100vw - 2rem)}
 .toast{display:flex;align-items:center;gap:.6rem} .toast-m{flex:1}
+/* Thanh trạng thái lưu (Đang lưu…/đang thử lại): giữa đáy màn hình, không che toast ở góc phải */
+.savebar{position:fixed;left:50%;transform:translateX(-50%);bottom:max(1rem,env(safe-area-inset-bottom));z-index:210;background:#22302a;color:#fff;padding:.5rem 1rem .5rem 2.1rem;border-radius:999px;box-shadow:var(--shadow);font-size:.92rem;max-width:calc(100vw - 2rem)}
+.savebar::before{content:"";position:absolute;left:.8rem;top:50%;width:.8rem;height:.8rem;margin-top:-.4rem;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:savespin .8s linear infinite}
+.savebar.warn{background:#8a5a00}
+.savebar[hidden]{display:none}
+@keyframes savespin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.savebar::before{animation:none}}
+@media print{.savebar{display:none!important}}
 .toast-a{background:none;border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:6px;padding:.2rem .5rem;cursor:pointer;font:inherit}
 .toast-x{background:none;border:0;color:#fff;font-size:1.2rem;line-height:1;cursor:pointer;padding:.1rem .3rem;opacity:.85}
 /* Hộp thoại: kích thước, dự phòng khi không có <dialog> */

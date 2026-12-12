@@ -97,7 +97,22 @@ let lastSlowToast = 0;
 api.onMeta((meta) => {
   if (meta && typeof meta.unread === 'number') updateBell(meta.unread);
 });
-api.onSlow(() => {
+// Thanh trạng thái lưu: một vùng role="status" cố định thay cho nhiều toast rời rạc khi lưu chậm hoặc đang thử lại.
+const savebar = h('div', { class: 'savebar', role: 'status', 'aria-live': 'polite', hidden: true });
+document.body.appendChild(savebar);
+let saving = false;
+function showSavebar(text, kind) {
+  savebar.textContent = text;
+  savebar.className = 'savebar' + (kind ? ' ' + kind : '');
+  savebar.hidden = false;
+}
+api.onSaving((on) => {
+  saving = on;
+  if (on) showSavebar('Đang lưu…');
+  else savebar.hidden = true;
+});
+api.onSlow((isWrite) => {
+  if (isWrite) { saving = true; showSavebar('Đang lưu… máy chủ Google phản hồi chậm, vui lòng đợi'); return; }
   if (Date.now() - lastSlowToast > 15000) {
     lastSlowToast = Date.now();
     toast('Máy chủ Google đang phản hồi chậm, vui lòng đợi…', 'info');
@@ -105,9 +120,11 @@ api.onSlow(() => {
 });
 api.onRetry((attempt, max, code) => {
   const msg = code === 'BUSY'
-    ? `Hệ thống đang bận, đang thử lại (${attempt}/${max})…`
+    ? `Máy chủ đang bận, đang thử lại (${attempt}/${max})…`
     : `Kết nối chập chờn, đang thử lại (${attempt}/${max})…`;
-  toast(msg, 'info');
+  // Đang có thao tác lưu: báo trên thanh trạng thái (không chồng toast); thao tác đọc: toast như cũ.
+  if (saving || code === 'BUSY') showSavebar(msg, 'warn');
+  else toast(msg, 'info');
 });
 
 function renderShell() {
@@ -222,6 +239,17 @@ function writeBootSnap(email, boot) {
     }
   } catch (e) { /* bỏ qua nếu đầy bộ nhớ */ }
 }
+/**
+ * Tải trước danh mục cho biểu mẫu, nhưng chỉ khi ứng dụng đã rảnh: không còn request nào đang chờ
+ * (lượt nạp ban đầu, màn hình đầu tiên) và trình duyệt rảnh. Bỏ qua nếu người dùng bật tiết kiệm dữ liệu.
+ */
+function schedulePrefetch(attempt = 0) {
+  if (!me) return;
+  try { if (navigator.connection && navigator.connection.saveData) return; } catch (e) { /* bỏ qua */ }
+  if (api.inflightCount() > 0 && attempt < 10) { setTimeout(() => schedulePrefetch(attempt + 1), 1500); return; }
+  const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 200));
+  idle(prefetchLookups, { timeout: 5000 });
+}
 function prefetchLookups() {
   if (!me) return;
   if (app.can('task.create') || app.can('task.update')) {
@@ -304,7 +332,7 @@ async function start() {
   clearInterval(bellTimer);
   // Mỗi lần đếm thông báo là một request riêng: thăm dò 5 phút/lần và bỏ qua nếu vừa có API đồng bộ meta.unread.
   bellTimer = setInterval(() => { if (!document.hidden && Date.now() - api.lastCallAt() > 240000) refreshBell(); }, 300000);
-  setTimeout(prefetchLookups, 500);
+  setTimeout(schedulePrefetch, 3000);
 }
 
 // PWA: đăng ký service worker (chỉ trên HTTPS hoặc localhost). Lỗi đăng ký không ảnh hưởng ứng dụng.

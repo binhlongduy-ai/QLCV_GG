@@ -14,12 +14,38 @@ const BUSY_WAITS = [800, 1600, 2500];
 let metaListener = null;
 let slowListener = null;
 let retryListener = null;
+let savingListener = null;
 let lastApiTime = 0;
+let inflight = 0;
+let pendingWrites = 0;
+let savingTimer = null;
+const SAVING_DELAY_MS = 2000;
 
 export function onMeta(fn) { metaListener = fn; }
 export function onSlow(fn) { slowListener = fn; }
 export function onRetry(fn) { retryListener = fn; }
+/** fn(true) khi có thao tác ghi chờ quá 2 giây; fn(false) khi mọi thao tác ghi đã xong. */
+export function onSaving(fn) { savingListener = fn; }
 export function lastCallAt() { return lastApiTime; }
+/** Số request đang chờ máy chủ (dùng để hoãn việc tải trước tới khi rảnh). */
+export function inflightCount() { return inflight; }
+
+function writeStarted() {
+  pendingWrites++;
+  if (pendingWrites === 1 && !savingTimer) {
+    savingTimer = setTimeout(() => {
+      savingTimer = null;
+      if (pendingWrites > 0 && savingListener) savingListener(true);
+    }, SAVING_DELAY_MS);
+  }
+}
+function writeFinished() {
+  pendingWrites = Math.max(0, pendingWrites - 1);
+  if (pendingWrites === 0) {
+    if (savingTimer) { clearTimeout(savingTimer); savingTimer = null; }
+    if (savingListener) savingListener(false);
+  }
+}
 
 export class ApiError extends Error {
   constructor(e) { super(e.message || 'Lỗi không xác định'); this.code = e.code || 'INTERNAL'; this.details = e.details || null; }
@@ -88,7 +114,7 @@ async function httpCall(body, isWrite) {
   let slowFired = false;
   const slowTimer = setTimeout(() => {
     slowFired = true;
-    if (slowListener) slowListener();
+    if (slowListener) slowListener(isWrite);
   }, 4500);
 
   try {
@@ -142,7 +168,15 @@ export async function call(action, params = {}, opts = {}) {
   if (!idToken) { auth.expire(); throw new ApiError({ code: 'UNAUTHENTICATED', message: 'Phiên đăng nhập đã hết hạn.' }); }
   const isWrite = WRITE_RE.test(action);
   const body = { action, params, requestId: opts.requestId || newRequestId(), idToken };
-  const res = isDemoMode() ? await demoCall(body) : await httpCall(body, isWrite);
+  inflight++;
+  if (isWrite) writeStarted();
+  let res;
+  try {
+    res = isDemoMode() ? await demoCall(body) : await httpCall(body, isWrite);
+  } finally {
+    inflight--;
+    if (isWrite) writeFinished();
+  }
   lastApiTime = Date.now();
   if (res && res.meta && metaListener) metaListener(res.meta);
   if (!res || !res.ok) {

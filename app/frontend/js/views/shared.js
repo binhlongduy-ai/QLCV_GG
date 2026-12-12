@@ -44,13 +44,13 @@ export async function approve(u, done, app) {
           }
         ],
         onSubmit: async (v, { requestId }) => {
-          await api.call('progress.review', {
+          const r = await api.call('progress.review', {
             updateId: u.updateId,
             decision: 'approve',
             collaboratorUserId: v.collaboratorUserId || null
           }, { requestId });
           toast('Đã duyệt tiến độ', 'ok');
-          done(true);
+          done(true, r);
         }
       });
       return;
@@ -59,7 +59,7 @@ export async function approve(u, done, app) {
   const msg = `Duyệt báo cáo tiến độ ${u.progressPct}% của ${u.submittedBy.name}?` +
     (u.progressPct === 100 ? ' Công việc sẽ tự động chuyển sang "Đã hoàn thành" và không thể mở lại.' : '');
   if (!(await confirmDialog('Duyệt tiến độ', msg, 'Duyệt'))) return;
-  try { await api.call('progress.review', { updateId: u.updateId, decision: 'approve' }); toast('Đã duyệt tiến độ', 'ok'); done(true); }
+  try { const r = await api.call('progress.review', { updateId: u.updateId, decision: 'approve' }); toast('Đã duyệt tiến độ', 'ok'); done(true, r); }
   catch (e) { toast(e.message, 'error'); done(false); }
 }
 
@@ -68,7 +68,7 @@ export function reject(u, done) {
     title: 'Từ chối báo cáo tiến độ', submitLabel: 'Từ chối',
     intro: 'Lý do sẽ được hiển thị cho cán bộ gửi báo cáo; báo cáo vẫn được lưu trong lịch sử.',
     fields: [{ name: 'comment', label: 'Lý do từ chối', type: 'textarea', required: true, maxlength: 1000 }],
-    onSubmit: async (v, { requestId }) => { await api.call('progress.review', { updateId: u.updateId, decision: 'reject', comment: v.comment }, { requestId }); toast('Đã từ chối báo cáo', 'ok'); done(true); }
+    onSubmit: async (v, { requestId }) => { const r = await api.call('progress.review', { updateId: u.updateId, decision: 'reject', comment: v.comment }, { requestId }); toast('Đã từ chối báo cáo', 'ok'); done(true, r); }
   });
 }
 
