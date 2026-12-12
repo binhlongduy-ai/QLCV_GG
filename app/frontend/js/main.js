@@ -338,23 +338,35 @@ async function start() {
 // PWA: đăng ký service worker (chỉ trên HTTPS hoặc localhost). Lỗi đăng ký không ảnh hưởng ứng dụng.
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   window.addEventListener('load', () => {
-    let notified = false;
-    const notifyUpdate = () => {
+    let notified = false, reloading = false;
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      reloading = true;
+      location.reload();
+    });
+    const notifyUpdate = (reg) => {
       if (notified) return;
       notified = true;
       toast('Đã có bản cập nhật mới.', {
         kind: 'info',
         duration: 0,
-        action: { label: 'Tải lại', onClick: () => location.reload() },
+        action: {
+          label: 'Tải lại',
+          onClick: () => {
+            if (reg && reg.waiting) reg.waiting.postMessage('SKIP_WAITING');
+            else location.reload();
+          }
+        },
       });
     };
     navigator.serviceWorker.register('sw.js').then((reg) => {
-      if (reg.waiting && navigator.serviceWorker.controller) notifyUpdate();
+      if (reg.waiting && navigator.serviceWorker.controller) notifyUpdate(reg);
       reg.addEventListener('updatefound', () => {
         const nw = reg.installing;
         if (!nw) return;
         nw.addEventListener('statechange', () => {
-          if (nw.state === 'installed' && navigator.serviceWorker.controller) notifyUpdate();
+          if (nw.state === 'installed' && navigator.serviceWorker.controller) notifyUpdate(reg);
         });
       });
     }).catch(() => {});

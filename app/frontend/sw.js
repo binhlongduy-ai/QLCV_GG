@@ -6,7 +6,7 @@
  *  - Tệp tĩnh cùng nguồn (js, css, biểu tượng): dùng bản lưu ngay, đồng thời tải bản mới cho lần sau.
  * Đổi VERSION khi phát hành để xóa bản lưu cũ.
  */
-const VERSION = 'qlcv-v34';
+const VERSION = 'qlcv-v35';
 const SHELL = [
   './', 'index.html', 'config.js', 'css/app.css', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
@@ -20,7 +20,13 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+  );
+});
+
+self.addEventListener('message', (e) => {
+  if (e.data === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', (e) => {
@@ -29,15 +35,13 @@ self.addEventListener('activate', (e) => {
     .then(() => self.clients.claim()));
 });
 
-const networkFirst = async (req) => {
+const cacheFirst = async (req) => {
   const cache = await caches.open(VERSION);
-  try {
-    const res = await fetch(req);
-    if (res.ok) cache.put(req, res.clone());
-    return res;
-  } catch (err) {
-    return (await cache.match(req)) || (req.mode === 'navigate' ? cache.match('index.html') : Promise.reject(err));
-  }
+  const hit = await cache.match(req);
+  if (hit) return hit;
+  const res = await fetch(req);
+  if (res.ok) cache.put(req, res.clone());
+  return res;
 };
 
 const staleWhileRevalidate = async (req) => {
@@ -52,5 +56,6 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;                         // ghi dữ liệu: không can thiệp
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;          // API, Google Sign-In: đi thẳng mạng
-  e.respondWith(staleWhileRevalidate(req));
+  if (url.pathname.endsWith('/config.js')) { e.respondWith(staleWhileRevalidate(req)); return; }
+  e.respondWith(cacheFirst(req));
 });
