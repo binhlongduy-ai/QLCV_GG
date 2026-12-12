@@ -62,7 +62,7 @@
 
     'audit.list': { fn: Q.AuditService.list },
     'audit.clear': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.AuditService.clear },
-    'login.record': { write: true, tables: ['Users', 'LoginLogs'], fn: Q.LoginService.record },
+    'login.record': { write: true, noLock: true, tables: ['Users', 'LoginLogs'], fn: Q.LoginService.record },
     'login.list': { fn: Q.LoginService.list },
     'admin.integrity': { fn: Q.IntegrityService.check },
     'admin.reconcile': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'AuditLogs'], fn: Q.IntegrityService.reconcile },

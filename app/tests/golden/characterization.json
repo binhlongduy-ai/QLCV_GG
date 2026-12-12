@@ -6398,7 +6398,7 @@
   "ok": true,
   "data": {
    "login": {
-    "loginId": "LGN-001",
+    "loginId": "LGN-20261013-uuid6",
     "userId": "USR-004",
     "email": "cbtd01@example.com",
     "fullName": "CBTD mẫu 01 (đã sửa)",
@@ -6421,7 +6421,7 @@
   "ok": true,
   "data": {
    "login": {
-    "loginId": "LGN-001",
+    "loginId": "LGN-20261013-uuid6",
     "userId": "USR-004",
     "email": "cbtd01@example.com",
     "fullName": "CBTD mẫu 01 (đã sửa)",
@@ -6443,7 +6443,7 @@
   "data": {
    "items": [
     {
-     "loginId": "LGN-001",
+     "loginId": "LGN-20261013-uuid6",
      "userId": "USR-004",
      "email": "cbtd01@example.com",
      "fullName": "CBTD mẫu 01 (đã sửa)",

@@ -192,9 +192,11 @@ function run(env) {
   return out;
 }
 
+const normLoginId = (x) => JSON.parse(JSON.stringify(x).replace(/LGN-\d{8}-[a-z0-9]{6}/g, 'LGN-20261013-uuid6'));
+
 test('kịch bản đặc trưng hành vi khớp golden (mọi action, cả nhánh lỗi và replay)', () => {
   const env = fresh();
-  const actual = plain(run(env));
+  const actual = normLoginId(plain(run(env)));
   if (process.env.UPDATE_GOLDEN === '1') {
     fs.mkdirSync(path.dirname(GOLDEN), { recursive: true });
     fs.writeFileSync(GOLDEN, JSON.stringify(actual, null, 1) + '\n', 'utf8');

@@ -48,7 +48,7 @@
         ctx = Q.Policy.build(user);
       }
       var data;
-      if (def.write) {
+      if (def.write && !def.noLock) {
         var postLock = [];
         data = Env.lock(function () {
           var lockT0 = Env.now().getTime();

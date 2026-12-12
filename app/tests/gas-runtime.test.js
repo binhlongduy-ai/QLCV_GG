@@ -354,3 +354,45 @@ test('dailyLogCleanup: xuất CSV lên Drive rồi xóa AuditLogs > 30 ngày & g
   assert.equal(b.f.sheets.AuditLogs.rows.slice(1).filter((r) => r[0]).length, 1);
   assert.equal(b.f.sheets.LoginLogs.rows.slice(1).filter((r) => r[0]).length, 5);
 });
+
+test('Tối ưu AuditLogs (nextIdTail + appendOnly không đọc cả bảng) và login.record (noLock bỏ qua ScriptLock)', () => {
+  const opts = { lockBusy: false };
+  const b = boot(opts);
+  b.Q.Setup.bootstrapDatabase();
+  const admTok = b.goodToken('adm-nolock', 'boss@bank.vn');
+
+  // Chèn sẵn 2 dòng AuditLogs (AUD-041, AUD-042) và đặt AUDIT_DEDUP_WINDOW = 1 để mô phỏng bảng lớn (> cửa sổ dedup)
+  b.Q.Config.AUDIT_DEDUP_WINDOW = 1;
+  b.Q.Repo.audit.insert({
+    audit_id: 'AUD-041', actor_user_id: 'USR-001', actor_email_snapshot: 'boss@bank.vn',
+    action: 'task.create', entity_type: 'Task', entity_id: 'TSK-0', request_or_event_key: 'rk-41',
+    created_at: '2026-12-12T00:59:00Z',
+  });
+  b.Q.Repo.audit.insert({
+    audit_id: 'AUD-042', actor_user_id: 'USR-001', actor_email_snapshot: 'boss@bank.vn',
+    action: 'task.create', entity_type: 'Task', entity_id: 'TSK-1', request_or_event_key: 'rk-42',
+    created_at: '2026-12-12T01:00:00Z',
+  });
+  b.Q.Env.flush();
+  b.Q.Store.reset();
+
+  // Theo dõi AuditLogs.getRange -> không được phép đọc toàn bảng (r===1 && nr>1) khi ghi log mới
+  const shAudit = b.f.sheets.AuditLogs;
+  const origGetRange = shAudit.getRange;
+  let auditFullReads = 0;
+  shAudit.getRange = (r, c, nr = 1, nc = 1) => {
+    if (r === 1 && nr > 1) auditFullReads++;
+    return origGetRange(r, c, nr, nc);
+  };
+  const entry = b.Q.Audit.log({ user: { user_id: 'USR-001', email: 'boss@bank.vn' } }, 'task.create', 'Task', 'TSK-2', 'rk-43');
+  b.Q.Env.flush();
+  assert.equal(auditFullReads, 0, 'Q.Audit.log không được đọc toàn bảng AuditLogs');
+  assert.equal(entry.audit_id, 'AUD-043', 'nextIdTail phải nối tiếp AUD-042 -> AUD-043');
+
+  // Bật lockBusy = true (mọi action có khóa đều bị timeout) -> login.record vẫn thành công nhờ noLock: true
+  opts.lockBusy = true;
+  const res = b.post({ action: 'login.record', idToken: admTok, requestId: 'req-login-nolock-1', params: { source: 'web' } });
+  assert.equal(res.ok, true, JSON.stringify(res.error));
+  assert.match(res.data.login.loginId, /^LGN-\d{8}-[a-z0-9]{6}$/);
+  assert.equal(b.f.sheets.LoginLogs.rows.length - 1, 1);
+});

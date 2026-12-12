@@ -349,6 +349,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
   Q.makeStore = function (driver) {
     var cache = {};
+    var tailSeq = {};
     var batch = null;   // nếu khác null: gom insert theo bảng và gộp update theo từng dòng cho tới commitBatch()
 
     function load(t) {
@@ -418,10 +419,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     }
 
     var S = {
-      reset: function () { cache = {}; batch = null; if (driver.reset) driver.reset(); },
+      reset: function () { cache = {}; tailSeq = {}; batch = null; if (driver.reset) driver.reset(); },
       resetTables: function (tables) {
         if (!Array.isArray(tables)) { S.reset(); return; }
-        tables.forEach(function (t) { delete cache[t]; });
+        tables.forEach(function (t) { delete cache[t]; delete tailSeq[t]; });
         batch = null;
       },
       beginBatch: function () { batch = { inserts: Object.create(null), updates: Object.create(null) }; },
@@ -550,6 +551,31 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       nextId: function (t) {
         var def = Q.Schema.tables[t];
         return def.prefix + '-' + U.pad(seqOfTable(t, load(t)) + 1, 3);
+      },
+      /** ID tiếp theo bằng readTail(1) cho bảng appendOnly (tránh đọc toàn bảng trên GAS). */
+      nextIdTail: function (t) {
+        if (cache[t] || !driver.readTail) return S.nextId(t);
+        var def = Q.Schema.tables[t];
+        if (tailSeq[t] === undefined) {
+          var tail = driver.readTail(t, 1);
+          var last = tail && tail.items && tail.items[0];
+          var n = (last && def.pk) ? seqOf(def, last[def.pk]) : null;
+          tailSeq[t] = n !== null ? n : (tail && typeof tail.total === 'number' ? tail.total : 0);
+        }
+        tailSeq[t] += 1;
+        return def.prefix + '-' + U.pad(tailSeq[t], 3);
+      },
+      /** Ghi thêm 1 dòng cho bảng appendOnly mà không đọc toàn bảng nếu cache chưa nạp. */
+      appendOnly: function (t, obj) {
+        if (cache[t]) return S.insert(t, obj);
+        var row = freeze(Q.Schema.normalize(t, obj));
+        if (batch) {
+          var list = batch.inserts[t] = batch.inserts[t] || [];
+          list.push({ index: -1, row: row });
+        } else {
+          driver.append(t, row);
+        }
+        return row;
       },
       count: function (t) { return load(t).rows.length; },
       readTail: function (t, limit) {
@@ -2169,6 +2195,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
   Repo.audit.byKey = function (key) { return Repo.audit.findBy('request_or_event_key', key)[0] || null; };
   Repo.audit.tail = function (limit) { return S().readTail('AuditLogs', limit); };
+  Repo.audit.nextIdTail = function () { return S().nextIdTail('AuditLogs'); };
+  Repo.audit.appendOnly = function (row) { return S().appendOnly('AuditLogs', row); };
   /** Tra khóa trong cửa sổ dòng gần nhất (K-10). Khóa cũ hơn cửa sổ coi như chưa ghi. */
   Repo.audit.recentByKey = function (key) {
     var win = (Q.Config && Q.Config.AUDIT_DEDUP_WINDOW) || 2000;
@@ -2178,6 +2206,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   };
 
   Repo.loginLogs.tail = function (limit) { return S().readTail('LoginLogs', limit); };
+  Repo.loginLogs.appendOnly = function (row) { return S().appendOnly('LoginLogs', row); };
   Repo.loginLogs.recentByKey = function (key) {
     var win = (Q.Config && Q.Config.AUDIT_DEDUP_WINDOW) || 2000;
     var rows = Repo.loginLogs.tail(win).items;
@@ -2294,11 +2323,13 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       return rec;
     },
     has: function (key) { return Q.Audit.find(key) !== null; },
-    /** Ghi thêm một dòng; trả null nếu khóa đã tồn tại. */
+    /** Ghi thêm một dòng; trả null nếu khóa đã tồn tại. Dùng readTail(1) + appendOnly để không đọc toàn bảng AuditLogs. */
     log: function (ctx, action, entityType, entityId, key) {
       if (Q.Audit.has(key)) return null;
-      return Q.Repo.audit.insert({
-        audit_id: Q.Repo.audit.nextId(),
+      var idFn = Q.Repo.audit.nextIdTail || Q.Repo.audit.nextId;
+      var insFn = Q.Repo.audit.appendOnly || Q.Repo.audit.insert;
+      return insFn({
+        audit_id: idFn(),
         actor_user_id: ctx.user.user_id,
         actor_email_snapshot: ctx.user.email,
         action: action, entity_type: entityType, entity_id: entityId,
@@ -3918,8 +3949,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     if (existing) return { login: dto(existing), replayed: true };
 
     var src = U.str(p.source || 'web', { field: 'source', label: 'Nguồn', max: 30 }) || 'web';
-    var rec = Q.Repo.loginLogs.insert({
-      login_id: Q.Repo.loginLogs.nextId(),
+    var loginId = 'LGN-' + U.today().replace(/-/g, '') + '-' + Q.Env.uuid().slice(0, 6);
+    var insFn = Q.Repo.loginLogs.appendOnly || Q.Repo.loginLogs.insert;
+    var rec = insFn({
+      login_id: loginId,
       user_id: ctx.user.user_id,
       email: ctx.user.email,
       full_name: ctx.user.full_name,
@@ -4972,7 +5005,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         ctx = Q.Policy.build(user);
       }
       var data;
-      if (def.write) {
+      if (def.write && !def.noLock) {
         var postLock = [];
         data = Env.lock(function () {
           var lockT0 = Env.now().getTime();
@@ -5114,7 +5147,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
     'audit.list': { fn: Q.AuditService.list },
     'audit.clear': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.AuditService.clear },
-    'login.record': { write: true, tables: ['Users', 'LoginLogs'], fn: Q.LoginService.record },
+    'login.record': { write: true, noLock: true, tables: ['Users', 'LoginLogs'], fn: Q.LoginService.record },
     'login.list': { fn: Q.LoginService.list },
     'admin.integrity': { fn: Q.IntegrityService.check },
     'admin.reconcile': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'AuditLogs'], fn: Q.IntegrityService.reconcile },

@@ -1,4 +1,4 @@
-import { h, mount, load, kpi, emptyState, statusBadge, priorityBadge, fmtDate, formDialog, toast, lbl, L } from '../ui.js';
+import { h, mount, swrLoader, kpi, emptyState, statusBadge, priorityBadge, fmtDate, formDialog, toast, lbl, L } from '../ui.js';
 import * as api from '../api.js';
 import { openBroadcastDialog, populateAssigneeFilter } from './shared.js';
 
@@ -48,10 +48,9 @@ export async function dashboardView(app, root) {
   let orgUnit = canFilterUnit ? '' : (app.me.user.orgUnit || '');
   let assigneeUserId = '';
 
-  const render = () => load(root, async () => {
+  const render = () => swrLoader(root, (onData) => {
     const params = { ...(orgUnit ? { orgUnit } : {}), ...(assigneeUserId ? { assigneeUserId } : {}) };
-    const { dashboard: d, director: dir } = await api.callCached('dashboard.overview', params, { ttl: 45000 });
-    return { d, dir };
+    return api.callSWR('dashboard.overview', params, (res) => onData({ d: res.dashboard, dir: res.director }), { ttl: 45000 });
   }, ({ d, dir }, reload) => {
     const k = d.kpis;
     const unitQs = canFilterUnit && orgUnit ? '&orgUnit=' + encodeURIComponent(orgUnit) : '';

@@ -26,11 +26,13 @@
       return rec;
     },
     has: function (key) { return Q.Audit.find(key) !== null; },
-    /** Ghi thêm một dòng; trả null nếu khóa đã tồn tại. */
+    /** Ghi thêm một dòng; trả null nếu khóa đã tồn tại. Dùng readTail(1) + appendOnly để không đọc toàn bảng AuditLogs. */
     log: function (ctx, action, entityType, entityId, key) {
       if (Q.Audit.has(key)) return null;
-      return Q.Repo.audit.insert({
-        audit_id: Q.Repo.audit.nextId(),
+      var idFn = Q.Repo.audit.nextIdTail || Q.Repo.audit.nextId;
+      var insFn = Q.Repo.audit.appendOnly || Q.Repo.audit.insert;
+      return insFn({
+        audit_id: idFn(),
         actor_user_id: ctx.user.user_id,
         actor_email_snapshot: ctx.user.email,
         action: action, entity_type: entityType, entity_id: entityId,

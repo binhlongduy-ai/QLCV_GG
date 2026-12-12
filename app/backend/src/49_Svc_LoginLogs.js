@@ -23,8 +23,10 @@
     if (existing) return { login: dto(existing), replayed: true };
 
     var src = U.str(p.source || 'web', { field: 'source', label: 'Nguồn', max: 30 }) || 'web';
-    var rec = Q.Repo.loginLogs.insert({
-      login_id: Q.Repo.loginLogs.nextId(),
+    var loginId = 'LGN-' + U.today().replace(/-/g, '') + '-' + Q.Env.uuid().slice(0, 6);
+    var insFn = Q.Repo.loginLogs.appendOnly || Q.Repo.loginLogs.insert;
+    var rec = insFn({
+      login_id: loginId,
       user_id: ctx.user.user_id,
       email: ctx.user.email,
       full_name: ctx.user.full_name,

@@ -1,4 +1,4 @@
-import { h, mount, load, listLoader, emptyState, pager, statusBadge, priorityBadge, fmtDate, formDialog, confirmDialog, badge, toast, L, lbl } from '../ui.js';
+import { h, mount, load, swrLoader, emptyState, pager, statusBadge, priorityBadge, fmtDate, formDialog, confirmDialog, badge, toast, L, lbl } from '../ui.js';
 import * as api from '../api.js';
 import { mapOptions, ORG_UNITS, populateAssigneeFilter } from './shared.js';
 
@@ -41,7 +41,7 @@ export async function customerListView(app, root) {
   const f = { q: '', type: '', status: '', orgUnit: '', assigneeUserId: '', page: 1 };
   const results = h('div');
   let timer;
-  const fetchPage = listLoader(results, () => api.callCached('customer.list', { q: f.q, type: f.type, status: f.status, orgUnit: f.orgUnit, assigneeUserId: f.assigneeUserId, page: f.page, pageSize: 20 }, { ttl: 60000 }), (res) =>
+  const fetchPage = swrLoader(results, (onData) => api.callSWR('customer.list', { q: f.q, type: f.type, status: f.status, orgUnit: f.orgUnit, assigneeUserId: f.assigneeUserId, page: f.page, pageSize: 20 }, onData, { ttl: 60000 }), (res) =>
       res.total ? h('div', null,
         h('table', { class: 'tbl rwd' }, h('thead', null, h('tr', null, ['Mã', 'Tên', 'Loại', 'Đơn vị', 'Nhóm'].map((x) => h('th', null, x)))),
           h('tbody', null, res.items.map((c) => h('tr', null,

@@ -25,6 +25,7 @@
 
   Q.makeStore = function (driver) {
     var cache = {};
+    var tailSeq = {};
     var batch = null;   // nếu khác null: gom insert theo bảng và gộp update theo từng dòng cho tới commitBatch()
 
     function load(t) {
@@ -94,10 +95,10 @@
     }
 
     var S = {
-      reset: function () { cache = {}; batch = null; if (driver.reset) driver.reset(); },
+      reset: function () { cache = {}; tailSeq = {}; batch = null; if (driver.reset) driver.reset(); },
       resetTables: function (tables) {
         if (!Array.isArray(tables)) { S.reset(); return; }
-        tables.forEach(function (t) { delete cache[t]; });
+        tables.forEach(function (t) { delete cache[t]; delete tailSeq[t]; });
         batch = null;
       },
       beginBatch: function () { batch = { inserts: Object.create(null), updates: Object.create(null) }; },
@@ -226,6 +227,31 @@
       nextId: function (t) {
         var def = Q.Schema.tables[t];
         return def.prefix + '-' + U.pad(seqOfTable(t, load(t)) + 1, 3);
+      },
+      /** ID tiếp theo bằng readTail(1) cho bảng appendOnly (tránh đọc toàn bảng trên GAS). */
+      nextIdTail: function (t) {
+        if (cache[t] || !driver.readTail) return S.nextId(t);
+        var def = Q.Schema.tables[t];
+        if (tailSeq[t] === undefined) {
+          var tail = driver.readTail(t, 1);
+          var last = tail && tail.items && tail.items[0];
+          var n = (last && def.pk) ? seqOf(def, last[def.pk]) : null;
+          tailSeq[t] = n !== null ? n : (tail && typeof tail.total === 'number' ? tail.total : 0);
+        }
+        tailSeq[t] += 1;
+        return def.prefix + '-' + U.pad(tailSeq[t], 3);
+      },
+      /** Ghi thêm 1 dòng cho bảng appendOnly mà không đọc toàn bảng nếu cache chưa nạp. */
+      appendOnly: function (t, obj) {
+        if (cache[t]) return S.insert(t, obj);
+        var row = freeze(Q.Schema.normalize(t, obj));
+        if (batch) {
+          var list = batch.inserts[t] = batch.inserts[t] || [];
+          list.push({ index: -1, row: row });
+        } else {
+          driver.append(t, row);
+        }
+        return row;
       },
       count: function (t) { return load(t).rows.length; },
       readTail: function (t, limit) {

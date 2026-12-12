@@ -94,12 +94,51 @@ export function listLoader(results, loader, render, opts = {}) {
   return AsyncView({ container: results, loader, render, keepPrevious: true, loading: opts.loading || { variant: 'list', rows: 5 } }).reload;
 }
 
+/**
+ * Tải dữ liệu theo mô hình Stale-While-Revalidate (SWR):
+ * Hiển thị ngay dữ liệu cache (nếu có) và âm thầm cập nhật khi mạng trả về dữ liệu mới khác bản cũ.
+ */
+export function swrLoader(container, subscribe, render, opts = {}) {
+  let seq = 0;
+  let lastSig = null;
+  const reload = () => {
+    const mySeq = ++seq;
+    let hasRendered = false;
+    const renderIfChanged = (data) => {
+      if (mySeq !== seq) return;
+      let sig = null;
+      try { sig = JSON.stringify(data); } catch (_) { sig = null; }
+      if (hasRendered && sig !== null && sig === lastSig) return;
+      lastSig = sig;
+      hasRendered = true;
+      mount(container, render(data, reload));
+    };
+    const promise = Promise.resolve(subscribe(renderIfChanged));
+    if (!hasRendered && !(opts.keepPrevious !== false && container.childNodes.length)) {
+      mount(container, Spinner());
+    }
+    promise.catch((err) => {
+      if (mySeq !== seq) return;
+      if (hasRendered) {
+        toast('Không thể làm mới dữ liệu: ' + (err && err.message ? err.message : err), 'warn');
+      } else {
+        mount(container, ErrorState({ message: err && err.message ? err.message : String(err), onRetry: reload }));
+      }
+    });
+    return promise;
+  };
+  reload();
+  return reload;
+}
+
 export function pager(res, onPage) {
   return Pagination({ page: res.page, pageSize: res.pageSize, total: res.total, onPage });
 }
 
 /* ---------- Toast ---------- */
-export function toast(msg, kind) { return showToast(msg, { kind: kind || 'info' }); }
+export function toast(msg, kind) {
+  return showToast(msg, typeof kind === 'object' && kind ? kind : { kind: kind || 'info' });
+}
 
 /* ---------- Hộp thoại ---------- */
 export function dialog({ title, body, actions }) { return Dialog({ title, body, actions }); }

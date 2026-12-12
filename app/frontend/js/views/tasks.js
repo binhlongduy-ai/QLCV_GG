@@ -1,4 +1,4 @@
-import { h, mount, load, listLoader, emptyState, pager, statusBadge, priorityBadge, mailStatusBadge, fmtDate, fmtDateTime, todayYmd, formDialog, confirmDialog, toast, L, lbl } from '../ui.js';
+import { h, mount, load, swrLoader, emptyState, pager, statusBadge, priorityBadge, mailStatusBadge, fmtDate, fmtDateTime, todayYmd, formDialog, confirmDialog, toast, L, lbl } from '../ui.js';
 import * as api from '../api.js';
 import { opts, mapOptions, userLabel, updateItem, progressBar, ORG_UNITS, populateAssigneeFilter } from './shared.js';
 
@@ -42,8 +42,8 @@ export async function taskListView(app, root, _p, query, afterRender) {
     } catch (e) { /* im lặng: không làm gián đoạn danh sách chính */ }
   };
 
-  const fetchPage = listLoader(results,
-    () => api.callCached('task.list', { q: f.q, status: f.status, priority: f.priority, orgUnit: f.orgUnit, assigneeUserId: f.assigneeUserId, overdue: f.overdue, mine: f.mine, page: f.page, pageSize: 20 }, { ttl: 45000 }),
+  const fetchPage = swrLoader(results,
+    (onData) => api.callSWR('task.list', { q: f.q, status: f.status, priority: f.priority, orgUnit: f.orgUnit, assigneeUserId: f.assigneeUserId, overdue: f.overdue, mine: f.mine, page: f.page, pageSize: 20 }, onData, { ttl: 45000 }),
     (res) => renderResults(res));
   const set = (k, v) => { f[k] = v; f.page = 1; fetchPage(); };
 

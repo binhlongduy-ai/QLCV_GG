@@ -6,9 +6,9 @@
  *  - Tệp tĩnh cùng nguồn (js, css, biểu tượng): dùng bản lưu ngay, đồng thời tải bản mới cho lần sau.
  * Đổi VERSION khi phát hành để xóa bản lưu cũ.
  */
-const VERSION = 'qlcv-v32';
+const VERSION = 'qlcv-v33';
 const SHELL = [
-  './', 'index.html', 'css/app.css', 'manifest.webmanifest',
+  './', 'index.html', 'config.js', 'css/app.css', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   'js/main.js', 'js/api.js', 'js/auth.js', 'js/cache.js', 'js/export.js', 'js/ids.js', 'js/ui.js',
   'js/components/async-view.js', 'js/components/button.js', 'js/components/data-list.js',
@@ -52,6 +52,5 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;                         // ghi dữ liệu: không can thiệp
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;          // API, Google Sign-In: đi thẳng mạng
-  if (req.mode === 'navigate' || url.pathname.endsWith('/config.js')) { e.respondWith(networkFirst(req)); return; }
   e.respondWith(staleWhileRevalidate(req));
 });
