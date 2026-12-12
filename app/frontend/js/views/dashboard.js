@@ -12,6 +12,7 @@ function remindDialog(t, onDone) {
       const r = await api.call('task.remind', { taskId: t.taskId, note: v.note }, { requestId });
       const smsTxt = r.smsSent ? `, ${r.smsSent} SMS` : '';
       toast(`Đã nhắc việc (${r.notified || 0} thông báo app, ${r.emailsSent || 0} email${smsTxt})`, 'ok');
+      if (r.emailWarning) toast(r.emailWarning, 'info');
       onDone && onDone();
     }
   });

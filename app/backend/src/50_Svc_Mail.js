@@ -474,6 +474,9 @@
 
     // 3) Cảnh báo quản trị viên khi quota còn thấp (tối đa 1 lần/ngày; gửi MailApp ngoài khóa ghi).
     var quotaAfter = Q.Env.quotaLeft ? Q.Env.quotaLeft() : quota;
+    if (quotaAfter !== null && quotaAfter !== undefined && Q.Env.cachePut) {
+      try { Q.Env.cachePut('mail:quota_last', JSON.stringify({ quotaLeft: quotaAfter, at: U.isoNow() }), 86400); } catch (e) { /* bỏ qua */ }
+    }
     if (mode !== 'DRYRUN' && quotaAfter !== null && quotaAfter < cfg.alertAt) {
       var adminEmail = cfgStr('ADMIN_EMAIL', '');
       var alertKey = 'ADMIN_ALERT|' + compactYmd(todayVn);
@@ -573,6 +576,17 @@
       quota = Q.Env.quotaLeft ? Q.Env.quotaLeft() : null;
     } catch (e) {
       quota = null;
+    }
+    if (quota !== null && quota !== undefined && Q.Env.cachePut) {
+      try { Q.Env.cachePut('mail:quota_last', JSON.stringify({ quotaLeft: quota, at: U.isoNow() }), 86400); } catch (e) { /* bỏ qua */ }
+    } else if (quota === null && Q.Env.cacheGet) {
+      try {
+        var cachedQuota = Q.Env.cacheGet('mail:quota_last');
+        if (cachedQuota) {
+          var parsedQ = JSON.parse(cachedQuota);
+          if (parsedQ && typeof parsedQ.quotaLeft === 'number') quota = parsedQ.quotaLeft;
+        }
+      } catch (e) { /* bỏ qua */ }
     }
     return {
       quotaLeft: quota,

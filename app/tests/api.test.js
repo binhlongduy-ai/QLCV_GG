@@ -982,4 +982,18 @@ test('Lọc theo CBTD theo đơn vị (user.options filter, customer.list, dashb
   assert.equal(qUpd.customer.taxCode, '0101234567');
   // Sau khi đã có SĐT thật, CBTD không tự sửa lại được nữa
   err(call(C1, 'customer.quickUpdateContact', { customerId: custDef.customerId, phone: '0987654321' }), 'FORBIDDEN');
+
+  // Cảnh báo emailWarning khi người nhận tắt Email tự động + fallback quota cho admin.mailStats
+  ok(call(C1, 'user.updateNotify', { emailOptOut: true }));
+  const tWarn = ok(call(KSV, 'task.create', { customerId: 'CUS-001', title: 'Việc cảnh báo tắt email', dueAt: dueIn(2), primaryUserId: 'USR-004' }));
+  assert.ok(tWarn.emailWarning && tWarn.emailWarning.includes('tắt nhận Email'));
+  Q.Env.cachePut('mail:quota_last', JSON.stringify({ quotaLeft: 77, at: '2026-12-12T00:00:00Z' }), 3600);
+  const origQuota = Q.Env.quotaLeft;
+  Q.Env.quotaLeft = () => null;
+  try {
+    const ms = ok(call(ADMIN, 'admin.mailStats', {}));
+    assert.equal(ms.quotaLeft, 77);
+  } finally {
+    Q.Env.quotaLeft = origQuota;
+  }
 });

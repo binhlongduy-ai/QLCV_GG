@@ -9,17 +9,21 @@
 
   Q.Assignments = {
     /**
-     * Những người cần được thông báo khi có tiến độ chờ duyệt: KSV cùng đơn vị (nếu không có thì mọi KSV) + Admin.
-     * Không gồm chính người gửi.
+     * Những người cần được thông báo khi có tiến độ chờ duyệt ("người có trách nhiệm trong cùng đơn vị"):
+     * - Mọi KSV đang hoạt động cùng đơn vị (org_unit) với người gửi báo cáo.
+     * - Nếu đơn vị đó không có KSV nào đang hoạt động: mọi Admin đang hoạt động (để không bỏ sót).
+     * - Không bao giờ gửi sang KSV của đơn vị khác; không gồm chính người gửi.
+     * Người được giao trong công việc (kể cả người phối hợp Thẩm Định) được thông báo riêng tại use case.
      */
     reviewersFor: function (submitter) {
-      var roleByCode = {};
-      Q.Repo.roles.all().forEach(function (r) { roleByCode[r.code] = r.role_id; });
-      var active = Q.Repo.users.all().filter(function (u) { return u.status === 'active' && u.user_id !== submitter.user_id; });
-      var ksv = active.filter(function (u) { return u.role_id === roleByCode.KSV; });
-      var sameUnit = ksv.filter(function (u) { return u.org_unit === submitter.org_unit; });
-      var admins = active.filter(function (u) { return u.role_id === roleByCode.Admin; });
-      return (sameUnit.length ? sameUnit : ksv).concat(admins);
+      var ksvRoleId = Q.Repo.roles.idByCode('KSV');
+      var adminRoleId = Q.Repo.roles.idByCode('Admin');
+      var others = Q.Repo.users.all().filter(function (u) { return u.status === 'active' && u.user_id !== submitter.user_id; });
+      var unitKsv = others.filter(function (u) {
+        return u.role_id === ksvRoleId && Q.Policy.sameUnit(u.org_unit, submitter.org_unit);
+      });
+      if (unitKsv.length) return unitKsv;
+      return others.filter(function (u) { return u.role_id === adminRoleId; });
     },
 
     activeOf: function (taskId) { return Q.Repo.assignments.activeForTask(taskId); },

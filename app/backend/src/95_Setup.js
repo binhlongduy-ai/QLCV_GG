@@ -184,7 +184,7 @@
     ScriptApp.newTrigger('cleanupSentGmail').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(4).create();
     ScriptApp.newTrigger('purgeNotifications').timeBased().everyDays(1).atHour(4).nearMinute(10).create();
     ScriptApp.newTrigger('buildDigest').timeBased().everyDays(1).atHour(7).nearMinute(45).create();
-    ScriptApp.newTrigger('dispatchMail').timeBased().everyMinutes(10).create();
+    ScriptApp.newTrigger('dispatchMail').timeBased().everyMinutes(5).create();
     ScriptApp.newTrigger('dailyHealth').timeBased().everyDays(1).atHour(22).create();
   };
 

@@ -7,6 +7,12 @@
   var U = Q.Util, P = Q.Policy, E = Q.Enums, L = Q.Config.LIMITS, D = Q.Domain;
 
   function dtoOf(ctx, taskId) { return Q.Presenters.tasks(ctx, [Q.Repo.tasks.find(taskId)])[0]; }
+  function optOutWarning(users) {
+    var names = (users || []).filter(function (u) {
+      return u && String(u.email_optout || '').toUpperCase() === 'Y';
+    }).map(function (u) { return u.full_name; });
+    return names.length ? ('Lưu ý: ' + names.join(', ') + ' đang tắt nhận Email tự động.') : '';
+  }
 
   var T = Q.TaskService = {};
 
@@ -133,7 +139,10 @@
     Q.Assignments.addAssignment(ctx, task, primary, 'primary');
     if (collab) Q.Assignments.addAssignment(ctx, task, collab, 'collaborator');
     if (Q.MailService) Q.MailService.enqueueAssign(ctx, task, primary, collab, { versionTag: 'v1' });
-    return { task: dtoOf(ctx, task.task_id), replayed: false };
+    var resCreate = { task: dtoOf(ctx, task.task_id), replayed: false };
+    var warnCreate = optOutWarning([primary, collab]);
+    if (warnCreate) resCreate.emailWarning = warnCreate;
+    return resCreate;
   };
 
   /** Sửa thông tin công việc; "hoàn thành" không đặt được bằng tay (R8). Hỗ trợ khóa lạc quan (K-16). */
@@ -203,7 +212,10 @@
       var colAfter = D.Assignment.collaboratorOf(activeAfter);
       Q.MailService.enqueueAssign(ctx, upTask, next, colAfter ? Q.Repo.users.find(colAfter.user_id) : null, { versionTag: upTask.updated_at });
     }
-    return { task: dtoOf(ctx, task.task_id), replayed: false };
+    var resTr = { task: dtoOf(ctx, task.task_id), replayed: false };
+    var warnTr = optOutWarning([next]);
+    if (warnTr) resTr.emailWarning = warnTr;
+    return resTr;
   };
 
   /** Đặt hoặc gỡ người phối hợp (một người tối đa). */
@@ -227,7 +239,10 @@
     var upCol = Q.Repo.tasks.update(task.task_id, { updated_at: U.isoNow() });
     Q.Audit.log(ctx, 'task.update', 'Task', task.task_id, 'evt-task.collab-' + meta.requestId);
     if (Q.MailService && next && primaryUser) Q.MailService.enqueueAssign(ctx, upCol, primaryUser, next, { versionTag: upCol.updated_at });
-    return { task: dtoOf(ctx, task.task_id) };
+    var resCol = { task: dtoOf(ctx, task.task_id) };
+    var warnCol = optOutWarning([next]);
+    if (warnCol) resCol.emailWarning = warnCol;
+    return resCol;
   };
 
   /** Lưu trữ / khôi phục (không xóa cứng). Khi khôi phục: giữ trạng thái & tiến độ cuối, cho phép giao lại CBTD và đồng thời khôi phục khách hàng nếu đang lưu trữ. */
@@ -362,7 +377,7 @@
     }
 
     Q.Audit.log(ctx, 'task.remind', 'Task', task.task_id, key);
-    return {
+    var resRem = {
       notified: sent,
       emailsSent: mailRes.queued,
       queuedEmails: mailRes.queued,
@@ -372,5 +387,8 @@
       smsStatus: smsRes.smsStatus,
       replayed: false
     };
+    var warnRem = optOutWarning(mailUsers);
+    if (warnRem) resRem.emailWarning = warnRem;
+    return resRem;
   };
 })(QLCV);

@@ -168,6 +168,7 @@ export async function taskNewView(app, root, p, query) {
           const r = await api.call('task.create', { customerId: v.customerId, title: v.title, description: v.description, priority: v.priority,
             dueAt: v.dueAt, primaryUserId: v.primaryUserId || undefined, collaboratorUserId: scoped ? undefined : (v.collaboratorUserId || undefined) }, { requestId });
           toast('Đã tạo công việc ' + r.task.taskCode, 'ok');
+          if (r.emailWarning) toast(r.emailWarning, 'info');
           app.go('#/tasks/' + r.task.taskId);
         }
       });
@@ -404,6 +405,7 @@ export async function taskDetailView(app, root, [taskId]) {
         const r = await api.call('task.remind', { taskId: t.taskId, note: v.note }, { requestId });
         const smsTxt = r.smsSent ? `, ${r.smsSent} SMS` : '';
         toast(`Đã nhắc việc (${r.notified || 0} thông báo app, ${r.emailsSent || 0} email${smsTxt})`, 'ok');
+        if (r.emailWarning) toast(r.emailWarning, 'info');
         reload();
       }
     });
@@ -416,7 +418,7 @@ export async function taskDetailView(app, root, [taskId]) {
       title: 'Chuyển giao người phụ trách chính', submitLabel: 'Chuyển giao',
       intro: 'Chỉ chuyển giao cho KSV hoặc CBTD trong cùng đơn vị. Nếu người đó đang phối hợp, họ sẽ chuyển thành người chính.',
       fields: [{ name: 'newPrimaryUserId', label: 'Cán bộ nhận việc', type: 'select', required: true, options: opts(users, 'userId', userLabel, '— Chọn cán bộ —') }],
-      onSubmit: async (v, { requestId }) => { await api.call('task.transfer', { taskId: t.taskId, newPrimaryUserId: v.newPrimaryUserId }, { requestId }); toast('Đã chuyển giao', 'ok'); reload(); }
+      onSubmit: async (v, { requestId }) => { const r = await api.call('task.transfer', { taskId: t.taskId, newPrimaryUserId: v.newPrimaryUserId }, { requestId }); toast('Đã chuyển giao', 'ok'); if (r.emailWarning) toast(r.emailWarning, 'info'); reload(); }
     });
   }
 
@@ -427,7 +429,7 @@ export async function taskDetailView(app, root, [taskId]) {
       title: 'Người phối hợp',
       intro: 'Danh sách gồm KSV/CBTD cùng đơn vị và toàn bộ cán bộ Thẩm Định.',
       fields: [{ name: 'userId', label: 'Cán bộ phối hợp', type: 'select', value: t.collaborator ? t.collaborator.userId : '', options: opts(users, 'userId', userLabel, '— Không có —') }],
-      onSubmit: async (v, { requestId }) => { await api.call('task.setCollaborator', { taskId: t.taskId, userId: v.userId || null }, { requestId }); toast('Đã cập nhật', 'ok'); reload(); }
+      onSubmit: async (v, { requestId }) => { const r = await api.call('task.setCollaborator', { taskId: t.taskId, userId: v.userId || null }, { requestId }); toast('Đã cập nhật', 'ok'); if (r.emailWarning) toast(r.emailWarning, 'info'); reload(); }
     });
   }
 
