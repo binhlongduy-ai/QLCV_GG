@@ -265,7 +265,8 @@ export async function adminAuditView(app, root) {
     }
   };
   mount(root, h('div', null, h('div', { class: 'page-h' }, h('h1', null, 'Quản trị'),
-    h('div', { class: 'actions' }, ...exportButtons('audit', () => ({ action: f.action, from: f.from, to: f.to })))), tabs('audit'),
+    h('div', { class: 'actions' }, ...exportButtons('audit', () => ({ action: f.action, from: f.from, to: f.to })),
+      h('button', { class: 'btn sm danger', onclick: (e) => clearAuditLogs(e.currentTarget) }, 'Xóa nhật ký'))), tabs('audit'),
     h('p', { class: 'muted sm' }, 'Nhật ký chỉ được ghi thêm; không có thao tác sửa hay xóa. Không chứa dữ liệu khách hàng, token hay mật khẩu.'),
     h('div', { class: 'filters' },
       h('label', { class: 'filter' }, h('span', null, 'Hành động'), h('select', { onchange: set('action') }, [h('option', { value: '' }, 'Tất cả'), ...Object.entries(L.audit).map(([k, v]) => h('option', { value: k }, v))])),
@@ -416,7 +417,7 @@ export async function adminSystemView(app, root) {
         h('p', { class: 'muted' }, 'Hệ thống tự sao lưu hằng ngày (nếu đã cài trigger). Bạn có thể sao lưu thủ công ngay bây giờ.'),
         h('div', { class: 'actions' },
           h('button', { class: 'btn primary', onclick: () => run('admin.backup', (r) => r.enabled === false ? r.message : 'Đã tạo bản sao lưu ' + r.name) }, 'Sao lưu ngay')),
-        h('p', { class: 'muted sm' }, 'Các công cụ bảo trì nhạy cảm (Khôi phục, Vá duyệt dở, Xóa nhật ký, Lưu trữ & Xóa EmailOutbox) đang tạm khóa trên Live để giảm tải và bảo toàn dữ liệu.')),
+        h('p', { class: 'muted sm' }, 'Các công cụ bảo trì nhạy cảm (Khôi phục, Vá duyệt dở, Lưu trữ & Xóa EmailOutbox) đang tạm khóa trên Live để giảm tải và bảo toàn dữ liệu.')),
       exportCard(),
       h('div', { class: 'card' }, h('h3', null, 'Phiên bản'), h('p', null, `Máy chủ ${app.me.version}${app.me.buildId ? ' (' + app.me.buildId + ')' : ''} · ngày hệ thống ${app.me.today}`)));
   });

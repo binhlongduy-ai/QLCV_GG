@@ -963,7 +963,7 @@ test('Lọc theo CBTD theo đơn vị (user.options filter, customer.list, dashb
   const prevRuntime = Q.Env.runtime;
   Q.Env.runtime = 'gas';
   try {
-    ['admin.restore', 'admin.reconcile', 'admin.mailClear', 'audit.clear'].forEach((act) => {
+    ['admin.restore', 'admin.reconcile', 'admin.mailClear'].forEach((act) => {
       err(call(ADMIN, act, {}), 'NOT_ENABLED');
     });
   } finally {

@@ -63,7 +63,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     HEALTH_KEEP_ROWS: 400,         // số dòng SYS_HEALTH giữ lại (~1 năm làm việc)
     LOCK_TEST_TOOLS: true,         // khóa công cụ test/benchmark/seed trên môi trường Live
     ENABLE_PERF_RECORD: false,     // tắt ghi Perf.record trên mỗi request để giảm tải Live (vẫn giữ ERROR_LOG)
-    LOCKED_ACTIONS: { 'admin.restore': 1, 'admin.reconcile': 1, 'admin.mailClear': 1, 'audit.clear': 1 },
+    LOCKED_ACTIONS: { 'admin.restore': 1, 'admin.reconcile': 1, 'admin.mailClear': 1 },
     LIMITS: { title: 200, description: 2000, narrative: 2000, comment: 1000, name: 200, phone: 20, org: 100 }
   };
 
