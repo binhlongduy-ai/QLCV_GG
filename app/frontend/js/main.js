@@ -268,7 +268,7 @@ async function start() {
       const valid = cur && users.some((u) => u.email.toLowerCase() === String(cur.email || '').toLowerCase());
       if (!valid && !autoDemoTried) {
         autoDemoTried = true;
-        const adm = users.find((u) => u.email.toLowerCase() === 'binhlongduy@gmail.com') || users.find((u) => u.role === 'Admin') || users[0];
+        const adm = users.find((u) => u.role === 'Admin') || users[0];
         if (adm) auth.signInDemo(adm.email);
       } else if (cur && !valid) {
         auth.signOut();

@@ -1,0 +1,43 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Kiểm thử
+        working-directory: app
+        run: npm test
+
+      - name: Cú pháp giao diện
+        run: |
+          fail=0
+          for f in $(find app/frontend/js -name '*.js') app/frontend/sw.js; do
+            node --input-type=module --check < "$f" || { echo "Lỗi: $f"; fail=1; }
+          done
+          exit $fail
+
+      - name: Gói demo khớp mã nguồn
+        working-directory: app
+        run: |
+          node tools/build.js demo
+          git diff --exit-code -- frontend/demo/backend.bundle.js
+
+      - name: Không có email thật trong mã
+        run: |
+          if git grep -nIE '[A-Za-z0-9._%+-]+@(gmail\.com|agribank\.com\.vn|yahoo\.com|outlook\.com)' -- app; then
+            echo "Có địa chỉ email thật trong mã nguồn."
+            exit 1
+          fi
