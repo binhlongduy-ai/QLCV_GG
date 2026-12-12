@@ -468,7 +468,7 @@ test('Nâng cấp 5 nghiệp vụ: Admin tự duyệt, orgUnits chuẩn, Dashboa
   const uList = ok(call(ADMIN, 'user.list'));
   assert.equal(uList.orgUnits.length, 8);
   assert.ok(uList.orgUnits.includes('Thẩm Định'));
-  assert.ok(uList.orgUnits.includes('Phòng Giao dịch số 05'));
+  assert.ok(uList.orgUnits.includes('PGD 05'));
 
   const khdnTask = ok(call(ADMIN, 'task.create', {
     customerId: 'CUS-001', title: 'Việc KHDN', priority: 'high', dueAt: dueIn(3), primaryUserId: khdnCbtd.userId

@@ -77,7 +77,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     assignmentRole: ['primary', 'collaborator'],
     userStatus: ['active', 'inactive'],
     roleCodes: ['Admin', 'BGD', 'KSV', 'CBTD'],
-    orgUnits: ['BGD', 'KHDN', 'KHCN', 'Thẩm Định', 'Phòng Giao dịch số 01', 'Phòng Giao dịch số 02', 'Phòng Giao dịch số 03', 'Phòng Giao dịch số 05']
+    orgUnits: ['BGD', 'KHDN', 'KHCN', 'Thẩm Định', 'PGD 01', 'PGD 02', 'PGD 03', 'PGD 05']
   };
 
   var REVIEW_FIELDS = ['review_status', 'reviewed_by_user_id', 'reviewed_by_email_snapshot', 'reviewed_at', 'review_comment'];
@@ -6387,6 +6387,252 @@ function benchPerformance(spreadsheetId) { return QLCV.Bench.run(spreadsheetId);
     }
   };
 })(QLCV);
+
+/* ---- 99_UserAudit.js ---- */
+/**
+ * Chỉ chạy 1 lần trên GAS Editor:
+ * - auditUsersLive(): đọc danh sách Users & thống kê Customers.
+ * - applyUserAndUnitUpdates(): cập nhật mã user, tên đơn vị chuẩn, sửa chính tả tên,
+ *   và xóa sạch 6 user (5 inactive + USR-030) kèm công việc/khách hàng/log liên quan.
+ */
+(function (Q) {
+  'use strict';
+  if (typeof SpreadsheetApp === 'undefined') { return; }
+
+  var DELETE_USER_IDS = { 'USR-005': 1, 'USR-009': 1, 'USR-012': 1, 'USR-030': 1, 'USR-033': 1, 'USR-039': 1 };
+
+  var USER_UPDATES = {
+    'USR-001': { employee_code: 'ADMIN-001', org_unit: 'Hội sở' },
+    'USR-036': { employee_code: 'Support', org_unit: 'Hội sở' },
+    'USR-041': { employee_code: 'A2', full_name: 'Phạm Chiến Thắng', org_unit: 'BGD' },
+    'USR-015': { employee_code: 'A3', org_unit: 'BGD' },
+    'USR-037': { employee_code: 'A4', org_unit: 'BGD' },
+    // KHDN KSV
+    'USR-034': { employee_code: 'DNK1', full_name: 'Đỗ Mạnh Dũng', org_unit: 'KHDN' },
+    'USR-018': { employee_code: 'DNK2', org_unit: 'KHDN' },
+    'USR-042': { employee_code: 'DNK3', full_name: 'Ngô Đức Liêm', org_unit: 'KHDN' },
+    'USR-019': { employee_code: 'DNK4', org_unit: 'KHDN' },
+    // KHDN CBTD
+    'USR-008': { employee_code: 'DNC1', org_unit: 'KHDN' },
+    'USR-020': { employee_code: 'DNC2', full_name: 'Đỗ Thị Minh Hằng', org_unit: 'KHDN' },
+    'USR-021': { employee_code: 'DNC3', org_unit: 'KHDN' },
+    'USR-022': { employee_code: 'DNC4', org_unit: 'KHDN' },
+    'USR-023': { employee_code: 'DNC5', org_unit: 'KHDN' },
+    'USR-024': { employee_code: 'DNC6', org_unit: 'KHDN' },
+    'USR-025': { employee_code: 'DNC7', org_unit: 'KHDN' },
+    'USR-026': { employee_code: 'DNC8', org_unit: 'KHDN' },
+    'USR-027': { employee_code: 'DNC9', org_unit: 'KHDN' },
+    'USR-016': { employee_code: 'DNC10', org_unit: 'KHDN' },
+    'USR-028': { employee_code: 'DNC11', org_unit: 'KHDN' },
+    'USR-029': { employee_code: 'DNC12', org_unit: 'KHDN' },
+    // KHCN
+    'USR-014': { employee_code: 'CNK1', org_unit: 'KHCN' },
+    'USR-017': { employee_code: 'CNK2', org_unit: 'KHCN' },
+    'USR-013': { employee_code: 'CNC1', org_unit: 'KHCN' },
+    'USR-031': { employee_code: 'CNC2', org_unit: 'KHCN' },
+    // Thẩm Định
+    'USR-007': { employee_code: 'TDK1', org_unit: 'Thẩm Định' },
+    'USR-006': { employee_code: 'TDC1', org_unit: 'Thẩm Định' },
+    // PGD 02
+    'USR-035': { employee_code: 'P2K1', org_unit: 'PGD 02' },
+    'USR-003': { employee_code: 'P2K2', org_unit: 'PGD 02' },
+    'USR-032': { employee_code: 'P2K3', org_unit: 'PGD 02' },
+    'USR-038': { employee_code: 'P2K4', org_unit: 'PGD 02' },
+    'USR-002': { employee_code: 'P2C1', org_unit: 'PGD 02' },
+    'USR-004': { employee_code: 'P2C2', org_unit: 'PGD 02' },
+    'USR-011': { employee_code: 'P2C3', org_unit: 'PGD 02' },
+    'USR-010': { employee_code: 'P2C4', org_unit: 'PGD 02' },
+    'USR-040': { employee_code: 'P2C5', full_name: 'Lê Thị Thu Hoài', org_unit: 'PGD 02' }
+  };
+
+  function normUnit(u) {
+    if (u === 'Phòng Giao dịch số 01') return 'PGD 01';
+    if (u === 'Phòng Giao dịch số 02' || u === 'PGD số 02') return 'PGD 02';
+    if (u === 'Phòng Giao dịch số 03') return 'PGD 03';
+    if (u === 'Phòng Giao dịch số 05') return 'PGD 05';
+    if (u === 'Phòng Thẩm định') return 'Thẩm Định';
+    return u;
+  }
+
+  function rewriteTable(book, tableName, transformRows) {
+    var sh = book.getSheetByName(tableName);
+    if (!sh || sh.getLastRow() < 2) return { before: 0, after: 0 };
+    var cols = Q.Schema.cols(tableName), n = cols.length;
+    var last = sh.getLastRow();
+    var vals = sh.getRange(2, 1, last - 1, n).getValues().filter(function (r) {
+      return !r.every(function (v) { return v === '' || v === null; });
+    });
+    var kept = transformRows(vals, cols);
+    if (kept.length > 0) {
+      sh.getRange(2, 1, kept.length, n).setValues(kept);
+    }
+    if (vals.length > kept.length) {
+      sh.getRange(2 + kept.length, 1, vals.length - kept.length, n).clearContent();
+    }
+    if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate(tableName);
+    return { before: vals.length, after: kept.length, removed: vals.length - kept.length };
+  }
+
+  Q.UserAudit = {
+    dump: function () {
+      Q.Repo.resetTables(['Roles', 'Users', 'Customers']);
+      var roles = {};
+      Q.Repo.roles.all().forEach(function (r) { roles[r.role_id] = r.code; });
+      var users = Q.Repo.users.all().map(function (u) {
+        return { userId: u.user_id, employeeCode: u.employee_code, fullName: u.full_name, email: u.email, role: roles[u.role_id] || u.role_id, orgUnit: u.org_unit, status: u.status };
+      });
+      var custUnits = {};
+      Q.Repo.customers.all().forEach(function (c) { var k = c.org_unit || '(trống)'; custUnits[k] = (custUnits[k] || 0) + 1; });
+      var out = { usersCount: users.length, users: users, customerOrgUnits: custUnits };
+      console.log(JSON.stringify(out));
+      return out;
+    },
+
+    apply: function () {
+      return Q.Env.lock(function () {
+        Q.Repo.resetTables(Q.Schema.names);
+        var book = Q.SheetDriver.book();
+        var now = Q.Util.isoNow();
+
+        // Xác định tập task_id cần xóa: việc có người phụ trách chính nằm trong DELETE_USER_IDS
+        var delTaskIds = {};
+        Q.Repo.assignments.all().forEach(function (a) {
+          if (a.active && a.assignment_role === 'primary' && DELETE_USER_IDS[a.user_id]) {
+            delTaskIds[a.task_id] = 1;
+          }
+        });
+
+        // Khách hàng thuộc các task bị xóa nhưng KHÔNG gắn với task còn giữ lại
+        var delCustCandidates = {}, keepCustIds = {};
+        Q.Repo.tasks.all().forEach(function (t) {
+          if (delTaskIds[t.task_id]) delCustCandidates[t.customer_id] = 1;
+          else keepCustIds[t.customer_id] = 1;
+        });
+        var delCustIds = {};
+        Object.keys(delCustCandidates).forEach(function (cid) {
+          if (!keepCustIds[cid]) delCustIds[cid] = 1;
+        });
+
+        var report = {};
+
+        // 1. Users
+        report.Users = rewriteTable(book, 'Users', function (rows, cols) {
+          var idI = cols.indexOf('user_id'), codeI = cols.indexOf('employee_code'),
+            nameI = cols.indexOf('full_name'), unitI = cols.indexOf('org_unit'), updI = cols.indexOf('updated_at');
+          var out = [];
+          rows.forEach(function (r) {
+            var uid = String(r[idI]);
+            if (DELETE_USER_IDS[uid]) return;
+            var patch = USER_UPDATES[uid];
+            if (patch) {
+              if (patch.employee_code) r[codeI] = patch.employee_code;
+              if (patch.full_name) r[nameI] = patch.full_name;
+              if (patch.org_unit) r[unitI] = patch.org_unit;
+              r[updI] = now;
+            }
+            out.push(r);
+          });
+          return out;
+        });
+
+        // 2. Customers
+        report.Customers = rewriteTable(book, 'Customers', function (rows, cols) {
+          var idI = cols.indexOf('customer_id'), unitI = cols.indexOf('org_unit'), updI = cols.indexOf('updated_at');
+          var out = [];
+          rows.forEach(function (r) {
+            var cid = String(r[idI]);
+            if (delCustIds[cid]) return;
+            var nextUnit = normUnit(String(r[unitI] || ''));
+            if (nextUnit !== String(r[unitI] || '')) {
+              r[unitI] = nextUnit;
+              r[updI] = now;
+            }
+            out.push(r);
+          });
+          return out;
+        });
+
+        // 3. Tasks
+        report.Tasks = rewriteTable(book, 'Tasks', function (rows, cols) {
+          var idI = cols.indexOf('task_id'), creI = cols.indexOf('created_by_user_id');
+          var out = [];
+          rows.forEach(function (r) {
+            if (delTaskIds[String(r[idI])]) return;
+            if (DELETE_USER_IDS[String(r[creI])]) r[creI] = 'USR-001';
+            out.push(r);
+          });
+          return out;
+        });
+
+        // 4. TaskAssignees
+        report.TaskAssignees = rewriteTable(book, 'TaskAssignees', function (rows, cols) {
+          var tidI = cols.indexOf('task_id'), uidI = cols.indexOf('user_id');
+          return rows.filter(function (r) {
+            return !delTaskIds[String(r[tidI])] && !DELETE_USER_IDS[String(r[uidI])];
+          });
+        });
+
+        // 5. TaskUpdates
+        report.TaskUpdates = rewriteTable(book, 'TaskUpdates', function (rows, cols) {
+          var tidI = cols.indexOf('task_id'), subI = cols.indexOf('submitted_by_user_id'), revI = cols.indexOf('reviewed_by_user_id');
+          var out = [];
+          rows.forEach(function (r) {
+            if (delTaskIds[String(r[tidI])]) return;
+            if (DELETE_USER_IDS[String(r[subI])]) r[subI] = 'USR-001';
+            if (DELETE_USER_IDS[String(r[revI])]) r[revI] = 'USR-001';
+            out.push(r);
+          });
+          return out;
+        });
+
+        // 6. Notifications
+        report.Notifications = rewriteTable(book, 'Notifications', function (rows, cols) {
+          var recI = cols.indexOf('recipient_user_id'), srcI = cols.indexOf('source_record_id');
+          return rows.filter(function (r) {
+            return !DELETE_USER_IDS[String(r[recI])] && !delTaskIds[String(r[srcI])];
+          });
+        });
+
+        // 7. AuditLogs
+        report.AuditLogs = rewriteTable(book, 'AuditLogs', function (rows, cols) {
+          var actI = cols.indexOf('actor_user_id'), eidI = cols.indexOf('entity_id');
+          return rows.filter(function (r) {
+            var eid = String(r[eidI]);
+            return !DELETE_USER_IDS[String(r[actI])] && !DELETE_USER_IDS[eid] && !delTaskIds[eid] && !delCustIds[eid];
+          });
+        });
+
+        // 8. LoginLogs
+        report.LoginLogs = rewriteTable(book, 'LoginLogs', function (rows, cols) {
+          var uidI = cols.indexOf('user_id');
+          return rows.filter(function (r) { return !DELETE_USER_IDS[String(r[uidI])]; });
+        });
+
+        // 9. EmailOutbox
+        report.EmailOutbox = rewriteTable(book, 'EmailOutbox', function (rows, cols) {
+          var tidI = cols.indexOf('task_id');
+          return rows.filter(function (r) { return !delTaskIds[String(r[tidI])]; });
+        });
+
+        Q.Repo.resetTables(Q.Schema.names);
+        Q.Derived.recomputeAll();
+        Q.Env.flush();
+        Q.Schema.names.forEach(function (t) {
+          if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate(t);
+        });
+        Q.Repo.resetTables(Q.Schema.names);
+        var admin = Q.Repo.users.byRole(Q.Repo.roles.idByCode('Admin'))[0];
+        var integrity = Q.IntegrityService.check({ perms: { 'user.manage': true }, user: admin });
+        var result = { report: report, integrityOk: integrity.ok, issueCount: integrity.issueCount, issues: integrity.issues, tableCounts: integrity.tableCounts };
+        console.log(JSON.stringify(result, null, 2));
+        return result;
+      });
+    }
+  };
+})(QLCV);
+
+function auditUsersLive() { return QLCV.UserAudit.dump(); }
+function applyUserAndUnitUpdates() { return QLCV.UserAudit.apply(); }
 
 /* ---- Env_Memory.js ---- */
 /**

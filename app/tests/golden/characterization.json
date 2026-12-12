@@ -3559,10 +3559,10 @@
     "KHDN",
     "KHCN",
     "Thẩm Định",
-    "Phòng Giao dịch số 01",
-    "Phòng Giao dịch số 02",
-    "Phòng Giao dịch số 03",
-    "Phòng Giao dịch số 05"
+    "PGD 01",
+    "PGD 02",
+    "PGD 03",
+    "PGD 05"
    ],
    "counts": {
     "active": 6,
@@ -3630,10 +3630,10 @@
     "KHDN",
     "KHCN",
     "Thẩm Định",
-    "Phòng Giao dịch số 01",
-    "Phòng Giao dịch số 02",
-    "Phòng Giao dịch số 03",
-    "Phòng Giao dịch số 05"
+    "PGD 01",
+    "PGD 02",
+    "PGD 03",
+    "PGD 05"
    ],
    "counts": {
     "active": 6,
@@ -3717,10 +3717,10 @@
     "KHDN",
     "KHCN",
     "Thẩm Định",
-    "Phòng Giao dịch số 01",
-    "Phòng Giao dịch số 02",
-    "Phòng Giao dịch số 03",
-    "Phòng Giao dịch số 05"
+    "PGD 01",
+    "PGD 02",
+    "PGD 03",
+    "PGD 05"
    ],
    "counts": {
     "active": 6,
@@ -4500,10 +4500,10 @@
     "KHDN",
     "KHCN",
     "Thẩm Định",
-    "Phòng Giao dịch số 01",
-    "Phòng Giao dịch số 02",
-    "Phòng Giao dịch số 03",
-    "Phòng Giao dịch số 05"
+    "PGD 01",
+    "PGD 02",
+    "PGD 03",
+    "PGD 05"
    ],
    "selectedOrgUnit": "DV-THU-NGHIEM",
    "byStatus": [
@@ -4627,10 +4627,10 @@
     "KHDN",
     "KHCN",
     "Thẩm Định",
-    "Phòng Giao dịch số 01",
-    "Phòng Giao dịch số 02",
-    "Phòng Giao dịch số 03",
-    "Phòng Giao dịch số 05"
+    "PGD 01",
+    "PGD 02",
+    "PGD 03",
+    "PGD 05"
    ],
    "selectedOrgUnit": "",
    "byStatus": [
@@ -4846,10 +4846,10 @@
      "KHDN",
      "KHCN",
      "Thẩm Định",
-     "Phòng Giao dịch số 01",
-     "Phòng Giao dịch số 02",
-     "Phòng Giao dịch số 03",
-     "Phòng Giao dịch số 05"
+     "PGD 01",
+     "PGD 02",
+     "PGD 03",
+     "PGD 05"
     ],
     "selectedOrgUnit": "DV-THU-NGHIEM",
     "byStatus": [
@@ -4976,10 +4976,10 @@
      "KHDN",
      "KHCN",
      "Thẩm Định",
-     "Phòng Giao dịch số 01",
-     "Phòng Giao dịch số 02",
-     "Phòng Giao dịch số 03",
-     "Phòng Giao dịch số 05"
+     "PGD 01",
+     "PGD 02",
+     "PGD 03",
+     "PGD 05"
     ],
     "selectedOrgUnit": "",
     "byStatus": [
@@ -5166,10 +5166,10 @@
      "KHDN",
      "KHCN",
      "Thẩm Định",
-     "Phòng Giao dịch số 01",
-     "Phòng Giao dịch số 02",
-     "Phòng Giao dịch số 03",
-     "Phòng Giao dịch số 05"
+     "PGD 01",
+     "PGD 02",
+     "PGD 03",
+     "PGD 05"
     ],
     "selectedOrgUnit": "DV-MOI",
     "byStatus": [
@@ -5318,10 +5318,10 @@
     "KHDN",
     "KHCN",
     "Thẩm Định",
-    "Phòng Giao dịch số 01",
-    "Phòng Giao dịch số 02",
-    "Phòng Giao dịch số 03",
-    "Phòng Giao dịch số 05"
+    "PGD 01",
+    "PGD 02",
+    "PGD 03",
+    "PGD 05"
    ],
    "selectedOrgUnit": "DV-THU-NGHIEM",
    "byStatus": [
@@ -5446,10 +5446,10 @@
     "KHDN",
     "KHCN",
     "Thẩm Định",
-    "Phòng Giao dịch số 01",
-    "Phòng Giao dịch số 02",
-    "Phòng Giao dịch số 03",
-    "Phòng Giao dịch số 05"
+    "PGD 01",
+    "PGD 02",
+    "PGD 03",
+    "PGD 05"
    ],
    "selectedOrgUnit": "",
    "byStatus": [
@@ -5904,10 +5904,10 @@
       "KHDN",
       "KHCN",
       "Thẩm Định",
-      "Phòng Giao dịch số 01",
-      "Phòng Giao dịch số 02",
-      "Phòng Giao dịch số 03",
-      "Phòng Giao dịch số 05"
+      "PGD 01",
+      "PGD 02",
+      "PGD 03",
+      "PGD 05"
      ],
      "counts": {
       "active": 8,
@@ -5980,10 +5980,10 @@
        "KHDN",
        "KHCN",
        "Thẩm Định",
-       "Phòng Giao dịch số 01",
-       "Phòng Giao dịch số 02",
-       "Phòng Giao dịch số 03",
-       "Phòng Giao dịch số 05"
+       "PGD 01",
+       "PGD 02",
+       "PGD 03",
+       "PGD 05"
       ],
       "selectedOrgUnit": "",
       "byStatus": [

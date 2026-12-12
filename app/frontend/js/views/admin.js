@@ -152,7 +152,7 @@ export async function adminHomeView(app, root) {
 export async function adminUsersView(app, root) {
   let page = 1, q = '', timer;
   const results = h('div');
-  let roles = [], orgUnits = ['BGD', 'KHDN', 'KHCN', 'Thẩm Định', 'Phòng Giao dịch số 01', 'Phòng Giao dịch số 02', 'Phòng Giao dịch số 03', 'Phòng Giao dịch số 05'];
+  let roles = [], orgUnits = ['BGD', 'KHDN', 'KHCN', 'Thẩm Định', 'PGD 01', 'PGD 02', 'PGD 03', 'PGD 05'];
   const form = (u, done) => {
     const unitOpts = (cur) => {
       const base = orgUnits.map((x) => ({ value: x, label: x }));

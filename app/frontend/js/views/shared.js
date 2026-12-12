@@ -97,7 +97,7 @@ export function progressBar(pct) {
 
 export { badge };
 
-export const ORG_UNITS = ['BGD', 'KHDN', 'KHCN', 'Thẩm Định', 'Phòng Giao dịch số 01', 'Phòng Giao dịch số 02', 'Phòng Giao dịch số 03', 'Phòng Giao dịch số 05'];
+export const ORG_UNITS = ['BGD', 'KHDN', 'KHCN', 'Thẩm Định', 'PGD 01', 'PGD 02', 'PGD 03', 'PGD 05'];
 
 /** Hộp thoại Thông báo nhóm dùng chung cho Tổng quan (Dashboard) và Thông báo (KSV/BGD/Admin). */
 export function openBroadcastDialog(app, { defaultUnit = '', onDone } = {}) {
