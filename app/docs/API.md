@@ -43,8 +43,9 @@ Thành công: `{ "ok": true, "data": ..., "meta": { ... } }`. Lỗi: `{ "ok": fa
 | task.update | ✓ | task.update | taskId, expectedUpdatedAt (tùy chọn, khóa lạc quan), title, description, priority, dueAt, status (not_started/in_progress) |
 | task.start | ✓ | task.start | taskId |
 | task.transfer | ✓ | task.transfer | taskId, newPrimaryUserId |
-| task.setCollaborator | ✓ | task.update | taskId, collaboratorUserId |
+| task.setCollaborator | ✓ | task.update | taskId, userId (hoặc null để gỡ) |
 | task.archive | ✓ | task.update | taskId, archived |
+| task.remind | ✓ | task.update | taskId, note (nhắc việc qua in-app, email, SMS nếu bật) |
 | progress.submit | ✓ | progress.submit | taskId, progressPct (0–100), narrative |
 | progress.review | ✓ | progress.review | updateId, decision (approve/reject), comment (bắt buộc khi reject) |
 | progress.pending | | progress.review | page, pageSize |
@@ -52,22 +53,32 @@ Thành công: `{ "ok": true, "data": ..., "meta": { ... } }`. Lỗi: `{ "ok": fa
 | customer.get | | customer.view | customerId |
 | customer.create | ✓ | customer.maintain | name, type, phone, status, companyRepresentative (chỉ doanh nghiệp), customerCode |
 | customer.update | ✓ | customer.maintain | customerId, expectedUpdatedAt (tùy chọn, khóa lạc quan) + các trường cần đổi |
+| customer.quickUpdateContact | ✓ | customer.view | customerId, phone, email, taxCode (bổ sung nhanh liên hệ khi dùng SĐT mặc định) |
 | customer.archive | ✓ | customer.delete | customerId, archived |
 | notification.list | | notification.view | unreadOnly, page, pageSize (mỗi mục có thêm `targetHash`) |
 | notification.count | | notification.view | – |
 | notification.markRead | ✓ | notification.view | ids (mảng, tối đa 100) |
 | notification.markAllRead | ✓ | notification.view | – |
-| user.options | | đăng nhập | roleCode (danh sách chọn người thực hiện) |
-| user.list | | user.manage | q, roleId, status, page, pageSize |
-| user.create | ✓ | user.manage | email, employeeCode, fullName, roleId, orgUnit |
-| user.update | ✓ | user.manage | userId, fullName, orgUnit, employeeCode, roleId, status |
+| notification.broadcastUnit | ✓ | KSV/BGD/Admin | orgUnit, title, message (gửi thông báo nhóm & email) |
+| notification.support | ✓ | đăng nhập | subject, message (gửi phản hồi/hỗ trợ tới Admin) |
+| user.options | | đăng nhập | roleCode, mode, primaryUserId (danh sách chọn người thực hiện) |
+| user.list | | user.manage | q, roleId, status, orgUnit, page, pageSize |
+| user.create | ✓ | user.manage | email, employeeCode, fullName, roleId, orgUnit, phone |
+| user.update | ✓ | user.manage | userId, fullName, orgUnit, employeeCode, roleId, status, phone |
+| user.updateNotify | ✓ | đăng nhập | emailOptout (bật/tắt nhận email thông báo cá nhân) |
+| mail.status | | task.view | taskIds (mảng ID công việc để xem trạng thái gửi email) |
+| mail.retry | ✓ | task.update | msgId (thử gửi lại email lỗi) |
+| admin.mailStats | | user.manage | – (thống kê hàng đợi EmailOutbox & quota MailApp) |
+| admin.mailExport | | user.manage | – (xuất dữ liệu EmailOutbox) |
+| admin.mailClear | ✓ | user.manage | archiveToken (lưu trữ & xóa EmailOutbox đã xử lý; khóa trên Live) |
 | audit.list | | audit.view | actorUserId, action, entityId, from, to, page, pageSize |
-| login.record | ✓ | đăng nhập | source (`web`, `pwa`, `android-app`, `demo`) — ghi `LoginLogs` độc lập `AuditLogs` |
+| audit.clear | ✓ | audit.view | exportConfirmed (xóa nhật ký cũ sau khi đã xuất file đối soát) |
+| login.record | ✓ (`noLock`) | đăng nhập | source (`web`, `pwa`, `android-app`, `demo`) — ghi `LoginLogs` không qua `ScriptLock` |
 | login.list | | audit.view | q, roleCode, from, to, page, pageSize |
 | admin.integrity | | user.manage | – (trả thêm `tableCounts`, `warnings` khi vượt ngưỡng dòng) |
-| admin.reconcile | ✓ | user.manage | – |
+| admin.reconcile | ✓ | user.manage | – (khóa trên Live qua `LOCKED_ACTIONS`) |
 | admin.backup | ✓ | user.manage | – (bắt buộc `BACKUP_FOLDER_ID`) |
-| admin.restore | ✓ | user.manage | chưa bật → `NOT_ENABLED` |
+| admin.restore | ✓ | user.manage | chưa bật / khóa trên Live → `NOT_ENABLED` |
 
 Phân trang: `{ items, total, page, pageSize, totalPages }`, `pageSize` mặc định 20, tối đa 100.
 Trường `meta` trong phản hồi gồm: `version`, `requestId`, `serverTime`, `ms`, `lockMs` (khi ghi), `sheetCalls`, `sheetCacheHits`, `unread` (khi đã đăng nhập).

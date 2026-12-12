@@ -210,28 +210,28 @@ Ngoài 11 tab nghiệp vụ cốt lõi, hệ thống duy trì 4 tab vận hành 
 
 ## 3a. Vòng đời dữ liệu & 9 Triggers vận hành
 
-- **Thông báo (`Notifications`):** Nhắc việc dùng `Q.Notify.upsert` giữ **1 dòng duy nhất** (`evt-task_reminder-<taskId>-<userId>`), ghi đè nội dung và đặt lại chưa đọc khi nhắc lại. Trigger `purgeNotifications` chạy hằng ngày (`04:10`) xóa trực tiếp bản đã đọc quá **14 ngày** (tính theo `read_at`), bản chưa đọc quá **60 ngày** (tính theo `created_at`), và giới hạn mỗi user tối đa **50 mới nhất + tối đa 100 chưa đọc**, đồng thời tính lại `Users.unread_notifications`.
-- **Hiệu năng & Lỗi (`PerfLogs`, `ERROR_LOG`, `SYS_HEALTH`):** `flushPerfLogs` (5 phút/lần) tổng hợp `PerfLogs` theo giờ & action và gộp `ERROR_LOG` theo `(ngày, mã lỗi, action)` (giữ **30 ngày**, trần **500 dòng**). `dailyHealth` (`17:30` hằng ngày) kiểm tra trần cache (`>= 6` chunks), cờ `CACHE_SKIP`/`CACHE_ERR`, và báo **VÀNG** nếu một mã lỗi xuất hiện `>= 10` lần/ngày.
-- **Email & Sao lưu (`EmailOutbox`, Drive, Gmail):** `dispatchMail` (10 phút/lần), `buildDigest` (`07:45` hằng ngày), `dailyBackup` (`02:00` hằng ngày), `archiveOldLogs` (Chủ nhật `03:00`), `cleanupSentGmail` (Chủ nhật `04:00`, chuyển thư đã gửi quá `7` ngày vào Thùng rác), `keepWarm` (5 phút/lần).
+- **Nhật ký kiểm toán & Đăng nhập (`AuditLogs`, `LoginLogs`):** Ghi `AuditLogs` dùng `readTail(1)` + `appendOnly` (không đọc cả bảng) và lưu ngay `idempKey` vào `CacheService` (cửa sổ tra dự phòng `AUDIT_DEDUP_WINDOW = 300` dòng). `login.record` chạy ngoài `ScriptLock` (`noLock: true`) với ID `LGN-YYYYMMDD-<uuid6>`. Trigger `dailyLogCleanup` (`01:00` hằng ngày) xuất CSV lên Drive rồi xóa `AuditLogs` thường quá **30 ngày**, thao tác quản trị (`user.*`, `audit.clear`, `admin.*`, `mail.clearOutbox`) giữ **365 ngày**, và `LoginLogs` giữ **5 lần đăng nhập gần nhất/user**.
+- **Thông báo (`Notifications`):** Nhắc việc dùng `Q.Notify.upsert` giữ **1 dòng duy nhất** (`evt-task_reminder-<taskId>-<userId>`), ghi đè nội dung và đặt lại chưa đọc khi nhắc lại. Trigger `purgeNotifications` chạy hằng ngày (`04:10`) xóa trực tiếp bản đã đọc quá **14 ngày** (`read_at`), bản chưa đọc quá **60 ngày** (`created_at`), giới hạn mỗi user tối đa **50 mới nhất + tối đa 100 chưa đọc**, đồng thời tính lại `Users.unread_notifications`.
+- **Hiệu năng & Lỗi (`PerfLogs`, `ERROR_LOG`, `SYS_HEALTH`):** Ghi nhận lỗi vào `ERROR_LOG` (giữ **30 ngày**, trần **500 dòng**; `ENABLE_PERF_RECORD = false` trên Live để giảm tải). `dailyHealth` (`22:00` hằng ngày) kiểm tra trần cache (`>= 6` chunks), cờ `CACHE_SKIP`/`CACHE_ERR`, và báo **VÀNG** nếu một mã lỗi xuất hiện `>= 10` lần/ngày.
+- **Email & Sao lưu (`EmailOutbox`, Drive, Gmail):** `dispatchMail` (5 phút/lần), `buildDigest` (`07:45` hằng ngày), `dailyBackup` (`02:00` hằng ngày), `archiveOldLogs` (Chủ nhật `03:00`), `cleanupSentGmail` (Chủ nhật `04:00`, chuyển thư đã gửi quá `7` ngày vào Thùng rác), `keepWarm` (5 phút/lần).
 
 ## 4. Kiến trúc giao diện
 
-- SPA thuần ES modules, router theo hash (`#/tasks/TSK-001`), không phụ thuộc thư viện.
-- `ui.js`: hàm dựng DOM an toàn `h()` (không dùng innerHTML với dữ liệu người dùng), nhãn tiếng Việt, thành phần KPI/badge/trạng thái, `formDialog` (hiện lỗi từng ô từ API, `showIf`, `range`), `confirmDialog`, toast.
-- `api.js`: `call(action, params)`; tái sử dụng `requestId` khi thử lại; chế độ demo nạp backend gói sẵn trong trình duyệt.
+- SPA thuần ES modules + PWA (`sw.js` `qlcv-v35`), router theo hash (`#/tasks/TSK-001`), không phụ thuộc thư viện.
+- `sw.js`: tải đồng bộ `SHELL` với `{ cache: 'reload' }`, dùng `cacheFirst` cho JS/CSS/HTML (`config.js` dùng `staleWhileRevalidate`) và kích hoạt bản mới qua `SKIP_WAITING` khi người dùng bấm *"Tải lại"* để tránh lệch phiên bản ES Module.
+- `ui.js` & `api.js`: hàm dựng DOM an toàn `h()` (zero-XSS), `swrLoader` + `api.callSWR` cho 6 màn hình trọng tâm (hiển thị ngay dữ liệu cache, cập nhật ngầm), cập nhật tại chỗ sau khi lưu, thanh `.savebar` (*"Đang lưu…"* / *"đang thử lại"*), `schedulePrefetch` khi rảnh, và `requestId` idempotent.
 - `auth.js`: Google Identity Services (live) hoặc chọn người dùng mẫu (demo).
 - Trang vào theo vai trò: CBTD → Công việc; KSV → Duyệt tiến độ; BGD → Bảng điều khiển; Admin → Quản trị. Menu ẩn/hiện theo quyền trả về từ `auth.me`.
-- Bố cục thích ứng: bảng chuyển thành thẻ ở màn hình hẹp (đã kiểm tra 390 px, không tràn ngang). CSP khai báo trong `index.html`.
+- Bố cục thích ứng: bảng chuyển thành thẻ ở màn hình hẹp (đã kiểm tra 375–390 px, không tràn ngang). CSP khai báo trong `render.yaml` và `index.html`.
 
 ## 5. Bảo mật
 - Không có bí mật phía trình duyệt; Client ID là thông tin công khai.
-- Kiểm tra mọi tham số ở máy chủ (độ dài, kiểu, danh mục); giới hạn thân yêu cầu 64 KB và 240 yêu cầu/phút/người.
+- Kiểm tra mọi tham số ở máy chủ (độ dài, kiểu, danh mục); giới hạn thân yêu cầu 64 KB và 240 yêu cầu/phút/người; tiền kiểm JWT offline và chặn brute-force token giả ở `AUTH_FAIL_PER_MIN = 10/phút`.
 - Lỗi nội bộ trả mã `INTERNAL`, không lộ chi tiết; chi tiết lỗi chỉ nằm trong nhật ký của Apps Script.
-- Dữ liệu thật bị chặn theo R13 cho đến khi được phê duyệt an toàn thông tin: `seedDemoData` cần `ALLOW_SEED=true` và từ chối chạy khi đã có dữ liệu.
+- `LOCK_TEST_TOOLS = true` và `LOCKED_ACTIONS` khóa các thao tác bảo trì/test nhạy cảm trên Live (`admin.restore`, `admin.reconcile`, `admin.mailClear`). `seedDemoData` cần `ALLOW_SEED=true` và từ chối chạy khi đã có dữ liệu.
 
 ## 6. Giới hạn đã biết và lộ trình mở rộng
-- Google Sheets phù hợp quy mô nhỏ–vừa (hàng chục nghìn dòng, vài chục người dùng đồng thời); ghi tuần tự dưới khóa script nên có thể trả `BUSY` khi tải cao — giao diện cho phép thử lại với cùng `requestId`.
-- Đã triển khai Live (Render + Apps Script `@32`) và có kiểm thử giả lập (`99/99` test cases) cùng các cơ chế tự động: EmailOutbox + Gmail, xuất `.csv`/`.xlsx`, giám sát `SYS_HEALTH`, `PerfLogs`/`ERROR_LOG` và `purgeNotifications`.
-- `admin.restore` chưa bật (`NOT_ENABLED`); bản sao lưu hằng ngày có sẵn, khôi phục thực hiện thủ công.
-- Giám đốc xác định bằng `DIRECTOR_EMAILS` do thông số kỹ thuật còn chờ xác nhận quyền BGD.
-- Lộ trình mở rộng: (1) thay `SheetDriver` bằng driver PostgreSQL/Cloud SQL, đưa Router vào Cloud Run; (2) bổ sung Chat ngoài email cho thông báo; (3) tệp đính kèm bằng Drive.
+- Google Sheets phù hợp quy mô nhỏ–vừa (hàng chục nghìn dòng, vài chục người dùng đồng thời); ghi tuần tự dưới khóa script nên có thể trả `BUSY` khi tải cao — giao diện tự động thử lại giữ nguyên `requestId` và báo trên `.savebar`.
+- Đã triển khai Live (Render `qlcv-v35` + Apps Script `@45`, `BUILD_ID: cb0b14f-20261212`) với **111/111** test cases đạt (13 tệp test) cùng đầy đủ cơ chế tự động: EmailOutbox + Gmail, xuất `.csv`/`.xlsx`, giám sát `SYS_HEALTH`, `dailyLogCleanup` (30d/365d/5 login CSV Drive) và `purgeNotifications`.
+- `admin.restore` bị khóa (`NOT_ENABLED`); bản sao lưu hằng ngày có sẵn trên Drive (`BACKUP_FOLDER_ID`).
+- Lộ trình mở rộng: (1) thêm rollback cho `task.start` và test kiểm tra `sw.js` `SHELL` + E2E Frontend; (2) tách nhỏ `50_Svc_Mail.js` và `40_Svc_Tasks.js`; (3) thay `SheetDriver` bằng `Driver_Postgres` (Supabase/Cloud SQL) nếu dữ liệu vượt 15,000 dòng/bảng.
