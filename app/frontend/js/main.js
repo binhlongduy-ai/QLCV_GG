@@ -2,6 +2,7 @@ import { h, mount, clear, spinner, errorState, toast, lbl, L, badge } from './ui
 import * as api from './api.js';
 import * as auth from './auth.js';
 import * as cache from './cache.js';
+import * as workingSet from './working-set.js';
 
 const CFG = window.QLCV_CONFIG || {};
 const $app = document.getElementById('app');
@@ -96,7 +97,11 @@ async function refreshBell() {
 let lastSlowToast = 0;
 api.onMeta((meta) => {
   if (meta && typeof meta.unread === 'number') updateBell(meta.unread);
+  if (meta && meta.dataVer) workingSet.onServerVersion(meta.dataVer);
 });
+api.onWrite(() => workingSet.markStale());
+api.onReset(() => workingSet.clear());
+workingSet.setEmailGetter(() => (me && me.user && me.user.email) || '');
 // Thanh trạng thái lưu: một vùng role="status" cố định thay cho nhiều toast rời rạc khi lưu chậm hoặc đang thử lại.
 const savebar = h('div', { class: 'savebar', role: 'status', 'aria-live': 'polite', hidden: true });
 document.body.appendChild(savebar);
@@ -168,6 +173,7 @@ function renderShell() {
 function logout() {
   clearInterval(bellTimer);
   cache.clear();
+  workingSet.clear();
   try { sessionStorage.removeItem('qlcv_login_recorded'); } catch (e) { /* bỏ qua */ }
   auth.signOut(); me = null; shell = null;
   showLogin();
@@ -255,7 +261,10 @@ function prefetchLookups() {
   if (app.can('task.create') || app.can('task.update')) {
     api.callCached('user.options', {}, { ttl: 300000 }).catch(() => {});
   }
-  if (app.can('task.create') || app.can('customer.view')) {
+  const roleCode = me.role && me.role.code;
+  if (roleCode && roleCode !== 'CBTD') {
+    workingSet.prefetch();
+  } else if (app.can('task.create') || app.can('customer.view')) {
     api.callCached('customer.list', { pageSize: 100 }, { ttl: 300000 }).catch(() => {});
   }
 }

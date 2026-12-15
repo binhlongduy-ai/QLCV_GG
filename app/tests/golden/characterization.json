@@ -5674,15 +5674,7 @@
    "page": 1,
    "pageSize": 20,
    "total": 1,
-   "mailStatuses": {
-    "TSK-001": {
-     "msgId": "MSG-003",
-     "kind": "REMIND",
-     "status": "PENDING",
-     "sentAt": null,
-     "lastError": ""
-    }
-   }
+   "mailStatuses": {}
   },
   "error": null
  },
@@ -5800,15 +5792,7 @@
    "page": 1,
    "pageSize": 20,
    "total": 2,
-   "mailStatuses": {
-    "TSK-001": {
-     "msgId": "MSG-003",
-     "kind": "REMIND",
-     "status": "PENDING",
-     "sentAt": null,
-     "lastError": ""
-    }
-   }
+   "mailStatuses": {}
   },
   "error": null
  },
@@ -6367,24 +6351,551 @@
      "page": 1,
      "pageSize": 20,
      "total": 4,
-     "mailStatuses": {
-      "TSK-001": {
-       "msgId": "MSG-003",
-       "kind": "REMIND",
-       "status": "PENDING",
-       "sentAt": null,
-       "lastError": ""
-      },
-      "TSK-005": {
-       "msgId": "MSG-001",
-       "kind": "ASSIGN",
-       "status": "PENDING",
-       "sentAt": null,
-       "lastError": ""
-      }
-     }
+     "mailStatuses": {}
     }
    }
+  },
+  "error": null
+ },
+ {
+  "who": "admin@example.com",
+  "action": "workspace.snapshot",
+  "params": {},
+  "requestId": null,
+  "ok": true,
+  "data": {
+   "truncated": false,
+   "dataVer": "m53|m65|m14|m91",
+   "today": "2026-10-13",
+   "isDirector": false,
+   "orgUnits": [
+    "BGD",
+    "KHDN",
+    "KHCN",
+    "Thẩm Định",
+    "PGD 01",
+    "PGD 02",
+    "PGD 03",
+    "PGD 05"
+   ],
+   "tasks": [
+    {
+     "taskId": "TSK-001",
+     "taskCode": "CV-TEST-001",
+     "title": "Thẩm định hồ sơ mẫu A",
+     "status": "in_progress",
+     "priority": "high",
+     "dueAt": "2026-10-20",
+     "overdue": false,
+     "archived": false,
+     "customer": {
+      "customerId": "CUS-001",
+      "code": "KH-TEST-001",
+      "name": "Khách hàng mẫu A"
+     },
+     "primary": {
+      "userId": "USR-004",
+      "name": "CBTD mẫu 01 (đã sửa)"
+     },
+     "collaborator": {
+      "userId": "USR-005",
+      "name": "CBTD mẫu 02"
+     },
+     "createdBy": {
+      "userId": "USR-003",
+      "name": "KSV mẫu 01"
+     },
+     "createdAt": "2026-10-13T08:10:00Z",
+     "updatedAt": "2026-10-13T09:30:00Z",
+     "completedAt": null,
+     "approvedProgress": 70,
+     "pendingUpdates": 0,
+     "orgUnits": [
+      "DV-MOI",
+      "DV-THU-NGHIEM"
+     ]
+    },
+    {
+     "taskId": "TSK-002",
+     "taskCode": "CV-TEST-002",
+     "title": "Kiểm tra tài sản bảo đảm mẫu B",
+     "status": "in_progress",
+     "priority": "normal",
+     "dueAt": "2026-10-25",
+     "overdue": false,
+     "archived": false,
+     "customer": {
+      "customerId": "CUS-002",
+      "code": "KH-TEST-002",
+      "name": "Công ty mẫu B"
+     },
+     "primary": {
+      "userId": "USR-004",
+      "name": "CBTD mẫu 01 (đã sửa)"
+     },
+     "collaborator": null,
+     "createdBy": {
+      "userId": "USR-004",
+      "name": "CBTD mẫu 01 (đã sửa)"
+     },
+     "createdAt": "2026-10-13T08:20:00Z",
+     "updatedAt": "2026-10-13T12:00:00Z",
+     "completedAt": null,
+     "approvedProgress": 0,
+     "pendingUpdates": 0,
+     "orgUnits": [
+      "DV-MOI"
+     ]
+    },
+    {
+     "taskId": "TSK-003",
+     "taskCode": "CV-TEST-003",
+     "title": "Thu thập hồ sơ tài chính mẫu C",
+     "status": "completed",
+     "priority": "high",
+     "dueAt": "2026-10-10",
+     "overdue": false,
+     "archived": false,
+     "customer": {
+      "customerId": "CUS-003",
+      "code": "KH-TEST-003",
+      "name": "Khách hàng mẫu C"
+     },
+     "primary": {
+      "userId": "USR-004",
+      "name": "CBTD mẫu 01 (đã sửa)"
+     },
+     "collaborator": null,
+     "createdBy": {
+      "userId": "USR-001",
+      "name": "Quản trị mẫu"
+     },
+     "createdAt": "2026-10-09T09:00:00Z",
+     "updatedAt": "2026-10-12T10:00:00Z",
+     "completedAt": "2026-10-12T10:00:00Z",
+     "approvedProgress": 100,
+     "pendingUpdates": 0,
+     "orgUnits": [
+      "DV-MOI"
+     ]
+    },
+    {
+     "taskId": "TSK-004",
+     "taskCode": "CV-TEST-004",
+     "title": "Báo cáo tiến độ mẫu D (cập nhật)",
+     "status": "not_started",
+     "priority": "high",
+     "dueAt": "2026-11-15",
+     "overdue": false,
+     "archived": false,
+     "customer": {
+      "customerId": "CUS-001",
+      "code": "KH-TEST-001",
+      "name": "Khách hàng mẫu A"
+     },
+     "primary": {
+      "userId": "USR-006",
+      "name": "CBTD mẫu 03"
+     },
+     "collaborator": null,
+     "createdBy": {
+      "userId": "USR-002",
+      "name": "Ban giám đốc mẫu"
+     },
+     "createdAt": "2026-10-13T08:30:00Z",
+     "updatedAt": "2026-10-13T12:00:00Z",
+     "completedAt": null,
+     "approvedProgress": 0,
+     "pendingUpdates": 0,
+     "orgUnits": [
+      "DV-THU-NGHIEM"
+     ]
+    },
+    {
+     "taskId": "TSK-005",
+     "taskCode": "CV-0005",
+     "title": "Việc mới của CBTD01",
+     "status": "not_started",
+     "priority": "high",
+     "dueAt": "2026-11-30",
+     "overdue": false,
+     "archived": false,
+     "customer": {
+      "customerId": "CUS-001",
+      "code": "KH-TEST-001",
+      "name": "Khách hàng mẫu A"
+     },
+     "primary": {
+      "userId": "USR-004",
+      "name": "CBTD mẫu 01 (đã sửa)"
+     },
+     "collaborator": null,
+     "createdBy": {
+      "userId": "USR-004",
+      "name": "CBTD mẫu 01 (đã sửa)"
+     },
+     "createdAt": "2026-10-13T12:00:00Z",
+     "updatedAt": "2026-10-13T12:00:00Z",
+     "completedAt": null,
+     "approvedProgress": 0,
+     "pendingUpdates": 0,
+     "orgUnits": [
+      "DV-MOI"
+     ]
+    }
+   ],
+   "customers": [
+    {
+     "customerId": "CUS-001",
+     "customerCode": "KH-TEST-001",
+     "name": "Khách hàng mẫu A",
+     "type": "personal",
+     "phone": "0900000001",
+     "email": "",
+     "taxCode": "",
+     "orgUnit": "",
+     "status": "managed",
+     "companyRepresentative": "",
+     "updatedAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "customerId": "CUS-002",
+     "customerCode": "KH-TEST-002",
+     "name": "Công ty mẫu B",
+     "type": "business",
+     "phone": "0909998877",
+     "email": "",
+     "taxCode": "0100123456",
+     "orgUnit": "",
+     "status": "new",
+     "companyRepresentative": "Người đại diện đổi",
+     "updatedAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "customerId": "CUS-003",
+     "customerCode": "KH-TEST-003",
+     "name": "Khách hàng mẫu C",
+     "type": "personal",
+     "phone": "0900000003",
+     "email": "",
+     "taxCode": "",
+     "orgUnit": "",
+     "status": "managed",
+     "companyRepresentative": "",
+     "updatedAt": "2026-10-13T07:52:00Z"
+    },
+    {
+     "customerId": "CUS-004",
+     "customerCode": "KH-0004",
+     "name": "Khách hàng mới",
+     "type": "personal",
+     "phone": "0901112233",
+     "email": "",
+     "taxCode": "",
+     "orgUnit": "DV-THU-NGHIEM",
+     "status": "new",
+     "companyRepresentative": "",
+     "updatedAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "customerId": "CUS-005",
+     "customerCode": "DN-NEW-01",
+     "name": "Công ty mới",
+     "type": "business",
+     "phone": "0901112244",
+     "email": "",
+     "taxCode": "",
+     "orgUnit": "DV-THU-NGHIEM",
+     "status": "new",
+     "companyRepresentative": "Người đại diện",
+     "updatedAt": "2026-10-13T12:00:00Z"
+    }
+   ],
+   "archivedByAssignee": {},
+   "users": [
+    {
+     "userId": "USR-001",
+     "fullName": "Quản trị mẫu",
+     "employeeCode": "NV-TEST-001",
+     "orgUnit": "DV-THU-NGHIEM",
+     "roleCode": "Admin",
+     "status": "active"
+    },
+    {
+     "userId": "USR-002",
+     "fullName": "Ban giám đốc mẫu",
+     "employeeCode": "NV-TEST-002",
+     "orgUnit": "DV-THU-NGHIEM",
+     "roleCode": "BGD",
+     "status": "active"
+    },
+    {
+     "userId": "USR-003",
+     "fullName": "KSV mẫu 01",
+     "employeeCode": "NV-TEST-003",
+     "orgUnit": "DV-THU-NGHIEM",
+     "roleCode": "KSV",
+     "status": "active"
+    },
+    {
+     "userId": "USR-004",
+     "fullName": "CBTD mẫu 01 (đã sửa)",
+     "employeeCode": "NV-TEST-004",
+     "orgUnit": "DV-MOI",
+     "roleCode": "CBTD",
+     "status": "active"
+    },
+    {
+     "userId": "USR-005",
+     "fullName": "CBTD mẫu 02",
+     "employeeCode": "NV-TEST-005",
+     "orgUnit": "DV-THU-NGHIEM",
+     "roleCode": "CBTD",
+     "status": "active"
+    },
+    {
+     "userId": "USR-006",
+     "fullName": "CBTD mẫu 03",
+     "employeeCode": "NV-TEST-006",
+     "orgUnit": "DV-THU-NGHIEM",
+     "roleCode": "CBTD",
+     "status": "active"
+    },
+    {
+     "userId": "USR-008",
+     "fullName": "Người mới",
+     "employeeCode": "NV-TEST-010",
+     "orgUnit": "DV-THU-NGHIEM",
+     "roleCode": "CBTD",
+     "status": "active"
+    },
+    {
+     "userId": "USR-009",
+     "fullName": "Có requestId",
+     "employeeCode": "NV-TEST-014",
+     "orgUnit": "X",
+     "roleCode": "KSV",
+     "status": "active"
+    }
+   ]
+  },
+  "error": null
+ },
+ {
+  "who": "cbtd01@example.com",
+  "action": "workspace.snapshot",
+  "params": {},
+  "requestId": null,
+  "ok": true,
+  "data": {
+   "truncated": false,
+   "dataVer": "m53|m65|m14|m91",
+   "today": "2026-10-13",
+   "isDirector": false,
+   "orgUnits": [
+    "BGD",
+    "KHDN",
+    "KHCN",
+    "Thẩm Định",
+    "PGD 01",
+    "PGD 02",
+    "PGD 03",
+    "PGD 05"
+   ],
+   "tasks": [
+    {
+     "taskId": "TSK-001",
+     "taskCode": "CV-TEST-001",
+     "title": "Thẩm định hồ sơ mẫu A",
+     "status": "in_progress",
+     "priority": "high",
+     "dueAt": "2026-10-20",
+     "overdue": false,
+     "archived": false,
+     "customer": {
+      "customerId": "CUS-001",
+      "code": "KH-TEST-001",
+      "name": "Khách hàng mẫu A"
+     },
+     "primary": {
+      "userId": "USR-004",
+      "name": "CBTD mẫu 01 (đã sửa)"
+     },
+     "collaborator": {
+      "userId": "USR-005",
+      "name": "CBTD mẫu 02"
+     },
+     "createdBy": {
+      "userId": "USR-003",
+      "name": "KSV mẫu 01"
+     },
+     "createdAt": "2026-10-13T08:10:00Z",
+     "updatedAt": "2026-10-13T09:30:00Z",
+     "completedAt": null,
+     "approvedProgress": 70,
+     "pendingUpdates": 0,
+     "orgUnits": [
+      "DV-MOI",
+      "DV-THU-NGHIEM"
+     ]
+    },
+    {
+     "taskId": "TSK-002",
+     "taskCode": "CV-TEST-002",
+     "title": "Kiểm tra tài sản bảo đảm mẫu B",
+     "status": "in_progress",
+     "priority": "normal",
+     "dueAt": "2026-10-25",
+     "overdue": false,
+     "archived": false,
+     "customer": {
+      "customerId": "CUS-002",
+      "code": "KH-TEST-002",
+      "name": "Công ty mẫu B"
+     },
+     "primary": {
+      "userId": "USR-004",
+      "name": "CBTD mẫu 01 (đã sửa)"
+     },
+     "collaborator": null,
+     "createdBy": {
+      "userId": "USR-004",
+      "name": "CBTD mẫu 01 (đã sửa)"
+     },
+     "createdAt": "2026-10-13T08:20:00Z",
+     "updatedAt": "2026-10-13T12:00:00Z",
+     "completedAt": null,
+     "approvedProgress": 0,
+     "pendingUpdates": 0,
+     "orgUnits": [
+      "DV-MOI"
+     ]
+    },
+    {
+     "taskId": "TSK-003",
+     "taskCode": "CV-TEST-003",
+     "title": "Thu thập hồ sơ tài chính mẫu C",
+     "status": "completed",
+     "priority": "high",
+     "dueAt": "2026-10-10",
+     "overdue": false,
+     "archived": false,
+     "customer": {
+      "customerId": "CUS-003",
+      "code": "KH-TEST-003",
+      "name": "Khách hàng mẫu C"
+     },
+     "primary": {
+      "userId": "USR-004",
+      "name": "CBTD mẫu 01 (đã sửa)"
+     },
+     "collaborator": null,
+     "createdBy": {
+      "userId": "USR-001",
+      "name": "Quản trị mẫu"
+     },
+     "createdAt": "2026-10-09T09:00:00Z",
+     "updatedAt": "2026-10-12T10:00:00Z",
+     "completedAt": "2026-10-12T10:00:00Z",
+     "approvedProgress": 100,
+     "pendingUpdates": 0,
+     "orgUnits": [
+      "DV-MOI"
+     ]
+    },
+    {
+     "taskId": "TSK-005",
+     "taskCode": "CV-0005",
+     "title": "Việc mới của CBTD01",
+     "status": "not_started",
+     "priority": "high",
+     "dueAt": "2026-11-30",
+     "overdue": false,
+     "archived": false,
+     "customer": {
+      "customerId": "CUS-001",
+      "code": "KH-TEST-001",
+      "name": "Khách hàng mẫu A"
+     },
+     "primary": {
+      "userId": "USR-004",
+      "name": "CBTD mẫu 01 (đã sửa)"
+     },
+     "collaborator": null,
+     "createdBy": {
+      "userId": "USR-004",
+      "name": "CBTD mẫu 01 (đã sửa)"
+     },
+     "createdAt": "2026-10-13T12:00:00Z",
+     "updatedAt": "2026-10-13T12:00:00Z",
+     "completedAt": null,
+     "approvedProgress": 0,
+     "pendingUpdates": 0,
+     "orgUnits": [
+      "DV-MOI"
+     ]
+    }
+   ],
+   "customers": [
+    {
+     "customerId": "CUS-001",
+     "customerCode": "KH-TEST-001",
+     "name": "Khách hàng mẫu A",
+     "type": "personal",
+     "phone": "0900000001",
+     "email": "",
+     "taxCode": "",
+     "orgUnit": "",
+     "status": "managed",
+     "companyRepresentative": "",
+     "updatedAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "customerId": "CUS-002",
+     "customerCode": "KH-TEST-002",
+     "name": "Công ty mẫu B",
+     "type": "business",
+     "phone": "0909998877",
+     "email": "",
+     "taxCode": "0100123456",
+     "orgUnit": "",
+     "status": "new",
+     "companyRepresentative": "Người đại diện đổi",
+     "updatedAt": "2026-10-13T12:00:00Z"
+    },
+    {
+     "customerId": "CUS-003",
+     "customerCode": "KH-TEST-003",
+     "name": "Khách hàng mẫu C",
+     "type": "personal",
+     "phone": "0900000003",
+     "email": "",
+     "taxCode": "",
+     "orgUnit": "",
+     "status": "managed",
+     "companyRepresentative": "",
+     "updatedAt": "2026-10-13T07:52:00Z"
+    }
+   ],
+   "archivedByAssignee": {},
+   "users": [
+    {
+     "userId": "USR-004",
+     "fullName": "CBTD mẫu 01 (đã sửa)",
+     "employeeCode": "NV-TEST-004",
+     "orgUnit": "DV-MOI",
+     "roleCode": "CBTD",
+     "status": "active"
+    },
+    {
+     "userId": "USR-005",
+     "fullName": "CBTD mẫu 02",
+     "employeeCode": "NV-TEST-005",
+     "orgUnit": "DV-THU-NGHIEM",
+     "roleCode": "CBTD",
+     "status": "active"
+    }
+   ]
   },
   "error": null
  },

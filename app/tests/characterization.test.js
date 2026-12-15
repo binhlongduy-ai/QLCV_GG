@@ -176,6 +176,8 @@ const SCENARIO = [
   [BGD, 'app.bootstrap', {}],
   [KSV, 'app.bootstrap', {}],
   [C1, 'app.bootstrap', {}],
+  [ADMIN, 'workspace.snapshot', {}],
+  [C1, 'workspace.snapshot', {}],
   [C1, 'login.record', { source: 'web' }, 'rqlogin-0001'],
   [C1, 'login.record', { source: 'web' }, 'rqlogin-0001'],
   [ADMIN, 'login.list', {}],

@@ -44,19 +44,32 @@
     flush: function () { if (flushHook) flushHook(); }
   };
 
+  var verSeq = 0;
+  function bumpVer(t) {
+    if (!t) return;
+    Q.Env.cachePut('ver:' + t, 'm' + (++verSeq), 21600);
+  }
+
   Q.MemoryDriver = {
     read: function (t) { return clone(tables[t] || []); },
-    append: function (t, row) { (tables[t] = tables[t] || []).push(clone(row)); },
-    appendMany: function (t, rows) { rows.forEach(function (row) { (tables[t] = tables[t] || []).push(clone(row)); }); },
-    write: function (t, i, row) { tables[t][i] = clone(row); },
-    clearTable: function (t) { tables[t] = []; }
+    append: function (t, row) { (tables[t] = tables[t] || []).push(clone(row)); bumpVer(t); },
+    appendMany: function (t, rows) { rows.forEach(function (row) { (tables[t] = tables[t] || []).push(clone(row)); }); bumpVer(t); },
+    write: function (t, i, row) { tables[t][i] = clone(row); bumpVer(t); },
+    clearTable: function (t) { tables[t] = []; bumpVer(t); },
+    versions: function (tableList) {
+      var list = tableList || [];
+      if (!list.length) return '';
+      var keys = list.map(function (t) { return 'ver:' + t; });
+      var hit = Q.Env.cacheGetAll(keys) || {};
+      return keys.map(function (k) { return hit[k] || '0'; }).join('|');
+    }
   };
   Q.Store = Q.makeStore(Q.MemoryDriver);
 
   Q.Dev = {
     /** Nạp lại dữ liệu mẫu (đồng bộ với tab trong Google Sheets). */
     reset: function () {
-      tables = {}; cache = {}; outbox = { emails: [], sms: [] }; mailQuota = 100;
+      tables = {}; cache = {}; verSeq = 0; outbox = { emails: [], sms: [] }; mailQuota = 100;
       Q.Schema.names.forEach(function (t) { tables[t] = []; });
       var R = Q.SeedData.reference, D = Q.SeedData.demo;
       Object.keys(R).forEach(function (t) { tables[t] = clone(R[t]); });

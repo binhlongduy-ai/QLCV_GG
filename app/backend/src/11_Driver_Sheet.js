@@ -182,6 +182,14 @@
     limits: function () { return { chunkChars: CHUNK_CHARS, maxChunks: MAX_CHUNKS }; },
     stats: function () { return { calls: stats.calls, cacheHits: stats.cacheHits, retries429: stats.retries429, err429: stats.err429 }; },
     invalidate: function (t) { if (t) bumpVer(t); },
+    /** Đọc phiên bản ver:<bảng> hiện có trong CacheService (không ghi cachePut khi thiếu, mặc định '0'). */
+    versions: function (tableList) {
+      var list = tableList || [];
+      if (!list.length) return '';
+      var keys = list.map(function (t) { return 'ver:' + t; });
+      var hit = (Q.Env.cacheGetAll ? Q.Env.cacheGetAll(keys) : null) || {};
+      return keys.map(function (k) { return hit[k] || '0'; }).join('|');
+    },
     read: function (t) {
       var res = readWithVer(t), ver = res.ver, hit = res.hit;
       if (hit) {

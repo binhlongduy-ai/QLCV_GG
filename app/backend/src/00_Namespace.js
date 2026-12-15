@@ -65,6 +65,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     LOCK_TEST_TOOLS: true,         // khóa công cụ test/benchmark/seed trên môi trường Live
     ENABLE_PERF_RECORD: false,     // tắt ghi Perf.record trên mỗi request để giảm tải Live (vẫn giữ ERROR_LOG)
     LOCKED_ACTIONS: { 'admin.restore': 1, 'admin.reconcile': 1, 'admin.mailClear': 1 },
+    SNAPSHOT_MAX_TASKS: 2500,      // trần số task Active cho workspace.snapshot (vượt sẽ fallback server)
     LIMITS: { title: 200, description: 2000, narrative: 2000, comment: 1000, name: 200, phone: 20, org: 100 }
   };
 

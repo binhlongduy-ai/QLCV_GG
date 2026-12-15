@@ -67,6 +67,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     LOCK_TEST_TOOLS: true,         // khóa công cụ test/benchmark/seed trên môi trường Live
     ENABLE_PERF_RECORD: false,     // tắt ghi Perf.record trên mỗi request để giảm tải Live (vẫn giữ ERROR_LOG)
     LOCKED_ACTIONS: { 'admin.restore': 1, 'admin.reconcile': 1, 'admin.mailClear': 1 },
+    SNAPSHOT_MAX_TASKS: 2500,      // trần số task Active cho workspace.snapshot (vượt sẽ fallback server)
     LIMITS: { title: 200, description: 2000, narrative: 2000, comment: 1000, name: 200, phone: 20, org: 100 }
   };
 
@@ -882,6 +883,14 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     limits: function () { return { chunkChars: CHUNK_CHARS, maxChunks: MAX_CHUNKS }; },
     stats: function () { return { calls: stats.calls, cacheHits: stats.cacheHits, retries429: stats.retries429, err429: stats.err429 }; },
     invalidate: function (t) { if (t) bumpVer(t); },
+    /** Đọc phiên bản ver:<bảng> hiện có trong CacheService (không ghi cachePut khi thiếu, mặc định '0'). */
+    versions: function (tableList) {
+      var list = tableList || [];
+      if (!list.length) return '';
+      var keys = list.map(function (t) { return 'ver:' + t; });
+      var hit = (Q.Env.cacheGetAll ? Q.Env.cacheGetAll(keys) : null) || {};
+      return keys.map(function (k) { return hit[k] || '0'; }).join('|');
+    },
     read: function (t) {
       var res = readWithVer(t), ver = res.ver, hit = res.hit;
       if (hit) {
@@ -2599,7 +2608,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     keyed.sort(function (x, y) { return x.k < y.k ? -m : x.k > y.k ? m : 0; });
     var page = U.paginate(keyed.map(function (e) { return e.t; }), p);
     page.items = Q.Presenters.tasks(ctx, page.items);
-    page.mailStatuses = Q.MailService ? Q.MailService.statusMap(page.items.map(function (t) { return t.taskId; })) : {};
+    page.mailStatuses = (U.bool(p.includeMail) && Q.MailService) ? Q.MailService.statusMap(page.items.map(function (t) { return t.taskId; })) : {};
     return page;
   };
 
@@ -3535,6 +3544,97 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       initial.adminUsers = Q.UserService.list(ctx, { pageSize: 1 });
     }
     return { me: me, initial: initial };
+  };
+
+  var SNAPSHOT_TABLES = ['Tasks', 'Customers', 'TaskAssignees', 'Users'];
+  function readDataVer() {
+    var drv = Q.SheetDriver || Q.MemoryDriver;
+    return (drv && drv.versions) ? drv.versions(SNAPSHOT_TABLES) : '0|0|0|0';
+  }
+  Q._metaProvider = function () { return { dataVer: readDataVer() }; };
+
+  /**
+   * Snapshot gọn cho Working Set phía trình duyệt (KSV / BGD / Admin):
+   * - Chỉ trả bản ghi Active trong phạm vi quyền (R3), bỏ description để giữ payload nhẹ.
+   * - Kèm archivedByAssignee[orgUnit][userId] để tính cột Lưu trữ trên Tổng quan khớp 100% Dash.get.
+   */
+  Dash.snapshot = function (ctx) {
+    if (!P.has(ctx, 'task.view') && !P.has(ctx, 'customer.view') && !P.has(ctx, 'dashboard.view')) {
+      P.require(ctx, 'dashboard.view');
+    }
+    var dataVer = readDataVer();
+    var today = U.today();
+    var maxTasks = (Q.Config && Q.Config.SNAPSHOT_MAX_TASKS) || 2500;
+    var visibleTasks = P.has(ctx, 'task.view') ? P.visibleTasks(ctx) : [];
+    var activeTasks = [], archivedTasks = [];
+    visibleTasks.forEach(function (t) {
+      if (t.archived_at) archivedTasks.push(t); else activeTasks.push(t);
+    });
+    if (activeTasks.length > maxTasks) {
+      return { truncated: true, dataVer: dataVer, today: today };
+    }
+
+    var referencedUsers = {};
+    var taskDtos = Q.Presenters.tasks(ctx, activeTasks).map(function (dto) {
+      delete dto.description;
+      var unitMap = {};
+      Q.Repo.assignments.forTask(dto.taskId).forEach(function (a) {
+        if (!a.active) return;
+        referencedUsers[a.user_id] = true;
+        var u = Q.Repo.users.find(a.user_id);
+        if (u && u.org_unit) unitMap[u.org_unit] = true;
+      });
+      dto.orgUnits = Object.keys(unitMap);
+      return dto;
+    });
+
+    var archivedByAssignee = {};
+    archivedTasks.forEach(function (t) {
+      Q.Repo.assignments.forTask(t.task_id).forEach(function (a) {
+        if (!a.active || a.assignment_role !== 'primary') return;
+        referencedUsers[a.user_id] = true;
+        var u = Q.Repo.users.find(a.user_id);
+        var ou = (u && u.org_unit) ? u.org_unit : '';
+        if (!archivedByAssignee[ou]) archivedByAssignee[ou] = {};
+        archivedByAssignee[ou][a.user_id] = (archivedByAssignee[ou][a.user_id] || 0) + 1;
+      });
+    });
+
+    var visibleCustomers = P.has(ctx, 'customer.view') ? P.visibleCustomers(ctx) : [];
+    var customerDtos = visibleCustomers.filter(function (c) { return !c.archived_at; }).map(function (c) {
+      return {
+        customerId: c.customer_id, customerCode: c.customer_code, name: c.name, type: c.type,
+        phone: c.phone, email: c.email || '', taxCode: c.tax_code || '',
+        orgUnit: c.org_unit || '', status: c.status,
+        companyRepresentative: c.company_representative || '', updatedAt: c.updated_at
+      };
+    });
+
+    var rolesById = {};
+    Q.Repo.roles.all().forEach(function (r) { rolesById[r.role_id] = r.code; });
+    var scopedUnit = P.isScoped(ctx) ? ctx.user.org_unit : '';
+    var users = Q.Repo.users.all().filter(function (u) {
+      if (referencedUsers[u.user_id]) return true;
+      if (u.status !== 'active') return false;
+      return !scopedUnit || P.sameUnit(u.org_unit, scopedUnit);
+    }).map(function (u) {
+      return {
+        userId: u.user_id, fullName: u.full_name, employeeCode: u.employee_code || '',
+        orgUnit: u.org_unit || '', roleCode: rolesById[u.role_id] || '', status: u.status
+      };
+    });
+
+    return {
+      truncated: false,
+      dataVer: dataVer,
+      today: today,
+      isDirector: !!ctx.isDirector,
+      orgUnits: Q.Enums.orgUnits.slice(),
+      tasks: taskDtos,
+      customers: customerDtos,
+      archivedByAssignee: archivedByAssignee,
+      users: users
+    };
   };
 })(QLCV);
 
@@ -4985,7 +5085,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     Env.cachePut(k, String(n), 70);
   }
 
-  var Pipeline = Q.Pipeline = {};
+  var Pipeline = Q.Pipeline = Q.Pipeline || {};
+  Pipeline.setMetaProvider = function (fn) { Q._metaProvider = fn; };
 
   /** Xử lý một request đã parse với bảng actions cho trước. Trả về envelope; không ném lỗi. */
   Pipeline.run = function (body, actions) {
@@ -5056,6 +5157,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       if (ctx && ctx.user) {
         var cu = Q.UserCache.get(ctx.user.email);
         meta.unread = (cu ? cu.unread_notifications : ctx.user.unread_notifications) || 0;
+        if (typeof Q._metaProvider === 'function') {
+          var extra = Q._metaProvider(ctx);
+          if (extra && extra.dataVer !== undefined) meta.dataVer = extra.dataVer;
+        }
       }
       if (who) Env.log({ action: action, user: who, ok: true, ms: meta.ms, lockMs: meta.lockMs || 0, sheetCalls: meta.sheetCalls || 0 });
       if (!(Q.Env.runtime === 'gas' && Q.Config && Q.Config.ENABLE_PERF_RECORD === false) && Q.Perf && Q.Perf.record && action !== 'system.health') {
@@ -5111,6 +5216,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     'dashboard.get': { fn: Q.DashboardService.get },
     'dashboard.director': { fn: Q.DashboardService.director },
     'dashboard.overview': { fn: Q.DashboardService.overview },
+    'workspace.snapshot': { fn: Q.DashboardService.snapshot },
 
     'task.list': { fn: Q.TaskService.list },
     'task.get': { fn: Q.TaskService.get },
@@ -6619,19 +6725,32 @@ function benchPerformance(spreadsheetId) { return QLCV.Bench.run(spreadsheetId);
     flush: function () { if (flushHook) flushHook(); }
   };
 
+  var verSeq = 0;
+  function bumpVer(t) {
+    if (!t) return;
+    Q.Env.cachePut('ver:' + t, 'm' + (++verSeq), 21600);
+  }
+
   Q.MemoryDriver = {
     read: function (t) { return clone(tables[t] || []); },
-    append: function (t, row) { (tables[t] = tables[t] || []).push(clone(row)); },
-    appendMany: function (t, rows) { rows.forEach(function (row) { (tables[t] = tables[t] || []).push(clone(row)); }); },
-    write: function (t, i, row) { tables[t][i] = clone(row); },
-    clearTable: function (t) { tables[t] = []; }
+    append: function (t, row) { (tables[t] = tables[t] || []).push(clone(row)); bumpVer(t); },
+    appendMany: function (t, rows) { rows.forEach(function (row) { (tables[t] = tables[t] || []).push(clone(row)); }); bumpVer(t); },
+    write: function (t, i, row) { tables[t][i] = clone(row); bumpVer(t); },
+    clearTable: function (t) { tables[t] = []; bumpVer(t); },
+    versions: function (tableList) {
+      var list = tableList || [];
+      if (!list.length) return '';
+      var keys = list.map(function (t) { return 'ver:' + t; });
+      var hit = Q.Env.cacheGetAll(keys) || {};
+      return keys.map(function (k) { return hit[k] || '0'; }).join('|');
+    }
   };
   Q.Store = Q.makeStore(Q.MemoryDriver);
 
   Q.Dev = {
     /** Nạp lại dữ liệu mẫu (đồng bộ với tab trong Google Sheets). */
     reset: function () {
-      tables = {}; cache = {}; outbox = { emails: [], sms: [] }; mailQuota = 100;
+      tables = {}; cache = {}; verSeq = 0; outbox = { emails: [], sms: [] }; mailQuota = 100;
       Q.Schema.names.forEach(function (t) { tables[t] = []; });
       var R = Q.SeedData.reference, D = Q.SeedData.demo;
       Object.keys(R).forEach(function (t) { tables[t] = clone(R[t]); });

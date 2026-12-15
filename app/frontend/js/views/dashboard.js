@@ -1,5 +1,6 @@
 import { h, mount, swrLoader, kpi, emptyState, statusBadge, priorityBadge, fmtDate, formDialog, toast, lbl, L } from '../ui.js';
 import * as api from '../api.js';
+import * as workingSet from '../working-set.js';
 import { openBroadcastDialog, populateAssigneeFilter } from './shared.js';
 
 function remindDialog(t, onDone) {
@@ -48,10 +49,22 @@ export async function dashboardView(app, root) {
   let orgUnit = canFilterUnit ? '' : (app.me.user.orgUnit || '');
   let assigneeUserId = '';
 
-  // Một bộ tải duy nhất cho cả màn hình: đổi bộ lọc gọi render() (= reload) nên kết quả muộn của bộ lọc cũ bị bỏ qua.
   const render = swrLoader(root, (onData) => {
     const params = { ...(orgUnit ? { orgUnit } : {}), ...(assigneeUserId ? { assigneeUserId } : {}) };
-    return api.callSWR('dashboard.overview', params, (res) => onData({ d: res.dashboard, dir: res.director }), { ttl: 45000 });
+    if (role === 'CBTD') {
+      return api.callSWR('dashboard.overview', params, (res) => onData({ d: res.dashboard, dir: res.director }), { ttl: 45000 });
+    }
+    return workingSet.load((snap) => {
+      if (!snap || snap.truncated) {
+        return api.callSWR('dashboard.overview', params, (res) => onData({ d: res.dashboard, dir: res.director }), { ttl: 45000 });
+      }
+      onData(workingSet.computeDashboard(snap, {
+        orgUnit, assigneeUserId, role,
+        userOrgUnit: app.me.user.orgUnit || '',
+        canReview: app.can('progress.review'),
+        canViewDirector: app.can('dashboard.view_director')
+      }));
+    }, { ttl: 45000 });
   }, ({ d, dir }, reload) => {
     const k = d.kpis;
     const unitQs = canFilterUnit && orgUnit ? '&orgUnit=' + encodeURIComponent(orgUnit) : '';

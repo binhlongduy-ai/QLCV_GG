@@ -427,3 +427,26 @@ test('dailyLogCleanup: giữ nhóm thao tác quản trị 365 ngày, nhóm thư�
   const keptIds = b.f.sheets.AuditLogs.rows.slice(1).filter((r) => r[0]).map((r) => r[0]);
   assert.deepEqual(keptIds, ['AUD-ADM-100D']);
 });
+
+test('task.list không đọc EmailOutbox mặc định và meta.dataVer đổi khi ghi bảng lõi', () => {
+  const b = boot();
+  b.Q.Setup.bootstrapDatabase();
+  const admTok = b.goodToken('adm-ws', 'boss@bank.vn');
+
+  const shOutbox = b.f.sheets.EmailOutbox;
+  let outboxReads = 0;
+  if (shOutbox) {
+    const origGetRange = shOutbox.getRange;
+    shOutbox.getRange = (r, c, nr = 1, nc = 1) => { outboxReads++; return origGetRange(r, c, nr, nc); };
+  }
+  const r1 = b.post({ action: 'task.list', idToken: admTok, params: { page: 1, pageSize: 20 } });
+  assert.equal(r1.ok, true);
+  assert.equal(outboxReads, 0, 'task.list mặc định không được đọc EmailOutbox');
+  assert.deepEqual(r1.data.mailStatuses, {});
+  assert.ok(r1.meta.dataVer);
+
+  const ver1 = r1.meta.dataVer;
+  const rCust = b.post({ action: 'customer.create', idToken: admTok, requestId: 'req-ws-cust-1', params: { name: 'KH Test WS', type: 'personal', phone: '0901234567' } });
+  assert.equal(rCust.ok, true);
+  assert.notEqual(rCust.meta.dataVer, ver1, 'meta.dataVer phải đổi sau khi ghi Customers');
+});

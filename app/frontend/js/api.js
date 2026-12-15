@@ -12,6 +12,8 @@ const WRITE_RE = /\.(create|update|quickUpdateContact|start|transfer|setCollabor
 const BUSY_WAITS = [800, 1600, 2500];
 
 let metaListener = null;
+let writeListener = null;
+let resetListener = null;
 let slowListener = null;
 let retryListener = null;
 let savingListener = null;
@@ -22,6 +24,8 @@ let savingTimer = null;
 const SAVING_DELAY_MS = 2000;
 
 export function onMeta(fn) { metaListener = fn; }
+export function onWrite(fn) { writeListener = fn; }
+export function onReset(fn) { resetListener = fn; }
 export function onSlow(fn) { slowListener = fn; }
 export function onRetry(fn) { retryListener = fn; }
 /** fn(true) khi có thao tác ghi chờ quá 2 giây; fn(false) khi mọi thao tác ghi đã xong. */
@@ -98,6 +102,7 @@ export async function demoReset() {
   const Q = await loadDemo();
   localStorage.removeItem(DEMO_KEY);
   cache.clear();
+  if (resetListener) resetListener();
   Q.Dev.reset();
 }
 
@@ -184,7 +189,10 @@ export async function call(action, params = {}, opts = {}) {
     if (err.code === 'UNAUTHENTICATED') auth.expire();
     throw err;
   }
-  if (isWrite) cache.invalidateFor(action);
+  if (isWrite) {
+    cache.invalidateFor(action);
+    if (writeListener) writeListener(action);
+  }
   return res.data;
 }
 

@@ -768,7 +768,7 @@ test('Email Thông báo nhóm (BROADCAST): nội dung đầy đủ, sender_name/
   assert.equal(afterRow.text_body, '');
 
   const t3 = ok(call(KSV, 'task.create', { customerId: 'CUS-001', title: 'Việc kiểm tra mailStatus', priority: 'normal', dueAt: dueIn(3), primaryUserId: 'USR-005' })).task;
-  const listRes = ok(call(KSV, 'task.list', { pageSize: 50 }));
+  const listRes = ok(call(KSV, 'task.list', { pageSize: 50, includeMail: true }));
   assert.ok(listRes.mailStatuses && listRes.mailStatuses[t3.taskId]);
   assert.equal(listRes.mailStatuses[t3.taskId].status, 'PENDING');
   const getRes = ok(call(KSV, 'task.get', { taskId: t3.taskId }));
@@ -997,5 +997,57 @@ test('Lọc theo CBTD theo đơn vị (user.options filter, customer.list, dashb
     assert.equal(ms.quotaLeft, 77);
   } finally {
     Q.Env.quotaLeft = origQuota;
+  }
+});
+
+test('workspace.snapshot: phân quyền R3, ngưỡng truncated, dataVer (gồm Users) và parity với Server', async () => {
+  const { call, Q } = fresh();
+  const wsMod = await import('../frontend/js/working-set.js');
+
+  const snapAdmRes = call(ADMIN, 'workspace.snapshot', {});
+  assert.equal(snapAdmRes.ok, true);
+  assert.ok(snapAdmRes.meta.dataVer);
+  const snapAdm = snapAdmRes.data;
+  assert.equal(snapAdm.truncated, false);
+  assert.equal(snapAdm.tasks.every((t) => t.description === undefined), true, 'snapshot phải bỏ description');
+
+  // Parity test: queryTasks, queryCustomers, computeDashboard khớp 100% Server
+  const srvTasks = ok(call(ADMIN, 'task.list', { page: 1, pageSize: 20, sortBy: 'dueAt' }));
+  const cliTasks = wsMod.queryTasks(snapAdm, { page: 1, pageSize: 20, sortBy: 'dueAt' }, 'USR-001');
+  assert.equal(cliTasks.total, srvTasks.total);
+  assert.deepEqual(cliTasks.items.map((x) => x.taskId), srvTasks.items.map((x) => x.taskId));
+
+  const srvCusts = ok(call(ADMIN, 'customer.list', { page: 1, pageSize: 20 }));
+  const cliCusts = wsMod.queryCustomers(snapAdm, { page: 1, pageSize: 20 });
+  assert.equal(cliCusts.total, srvCusts.total);
+  assert.deepEqual(cliCusts.items.map((x) => x.customerId), srvCusts.items.map((x) => x.customerId));
+
+  const srvDash = ok(call(ADMIN, 'dashboard.overview', {}));
+  const cliDash = wsMod.computeDashboard(snapAdm, {
+    role: 'Admin', userOrgUnit: 'Hội sở', canReview: true, canViewDirector: true
+  });
+  assert.deepEqual(cliDash.d.kpis, srvDash.dashboard.kpis);
+  assert.deepEqual(cliDash.d.byAssignee, srvDash.dashboard.byAssignee);
+  assert.equal(cliDash.dir.total, srvDash.director.total);
+
+  // R3: CBTD chỉ nhận task/khách hàng trong phạm vi được giao
+  const snapC1 = ok(call(C1, 'workspace.snapshot', {}));
+  const srvC1Tasks = ok(call(C1, 'task.list', { page: 1, pageSize: 100 }));
+  assert.equal(snapC1.tasks.length, srvC1Tasks.total);
+
+  // meta.dataVer phải đổi khi tạo User mới (ver:Users)
+  const verBefore = snapAdmRes.meta.dataVer;
+  ok(call(ADMIN, 'user.create', { email: 'newuser@example.com', employeeCode: 'EMP-999', fullName: 'User Mới', roleId: 'ROL-CBTD', orgUnit: 'DV1' }));
+  const verAfter = call(ADMIN, 'auth.me', {}).meta.dataVer;
+  assert.notEqual(verAfter, verBefore, 'dataVer phải đổi khi Users thay đổi');
+
+  // Ngưỡng SNAPSHOT_MAX_TASKS -> truncated: true
+  const prevMax = Q.Config.SNAPSHOT_MAX_TASKS;
+  Q.Config.SNAPSHOT_MAX_TASKS = 1;
+  try {
+    const trunc = ok(call(ADMIN, 'workspace.snapshot', {}));
+    assert.equal(trunc.truncated, true);
+  } finally {
+    Q.Config.SNAPSHOT_MAX_TASKS = prevMax;
   }
 });

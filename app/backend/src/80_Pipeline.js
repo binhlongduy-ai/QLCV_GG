@@ -21,7 +21,8 @@
     Env.cachePut(k, String(n), 70);
   }
 
-  var Pipeline = Q.Pipeline = {};
+  var Pipeline = Q.Pipeline = Q.Pipeline || {};
+  Pipeline.setMetaProvider = function (fn) { Q._metaProvider = fn; };
 
   /** Xử lý một request đã parse với bảng actions cho trước. Trả về envelope; không ném lỗi. */
   Pipeline.run = function (body, actions) {
@@ -92,6 +93,10 @@
       if (ctx && ctx.user) {
         var cu = Q.UserCache.get(ctx.user.email);
         meta.unread = (cu ? cu.unread_notifications : ctx.user.unread_notifications) || 0;
+        if (typeof Q._metaProvider === 'function') {
+          var extra = Q._metaProvider(ctx);
+          if (extra && extra.dataVer !== undefined) meta.dataVer = extra.dataVer;
+        }
       }
       if (who) Env.log({ action: action, user: who, ok: true, ms: meta.ms, lockMs: meta.lockMs || 0, sheetCalls: meta.sheetCalls || 0 });
       if (!(Q.Env.runtime === 'gas' && Q.Config && Q.Config.ENABLE_PERF_RECORD === false) && Q.Perf && Q.Perf.record && action !== 'system.health') {

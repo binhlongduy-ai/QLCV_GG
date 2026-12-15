@@ -58,7 +58,7 @@
     keyed.sort(function (x, y) { return x.k < y.k ? -m : x.k > y.k ? m : 0; });
     var page = U.paginate(keyed.map(function (e) { return e.t; }), p);
     page.items = Q.Presenters.tasks(ctx, page.items);
-    page.mailStatuses = Q.MailService ? Q.MailService.statusMap(page.items.map(function (t) { return t.taskId; })) : {};
+    page.mailStatuses = (U.bool(p.includeMail) && Q.MailService) ? Q.MailService.statusMap(page.items.map(function (t) { return t.taskId; })) : {};
     return page;
   };
 

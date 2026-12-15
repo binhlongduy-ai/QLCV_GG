@@ -37,7 +37,8 @@ Thành công: `{ "ok": true, "data": ..., "meta": { ... } }`. Lỗi: `{ "ok": fa
 | dashboard.get | | dashboard.view | – |
 | dashboard.director | | dashboard.view_director | – |
 | dashboard.overview | | dashboard.view | – (trả `{ dashboard, director }`; `director` là `null` nếu không có quyền xem phần Giám đốc) |
-| task.list | | task.view | q, status, priority, customerId, mine, overdue, includeArchived, sortBy, page, pageSize |
+| workspace.snapshot | | đăng nhập (R3) | – (trả tập dữ liệu Active gọn + `archivedByAssignee` + `users` + `dataVer` cho Working Set Client; trả `truncated: true` nếu vượt `SNAPSHOT_MAX_TASKS`) |
+| task.list | | task.view | q, status, priority, customerId, mine, overdue, includeArchived, includeMail (mặc định `false`), sortBy, page, pageSize |
 | task.get | | task.view | taskId |
 | task.create | ✓ | task.create | customerId (kiểm tra phạm vi với CBTD), title, description, priority, dueAt (YYYY-MM-DD), primaryUserId, collaboratorUserId |
 | task.update | ✓ | task.update | taskId, expectedUpdatedAt (tùy chọn, khóa lạc quan), title, description, priority, dueAt, status (not_started/in_progress) |
@@ -81,5 +82,5 @@ Thành công: `{ "ok": true, "data": ..., "meta": { ... } }`. Lỗi: `{ "ok": fa
 | admin.restore | ✓ | user.manage | chưa bật / khóa trên Live → `NOT_ENABLED` |
 
 Phân trang: `{ items, total, page, pageSize, totalPages }`, `pageSize` mặc định 20, tối đa 100.
-Trường `meta` trong phản hồi gồm: `version`, `requestId`, `serverTime`, `ms`, `lockMs` (khi ghi), `sheetCalls`, `sheetCacheHits`, `unread` (khi đã đăng nhập).
+Trường `meta` trong phản hồi gồm: `version`, `requestId`, `serverTime`, `ms`, `lockMs` (khi ghi), `sheetCalls`, `sheetCacheHits`, `unread` (khi đã đăng nhập), `dataVer` (khi đã đăng nhập).
 Tên tham số chính xác theo mã nguồn trong `backend/src/4x_Svc_*.js`; bộ kiểm thử `tests/api.test.js` là ví dụ chạy được cho từng luồng.
