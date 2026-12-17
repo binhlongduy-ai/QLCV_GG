@@ -1051,3 +1051,77 @@ test('workspace.snapshot: phân quyền R3, ngưỡng truncated, dataVer (gồm 
     Q.Config.SNAPSHOT_MAX_TASKS = prevMax;
   }
 });
+
+test('data.restore (PER-16): chặn BGD/CBTD đọc & khôi phục, KSV trong đơn vị, Admin khôi phục KH kèm việc mở/hoàn thành & fallback CBTD', () => {
+  const { Q, call } = fresh();
+
+  // Tạo KH có 1 việc mở (C1 chính, C2 phối hợp) và 1 việc hoàn thành, rồi lưu trữ tất cả
+  const cust = ok(call(ADMIN, 'customer.create', { name: 'KH Phục Hồi', type: 'personal', phone: '0901112233', orgUnit: 'DV-THU-NGHIEM' })).customer;
+  const tOpen = ok(call(KSV, 'task.create', { customerId: cust.customerId, title: 'Việc mở cần khôi phục', priority: 'normal', dueAt: dueIn(3), primaryUserId: 'USR-004', collaboratorUserId: 'USR-005' })).task;
+  const tDone = ok(call(KSV, 'task.create', { customerId: cust.customerId, title: 'Việc đã xong', priority: 'low', dueAt: dueIn(5), primaryUserId: 'USR-004' })).task;
+  ok(call(C1, 'progress.submit', { taskId: tDone.taskId, progressPct: 100, narrative: 'Xong hết' }));
+  const pending = ok(call(KSV, 'progress.pending', {})).items.find((u) => u.taskId === tDone.taskId);
+  ok(call(KSV, 'progress.review', { updateId: pending.updateId, decision: 'approve' }));
+
+  ok(call(ADMIN, 'customer.archive', { customerId: cust.customerId, archived: true, archiveTasks: true }));
+  ok(call(KSV, 'task.archive', { taskId: tDone.taskId, archived: true }));
+
+  // BGD và CBTD bị FORBIDDEN ở cả đọc danh sách lưu trữ lẫn khôi phục
+  [BGD, C1].forEach((who) => {
+    err(call(who, 'customer.list', { archivedOnly: true }), 'FORBIDDEN');
+    err(call(who, 'task.list', { status: 'archived' }), 'FORBIDDEN');
+    err(call(who, 'customer.restorePreview', { customerId: cust.customerId }), 'FORBIDDEN');
+    err(call(who, 'customer.restore', { customerId: cust.customerId }), 'FORBIDDEN');
+    err(call(who, 'task.archive', { taskId: tOpen.taskId, archived: false }), 'FORBIDDEN');
+  });
+  const bgdDetail = ok(call(BGD, 'task.get', { taskId: tOpen.taskId }));
+  assert.equal(bgdDetail.can.restore, false);
+
+  // KSV thấy trong đơn vị nhưng không thấy KH ngoài đơn vị
+  const custOther = ok(call(ADMIN, 'customer.create', { name: 'KH Đơn Vị Khác', type: 'personal', phone: '0904445566', orgUnit: 'HOI-SO' })).customer;
+  ok(call(ADMIN, 'customer.archive', { customerId: custOther.customerId, archived: true }));
+  err(call(KSV, 'customer.restorePreview', { customerId: custOther.customerId }), 'NOT_FOUND');
+  err(call(KSV, 'customer.restore', { customerId: custOther.customerId }), 'NOT_FOUND');
+
+  // Vô hiệu hóa C1 (USR-004) -> restorePreview phát hiện 1 việc mở invalidTasks
+  ok(call(ADMIN, 'user.update', { userId: 'USR-004', status: 'inactive' }));
+  const ksvList = ok(call(KSV, 'customer.list', { archivedOnly: true }));
+  const item = ksvList.items.find((x) => x.customerId === cust.customerId);
+  assert.ok(item && item.archivedTaskCount === 2);
+
+  const prev = ok(call(KSV, 'customer.restorePreview', { customerId: cust.customerId }));
+  assert.equal(prev.openCount, 1);
+  assert.equal(prev.completedCount, 1);
+  assert.equal(prev.invalidTasks.length, 1);
+  assert.equal(prev.invalidTasks[0].reason, 'inactive_primary');
+
+  // Thiếu fallbackPrimaryUserId bị VALIDATION
+  err(call(KSV, 'customer.restore', { customerId: cust.customerId }), 'VALIDATION');
+
+  // Chọn C2 (USR-005, đang là collaborator trên tOpen) làm fallbackPrimaryUserId -> không tạo 2 vai trò, không đẩy EmailOutbox
+  const outboxBefore = Q.Repo.outbox.count();
+  const res = ok(call(KSV, 'customer.restore', { customerId: cust.customerId, fallbackPrimaryUserId: 'USR-005' }, 'rq-cres-1'));
+  assert.equal(res.customer.archived, false);
+  assert.equal(res.restoredTaskCount, 2);
+  assert.equal(Q.Repo.outbox.count(), outboxBefore);
+
+  const openAfter = ok(call(KSV, 'task.get', { taskId: tOpen.taskId })).task;
+  const doneAfter = ok(call(KSV, 'task.get', { taskId: tDone.taskId })).task;
+  assert.equal(openAfter.archived, false);
+  assert.equal(openAfter.primary.userId, 'USR-005');
+  assert.equal(openAfter.collaborator, null);
+  assert.equal(doneAfter.archived, false);
+  assert.equal(doneAfter.status, 'completed');
+
+  // Idempotent khi replay cùng requestId
+  const replay = ok(call(KSV, 'customer.restore', { customerId: cust.customerId, fallbackPrimaryUserId: 'USR-005' }, 'rq-cres-1'));
+  assert.equal(replay.replayed, true);
+
+  // Admin lọc KH chưa gắn đơn vị (__EMPTY__) và gắn đơn vị khi khôi phục
+  const custEmpty = ok(call(ADMIN, 'customer.create', { name: 'KH Rỗng Đơn Vị', type: 'personal', phone: '0907778899', orgUnit: '' })).customer;
+  ok(call(ADMIN, 'customer.archive', { customerId: custEmpty.customerId, archived: true }));
+  const emptyList = ok(call(ADMIN, 'customer.list', { archivedOnly: true, orgUnit: '__EMPTY__' }));
+  assert.ok(emptyList.items.some((x) => x.customerId === custEmpty.customerId));
+  const resEmpty = ok(call(ADMIN, 'customer.restore', { customerId: custEmpty.customerId, orgUnit: 'PGD 02' }));
+  assert.equal(resEmpty.customer.orgUnit, 'PGD 02');
+});

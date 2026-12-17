@@ -183,6 +183,9 @@ const SCENARIO = [
   [ADMIN, 'login.list', {}],
   [C1, 'login.list', {}],
   [C1, 'customer.quickUpdateContact', { customerId: 'CUS-001', phone: '0900000001' }, 'rqqc-0001'],
+  [KSV, 'customer.restorePreview', { customerId: 'CUS-001' }],
+  [KSV, 'customer.restore', { customerId: 'CUS-001' }, 'rqcres-0001'],
+  [BGD, 'customer.restore', { customerId: 'CUS-001' }, 'rqcres-0002'],
 ];
 
 function run(env) {

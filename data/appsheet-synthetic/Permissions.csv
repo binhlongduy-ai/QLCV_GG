@@ -14,3 +14,4 @@ PER-12,dashboard.view_director,Bảng điều khiển Giám đốc,Có điều k
 PER-13,audit.view,Xem nhật ký kiểm toán,Xem nhật ký kiểm toán
 PER-14,notification.view,Xem thông báo,Xem thông báo của chính mình
 PER-15,user.manage,Quản lý người dùng,Quản lý người dùng; Backup và Restore
+PER-16,data.restore,Khôi phục dữ liệu đã lưu trữ,Khôi phục khách hàng và công việc đã lưu trữ

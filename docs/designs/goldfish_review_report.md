@@ -1,160 +1,169 @@
 # Goldfish Annotated Review Report
 
+**Target:** `d:\QLCV_LH_Code\QLCV_GG\docs\designs\restore_data_screen.md` (`Lines 1-176`)
 **Status:** resolved
-**Target:** `docs/designs/perf_working_set_hybrid.md` (`Lines 1-178`)
 
 ## Prioritized Findings & AI Suggestions
 
-### [B1] Lệch phạm vi dữ liệu `CBTD` trên màn hình `Tổng quan` [`egm-design`, `egm-zoom-out`] - Severity: Blocker
-*   **Affected Scope:** [Lines 28, 48-51, 90, 110, 166](docs/designs/perf_working_set_hybrid.md#L90-L110) (`Goals G3`, `CUJ 2`, `Technical Plan`, `Detailed Implementation`)
-*   **Discrepancy Description:** `workspace.snapshot` lọc theo `P.visibleTasks(ctx)` (trong đó `CBTD` chỉ nhận việc được giao cho cá nhân), nhưng `dashboard.js` lại chuyển sang `workingSet.computeDashboard(...)`. Trong `44_Svc_Dashboard.js` (L31–37), màn hình `Tổng quan` của `CBTD` hiển thị số liệu **toàn đơn vị (`org_unit`)** tương đương `KSV`.
-*   **Rationale:** Nếu `CBTD` dùng `computeDashboard` trên tập việc cá nhân, toàn bộ KPI đơn vị sẽ sai lệch so với `44_Svc_Dashboard.js`.
-*   ***AI Suggestion:*** `PROPOSE FIX`
-*   ***Justification:*** Tài liệu nhắm tới tối ưu nhóm `KSV / BGD / Admin`; giữ `CBTD` gọi `dashboard.overview` trên Server cho màn hình `Tổng quan` là an toàn và đơn giản nhất.
-*   ***Proposed Edit:***
-    *   Location: `Technical Plan §3.2` & `Detailed Implementation §2` (`dashboard.js`)
-    *   Change: Ghi rõ `workingSet.computeDashboard` chỉ áp dụng cho `KSV / BGD / Admin`; vai trò `CBTD` giữ nguyên gọi `api.callSWR('dashboard.overview', ...)` để bảo toàn số liệu toàn đơn vị.
+### Issue 1: Chặn quyền `data.restore` ở luồng đọc danh sách lưu trữ (`C.list` / `T.list`), hợp đồng `customer.restorePreview` và quy tắc `archivedOnly` / `'__EMPTY__'` [`egm-design`, `egm-implementation-readiness`, `egm-codebase-details`] - Severity: Blocker
+* **Affected Scope:** [Lines 23, 50-53, 64-66, 87-89, 157-158](d:\QLCV_LH_Code\QLCV_GG\docs\designs\restore_data_screen.md#L87-L89) (`Technical Plan §2.2`, `Detailed Implementation §2`)
+* **Discrepancy Description:**
+  1. Technical Plan chỉ khóa nhánh ghi bằng `data.restore` (`PER-16`), nhưng không chặn tham số đọc `archivedOnly: true` / `includeArchived` trong `customer.list` (`PER-06`) và `status: 'archived'` / `includeArchived` trong `task.list` (`PER-01`), khiến `BGD` và `CBTD` vẫn đọc được danh sách lưu trữ.
+  2. Chưa định nghĩa schema từng phần tử `invalidTasks[]` trong `customer.restorePreview`.
+  3. `42_Svc_Customers.js:30` đang lọc `!c.archived_at` khi `!includeArchived` (cần tách nhánh `archivedOnly` trước); và `P.filterCustomersByUnit` chưa xử lý sentinel `'__EMPTY__'`.
+* **Rationale:** Cần bịt lỗ hổng đọc dữ liệu lưu trữ ở Backend và chốt rõ DTO `restorePreview` cùng bộ lọc `C.list` trước khi lập trình.
+* ***AI Suggestion:*** PROPOSE FIX
+* ***Justification:*** Phát hiện chính xác theo mã nguồn `42_Svc_Customers.js:30`, `40_Svc_Tasks.js:24-29` và `21_Access.js:193-200`.
+* ***Proposed Edit:***
+  * Location: `Technical Plan §2.2-2.3` & `Detailed Implementation §2` (`42_Svc_Customers.js`, `40_Svc_Tasks.js`)
+  * Change: Bổ sung `P.require(ctx, 'data.restore')` khi `U.bool(p.archivedOnly) || U.bool(p.includeArchived)` trong `C.list` và khi `p.status === 'archived' || U.bool(p.includeArchived)` trong `T.list`; tách nhánh `if (U.bool(p.archivedOnly))` trong `C.list`; quy định `ctx.role === 'Admin' && p.orgUnit === '__EMPTY__'` lọc `!c.org_unit`; chốt DTO `customer.restorePreview`: `{ customerId, orgUnit, openCount, completedCount, invalidTasks: [{ taskId, taskCode, title, reason, primaryUserId, primaryName }] }`.
 
-### [B2] Thiếu `ver:Users` trong `meta.dataVer` [`egm-design`, `egm-zoom-out`] - Severity: Blocker
-*   **Affected Scope:** [Lines 93, 98, 102, 156](docs/designs/perf_working_set_hybrid.md#L93-L102) (`Technical Plan`, `Detailed Implementation`)
-*   **Discrepancy Description:** `workspace.snapshot` trả cả danh sách `users`, nhưng `dataVer` chỉ ghép từ `ver:Tasks`, `ver:Customers`, `ver:TaskAssignees`.
-*   **Rationale:** Khi Admin thêm, đổi đơn vị hoặc khóa user (`user.create` / `user.update`), `ver:Users` đổi nhưng `dataVer` không đổi nên client giữ danh sách cán bộ cũ.
-*   ***AI Suggestion:*** `PROPOSE FIX`
-*   ***Justification:*** Bắt buộc đưa `ver:Users` vào danh sách khóa tạo `dataVer`.
-*   ***Proposed Edit:***
-    *   Location: `Technical Plan §2.1`, `§2.3` & `Detailed Implementation §1`
-    *   Change: Bổ sung `ver:Users` vào chuỗi ghép `dataVer` (`ver:Tasks | ver:Customers | ver:TaskAssignees | ver:Users`).
+---
 
-### [B3] Thiếu `versions(tables)` trên `MemoryDriver` (`Env_Memory.js`) [`egm-codebase-details`, `egm-implementation-readiness`] - Severity: Blocker
-*   **Affected Scope:** [Lines 153, 156, 172](docs/designs/perf_working_set_hybrid.md#L153-L172) (`Detailed Implementation`)
-*   **Discrepancy Description:** `11_Driver_Sheet.js` thoát sớm khi `typeof SpreadsheetApp === 'undefined'`. Node test và chế độ Demo dùng `Q.MemoryDriver` (`app/backend/dev/Env_Memory.js`), vốn chưa có `versions(tables)` và chưa tăng `ver:<bảng>` khi ghi.
-*   **Rationale:** Nếu chỉ cài đặt ở `11_Driver_Sheet.js`, chế độ Demo và toàn bộ bộ test Node (`npm test`) sẽ thiếu `meta.dataVer` hoặc lỗi.
-*   ***AI Suggestion:*** `PROPOSE FIX`
-*   ***Justification:*** Phải cài đặt đồng bộ `versions(tables)` và cập nhật `ver:<bảng>` trên cả `SheetDriver` lẫn `MemoryDriver`.
-*   ***Proposed Edit:***
-    *   Location: `Detailed Implementation §1`
-    *   Change: Bổ sung `app/backend/dev/Env_Memory.js` vào danh sách tệp sửa đổi để cài đặt `versions(tables)` và cập nhật `ver:<bảng>` khi ghi dữ liệu trên môi trường Node/Demo.
+### Issue 2: Sót đồng bộ `data.restore` ở `tasks.js:252`, sót nút Khôi phục cũ ở `customers.js:95-101`, và trùng lặp `restoreTask` [`egm-zoom-out`, `egm-codebase-details`, `egm-implementation-readiness`] - Severity: Blocker
+* **Affected Scope:** [Lines 31, 108-112, 162-167](d:\QLCV_LH_Code\QLCV_GG\docs\designs\restore_data_screen.md#L162-L167) (`Non-Goals NG2`, `Detailed Implementation §3`)
+* **Discrepancy Description:**
+  1. `app/frontend/js/views/tasks.js:252` (`applyTask`) vẫn gán `d.can.restore = !!nextTask.archived && app.can('task.update');`, khiến `BGD` thấy nút Khôi phục ngay sau khi lưu trữ công việc mà không reload trang.
+  2. `app/frontend/js/views/customers.js:95-101` (`customerDetailView`) vẫn còn nút `Khôi phục` kiểm tra `customer.delete` và gọi thẳng mà không qua `restorePreview` / `fallbackPrimaryUserId`, mâu thuẫn với **NG2**.
+  3. `tasks.js` (`restoreTask`, lines 475-500) đã có hộp thoại chọn `primaryUserId` / `collaboratorUserId`, nên tách sang `views/shared.js` thay vì viết lại trong `views/restore.js`.
+* **Rationale:** Tránh lọt UI cho `BGD`, đảm bảo mọi thao tác khôi phục Khách hàng đi qua `#/restore` và tái sử dụng code.
+* ***AI Suggestion:*** PROPOSE FIX
+* ***Justification:*** Đối chiếu trực tiếp với `tasks.js:252,475-500` và `customers.js:95-101`.
+* ***Proposed Edit:***
+  * Location: `Detailed Implementation §3`
+  * Change: Sửa `tasks.js:252` thành `d.can.restore = !!nextTask.archived && app.can('data.restore');`; gỡ nhánh `if (c.archived)` (nút Khôi phục) tại `customers.js:95-101`; tách `restoreTask` từ `tasks.js` sang `views/shared.js` để dùng chung cho `views/restore.js`.
 
-### [B4] Sai tên hàm `auth.clear()` và nguy cơ vòng lặp import ES Module [`egm-design`, `egm-codebase-details`] - Severity: Blocker
-*   **Affected Scope:** [Lines 122, 161-162](docs/designs/perf_working_set_hybrid.md#L122-L162) (`NFR`, `Detailed Implementation`)
-*   **Discrepancy Description:** `app/frontend/js/auth.js` không có hàm `clear()` (chỉ có `signOut()`/`expire()`; dọn cache khi đăng xuất nằm ở `logout()` trong `main.js`). Ngoài ra, `api.js` đã import `auth.js`, nên việc `api.js`/`auth.js` import trực tiếp `working-set.js` trong khi `working-set.js` import `api.js` sẽ tạo vòng lặp import ES Module.
-*   **Rationale:** Sẽ gây lỗi tham chiếu hàm hoặc lỗi nạp module ES trên trình duyệt.
-*   ***AI Suggestion:*** `PROPOSE FIX`
-*   ***Justification:*** Dùng callback (`api.onMeta` / `api.onWrite`) và gọi `workingSet.clear()` trong `logout()` (`main.js`).
-*   ***Proposed Edit:***
-    *   Location: `NFR` (L122) & `Detailed Implementation §2` (`api.js`, `auth.js`, `main.js`)
-    *   Change: Bỏ sửa `auth.js`; gọi `workingSet.clear()` trong `logout()` của `main.js` (và khi hết phiên qua `auth.onSessionExpired`); dùng callback `api.onMeta` / `api.onWrite` để `working-set.js` lắng nghe `meta.dataVer` và thao tác ghi mà không tạo import vòng tròn.
+---
 
-### [B5] Hợp đồng DTO của `workspace.snapshot` chưa khớp `tasks.js`, `customers.js` và `44_Svc_Dashboard.js` [`egm-implementation-readiness`, `egm-codebase-details`, `egm-design`] - Severity: Blocker
-*   **Affected Scope:** [Lines 95-98, 108, 110, 155, 160, 164-166](docs/designs/perf_working_set_hybrid.md#L95-L166)
-*   **Discrepancy Description:** (1) Bảng `Tasks` không có cột `org_unit`, `P.taskIdsForUnit` tính theo tất cả phân công hiệu lực (`primary` + `collaborator`); (2) `tasks.js`/`dashboard.js` đọc object lồng (`t.customer.name`, `t.primary.name`, `t.collaborator.name`, `t.overdue`, `t.archived`) chứ không phải trường phẳng; (3) `Dash.snapshot` và `computeDashboard` thiếu kiểm tra quyền RBAC (`task.view`, `customer.view`, `dashboard.view`, `progress.review`, `dashboard.view_director`), thiếu user `inactive` còn task liên quan, và `archivedByAssignee` cần tách theo `orgUnit`.
-*   **Rationale:** Thiếu hợp đồng DTO chuẩn sẽ khiến giao diện render lỗi hoặc lệch số liệu với Server.
-*   ***AI Suggestion:*** `PROPOSE FIX`
-*   ***Justification:*** Chốt rõ schema JSON tương thích `Q.Presenters.tasks` và đầy đủ kiểm tra RBAC.
-*   ***Proposed Edit:***
-    *   Location: `Technical Plan §2.1`, `§3.1` & `Detailed Implementation §1`, `§2`
-    *   Change: Ghi rõ `tasks` trong snapshot dùng cấu trúc tương thích `Q.Presenters.tasks` (object lồng `customer`, `primary`, `collaborator`, kèm mảng `orgUnits` từ mọi phân công hiệu lực); `archivedByAssignee` nhóm theo `[orgUnit][userId]`; `users` giữ thêm user `inactive` nếu còn task liên quan; `Dash.snapshot(ctx)` kiểm tra từng quyền `P.has(ctx, ...)` và `computeDashboard` nhận đủ `{ orgUnit, assigneeUserId, role, userOrgUnit, canReview, canViewDirector }`.
+### Issue 3: Ràng buộc đơn vị cho `Admin` & `KSV`, validation `p.orgUnit`, `collaborator` trùng vai, và phạm vi Khách hàng trong `T.archive` [`egm-design`, `egm-zoom-out`, `egm-implementation-readiness`, `egm-codebase-details`] - Severity: Blocker
+* **Affected Scope:** [Lines 25, 45-48, 89-98, 153-159](d:\QLCV_LH_Code\QLCV_GG\docs\designs\restore_data_screen.md#L153-L159) (`G3`, `CUJ 2`, `Technical Plan §2.2-2.3`, `Detailed Implementation §2`)
+* **Discrepancy Description:**
+  1. `P.assertUserInUnitScope` (`21_Access.js:127-132`) bỏ qua kiểm tra khi người gọi là `Admin`, nên Admin khôi phục KH ở `PGD 01` vẫn có thể chọn `fallbackPrimaryUserId` ở `PGD 02`.
+  2. Chưa quy định rõ validation `p.orgUnit` khi `!c.org_unit` (`U.oneOf(p.orgUnit, E.orgUnits)` cho Admin; KSV truyền `p.orgUnit` thì bỏ qua/chặn).
+  3. Khi gán `fallbackPrimaryUserId`, nếu người đó đang là `collaborator` active trên task thì chưa nêu việc `deactivate` vai trò `collaborator` để tránh trùng 2 vai trò trên 1 task.
+  4. Trong `T.archive` (`40_Svc_Tasks.js`), `P.taskOrFail` có thể hợp lệ qua `collaborator` chéo đơn vị, cần kiểm tra `P.canSeeCustomer(ctx, task.customer_id)` trước khi tự động khôi phục Khách hàng đi kèm.
+* **Rationale:** Ngăn chặn giao việc chéo đơn vị cho Admin, trùng vai trò `TaskAssignees`, và KSV mở khóa nhầm Khách hàng đơn vị khác.
+* ***AI Suggestion:*** PROPOSE FIX
+* ***Justification:*** Chính xác theo `21_Access.js:127-132` và `40_Svc_Tasks.js:203`.
+* ***Proposed Edit:***
+  * Location: `Technical Plan §2.2-2.3` & `Detailed Implementation §2`
+  * Change: Chốt `targetUnit` (`KSV`: `c.org_unit || ctx.user.org_unit`; `Admin`: `p.orgUnit !== undefined ? p.orgUnit : c.org_unit`) và bắt buộc `P.sameUnit(fallbackUser.org_unit, targetUnit)` cho cả Admin lẫn KSV; validate `p.orgUnit` qua `U.oneOf(p.orgUnit, E.orgUnits)` khi Admin bổ sung cho KH rỗng đơn vị; deactivate cả `primary` và `a.user_id === fallbackUser.user_id` trong vòng lặp chuyển giao; kiểm tra `P.canSeeCustomer` trước khi `T.archive` khôi phục `cust`.
 
-### [M1] Nhân đôi logic nghiệp vụ thuần giữa Backend và Frontend [`egm-zoom-out`] - Severity: Major
-*   **Affected Scope:** [Lines 108-110, 160](docs/designs/perf_working_set_hybrid.md#L108-L160)
-*   **Discrepancy Description:** Viết lại logic `norm`, lọc, sắp xếp và tính KPI trong `working-set.js` dễ gây lệch số liệu (logic drift) với `40_Svc_Tasks.js` và `44_Svc_Dashboard.js`.
-*   **Rationale:** Cần cơ chế kiểm chứng tự động hai bên luôn khớp 100%.
-*   ***AI Suggestion:*** `PROPOSE FIX`
-*   ***Justification:*** Bổ sung bài kiểm thử đối chiếu chéo (`parity test`) vào `tests/` để tự động so sánh kết quả Client với Server trên cùng dữ liệu mẫu.
-*   ***Proposed Edit:***
-    *   Location: `Detailed Implementation §3`
-    *   Change: Bổ sung yêu cầu kiểm thử đối chiếu chéo (parity test) giữa `working-set.js` và kết quả `TaskService.list` / `CustomerService.list` / `DashboardService.overview`.
+---
 
-### [M2] Chồng chéo 3 lớp cache phía Client và trùng lặp `prefetchLookups` [`egm-zoom-out`, `egm-implementation-readiness`] - Severity: Major
-*   **Affected Scope:** [Lines 106-116, 160-163](docs/designs/perf_working_set_hybrid.md#L106-L163)
-*   **Discrepancy Description:** Frontend đang có `cache.js` + `qlcv_boot_v1` và `prefetchLookups()` đang tải `customer.list({ pageSize: 100 })`.
-*   **Rationale:** Duy trì song song gây tải trùng lặp và thiếu bảo vệ `QuotaExceededError`.
-*   ***AI Suggestion:*** `PROPOSE FIX`
-*   ***Justification:*** Tắt lời gọi `customer.list` trong `prefetchLookups()` khi `workingSet.prefetch()` chạy, chuẩn hóa key `email.toLowerCase()` và bọc `try/catch` cho `sessionStorage`.
-*   ***Proposed Edit:***
-    *   Location: `Technical Plan §3.3` & `Detailed Implementation §2` (`main.js`, `working-set.js`)
-    *   Change: Bỏ tải trước `customer.list` thừa trong `prefetchLookups()` cho vai trò dùng Working Set; chuẩn hóa key `sessionStorage` theo `email.toLowerCase()` và bọc `try/catch` (fallback RAM khi đầy bộ nhớ).
+### Issue 4: Cơ chế idempotency theo `requestId` (`Q.Audit.has`) và key theo từng `task_id` trong `C.restore` [`egm-design`, `egm-implementation-readiness`, `egm-codebase-details`] - Severity: Blocker
+* **Affected Scope:** [Lines 90-95, 119, 159](d:\QLCV_LH_Code\QLCV_GG\docs\designs\restore_data_screen.md#L159) (`Technical Plan §2.2`, `NFR`, `Detailed Implementation §2`)
+* **Discrepancy Description:**
+  1. Hàm khôi phục Khách hàng chưa kiểm tra `Q.Audit.has` ở đầu hàm để chặn retry trùng lặp sau timeout.
+  2. `Q.Audit.log` bỏ qua nếu trùng `request_or_event_key`, nên trong vòng lặp khôi phục nhiều task phải ghép `t.task_id` vào key.
+  3. `Q.Assignments.addAssignment` đã tự gửi `Q.Notify.send(..., 'task_assigned', ...)`, không gọi thêm `Q.Notify.send` rời.
+* **Rationale:** Đảm bảo an toàn retry theo `requestId` và ghi đủ AuditLogs/Notifications đúng chuẩn hệ thống.
+* ***AI Suggestion:*** PROPOSE FIX
+* ***Justification:*** Đối chiếu trực tiếp với `24_Activity.js:30-31` và `25_Assignments.js:47-50`.
+* ***Proposed Edit:***
+  * Location: `Detailed Implementation §2`
+  * Change: Bổ sung kiểm tra `Q.Audit.has('evt-customer.restore-' + meta.requestId)` ở đầu hàm; quy định key từng task `'evt-customer.restore-task-' + t.task_id + '-' + meta.requestId` và `'evt-customer.restore-transfer-' + t.task_id + '-' + meta.requestId`; ghi rõ dùng `Q.Assignments.addAssignment` để sinh thông báo in-app `task_assigned`.
 
-### [M3] Vi phạm tách lớp khi đọc `ver:*` nghiệp vụ trong `80_Pipeline.js` [`egm-zoom-out`] - Severity: Major
-*   **Affected Scope:** [Lines 101-102, 156](docs/designs/perf_working_set_hybrid.md#L101-L156)
-*   **Discrepancy Description:** `80_Pipeline.js` là lớp giao tiếp chung, không nên gắn cứng tên 4 bảng nghiệp vụ (`Tasks`, `Customers`, `TaskAssignees`, `Users`) trên mọi request.
-*   **Rationale:** Làm rò rỉ phụ thuộc nghiệp vụ vào tầng pipeline.
-*   ***AI Suggestion:*** `PROPOSE FIX`
-*   ***Justification:*** Tách qua hook đăng ký `Q.Pipeline.setMetaProvider(...)` hoặc tham số `clientVer` trong `workspace.snapshot`.
-*   ***Proposed Edit:***
-    *   Location: `Technical Plan §2.3` & `Detailed Implementation §1` (`80_Pipeline.js`)
-    *   Change: Dùng cơ chế đăng ký `metaProvider` từ tầng Service (hoặc hỗ trợ `clientVer` trên `workspace.snapshot`) thay vì hardcode tên bảng nghiệp vụ trong `80_Pipeline.js`.
+---
 
-### [M4] Tách `mail.status` bất đồng bộ chưa giải quyết nút thắt `EmailOutbox` `CACHE_SKIP` [`egm-inventive-catalyst`, `egm-zoom-out`] - Severity: Major
-*   **Affected Scope:** [Lines 21, 26, 46, 67, 113](docs/designs/perf_working_set_hybrid.md#L26-L113)
-*   **Discrepancy Description:** `tasks.js` vẫn gọi `mail.status` cho 20 dòng mỗi khi đổi bộ lọc/trang, kéo theo đọc `EmailOutbox` (có `html_body`).
-*   **Rationale:** Cần phát biểu chính xác mục tiêu G1 (0 request cho dữ liệu chính, `mail.status` vẫn chạy nền khi chưa cache) và ghi chú hướng giữ `EmailOutbox` gọn nhẹ.
-*   ***AI Suggestion:*** `PROPOSE FIX`
-*   ***Justification:*** Điều chỉnh wording của G1/CUJ 1 cho trung thực kỹ thuật.
-*   ***Proposed Edit:***
-    *   Location: `Goals G1` & `CUJ 1`
-    *   Change: Sửa thành "0 request mạng cho dữ liệu công việc/khách hàng/KPI chính; riêng badge trạng thái Email tiếp tục nạp nền qua `mail.status` (có cache 45 giây theo `taskIds`)".
+### Issue 5: Tách action `customer.restore` riêng khỏi `customer.archive` [`egm-inventive-catalyst`, `egm-zoom-out`] - Severity: Major
+* **Affected Scope:** [Lines 74, 90-101, 156-160](d:\QLCV_LH_Code\QLCV_GG\docs\designs\restore_data_screen.md#L90-L101) (`Technical Plan §2.2-2.4`, `90_Router.js`)
+* **Discrepancy Description:** Gộp `customer.delete` và `data.restore` vào chung `customer.archive` buộc `90_Router.js` phải mở rộng `tables` khóa thêm `TaskAssignees` và `Notifications` cho mọi lần lưu trữ thông thường.
+* **Rationale:** Tách `customer.restore` giúp sạch quyền, sạch khóa bảng `tables` và chuẩn hóa đường dẫn ghi riêng.
+* ***AI Suggestion:*** PROPOSE FIX
+* ***Justification:*** Đúng nguyên tắc phân tách trách nhiệm ở `90_Router.js` (`customer.archive` giữ gọn cho lưu trữ).
+* ***Proposed Edit:***
+  * Location: `Technical Plan §1, §2.2, §2.4` & `Detailed Implementation §2-3, §5`
+  * Change: Tách action `'customer.restore': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'AuditLogs'], fn: Q.CustomerService.restore }` trong `90_Router.js` và `42_Svc_Customers.js`; giữ `customer.archive` chỉ cho thao tác lưu trữ (`customer.delete`).
 
-### [M5] Thiếu đặc tả `ensureReady()` khi mở tab sớm và làm mới UI khi `dataVer` đổi [`egm-comprehension`, `egm-design`, `egm-implementation-readiness`] - Severity: Major
-*   **Affected Scope:** [Lines 72-73, 108-110, 160, 164-166](docs/designs/perf_working_set_hybrid.md#L72-L166)
-*   **Discrepancy Description:** Chưa nêu cơ chế gộp promise đang chạy (`ensureReady()`) nếu user mở tab trong 3 giây đầu trước `prefetch()`, và chưa rõ UI đang mở có tự render lại khi SWR nền nhận `dataVer` mới.
-*   **Rationale:** Cần rõ ràng để lập trình viên không tự suy đoán.
-*   ***AI Suggestion:*** `PROPOSE FIX`
-*   ***Justification:*** Bổ sung `ensureReady()` (dedup in-flight promise) và cơ chế tự kích hoạt render lại `swrLoader` khi `dataVer` đổi.
-*   ***Proposed Edit:***
-    *   Location: `Technical Plan §3.1` & `Detailed Implementation §2` (`working-set.js`)
-    *   Change: Bổ sung `ensureReady()` gộp promise `workspace.snapshot` đang chạy, tự gọi lại callback `swrLoader` nếu SWR nền phát hiện `dataVer` mới, và nêu rõ quy tắc đếm `kpis.customers` theo `44_Svc_Dashboard.js` L64–66.
+---
 
-### [M6] Thiếu xử lý khi khóa `ver:<bảng>` chưa có trong `CacheService` [`egm-implementation-readiness`] - Severity: Major
-*   **Affected Scope:** [Lines 153, 156](docs/designs/perf_working_set_hybrid.md#L153-L156)
-*   **Discrepancy Description:** Khi `CacheService` trống/hết hạn, chưa quy định `versions(tables)` trả `'0'` hay ghi `cachePut`.
-*   **Rationale:** Tránh ghi `cachePut` thừa trên mỗi request đọc.
-*   ***AI Suggestion:*** `PROPOSE FIX`
-*   ***Justification:*** Quy định `versions(tables)` chỉ đọc `cacheGetAll` và trả mặc định `'0'` nếu thiếu.
-*   ***Proposed Edit:***
-    *   Location: `Detailed Implementation §1` (`11_Driver_Sheet.js`)
-    *   Change: Ghi rõ `versions(tables)` chỉ đọc `cacheGetAll` (không gọi `cachePut`), trả mặc định `'0'` cho bảng chưa có khóa `ver:`.
+### Issue 6: Tối ưu `customer.restorePreview` (dùng `archivedTaskCount`) và bỏ gọi thừa `workingSet.markStale()` [`egm-inventive-catalyst`, `egm-zoom-out`] - Severity: Major
+* **Affected Scope:** [Lines 68-79, 110-112, 164-165](d:\QLCV_LH_Code\QLCV_GG\docs\designs\restore_data_screen.md#L110-L112) (`Technical Plan §1, §3.2`, `Detailed Implementation §3`)
+* **Discrepancy Description:**
+  1. `main.js` đã gắn `api.onWrite(() => workingSet.markStale())` nên không cần gọi thủ công `workingSet.markStale()` trong `restore.js`.
+  2. Trả kèm `archivedTaskCount` trong `customer.list` khi `archivedOnly: true` để bỏ qua bước gọi `customer.restorePreview` khi `archivedTaskCount === 0` (tiết kiệm 1-3s mỗi lần bấm).
+* **Rationale:** Giảm độ trễ thao tác cho người dùng và loại bỏ code thừa ở Frontend.
+* ***AI Suggestion:*** PROPOSE FIX
+* ***Justification:*** Đúng với cơ chế `api.onWrite` của `main.js` và giúp UI phản hồi tức thì với khách hàng không có công việc lưu trữ.
+* ***Proposed Edit:***
+  * Location: `Technical Plan §1, §3.2` & `Detailed Implementation §2-3`
+  * Change: Bỏ `workingSet.markStale()` khỏi `restore.js`; bổ sung `archivedTaskCount` vào item trả về của `C.list` khi `archivedOnly: true` và chỉ gọi `customer.restorePreview` khi `archivedTaskCount > 0`.
 
-### [M7] Tham chiếu `Render`, bộ lọc lưu trữ `customers.js` và kịch bản biên CUJs [`egm-comprehension`, `egm-design`, `egm-codebase-details`] - Severity: Major
-*   **Affected Scope:** [Lines 44-52, 123, 165](docs/designs/perf_working_set_hybrid.md#L44-L165)
-*   **Discrepancy Description:** (1) `customers.js` không có bộ lọc bản lưu trữ; (2) dòng 123 nhắc `Render` nhưng Overview chưa giới thiệu Render Static Host; (3) CUJs thiếu kịch bản biên (`truncated: true`, lỗi mạng `snapshot`).
-*   **Rationale:** Giữ tài liệu chính xác với mã nguồn và đầy đủ đường dẫn ngoại lệ.
-*   ***AI Suggestion:*** `PROPOSE FIX`
-*   ***Justification:*** Sửa 3 chi tiết trên cho đồng bộ.
-*   ***Proposed Edit:***
-    *   Location: `Overview`, `CUJs`, `NFR` (L123) & `Detailed Implementation §2` (`customers.js`)
-    *   Change: Bổ sung 1 câu về Render Static Host trong Overview; thêm nhánh lỗi/fallback `truncated: true` vào CUJ 1 & 2; bỏ điều kiện "lọc bản lưu trữ" ở `customers.js`.
+---
 
-### [N1] Thuật ngữ nội bộ (`KSV`, `BGD`, `CBTD`, `R3`, `@45`, `qlcv-v36`, `org_unit` vs `orgUnit`) [`egm-comprehension`] - Severity: Nit
-*   **Affected Scope:** `perf_working_set_hybrid.md` (toàn tài liệu)
-*   **Discrepancy Description:** Một số thuật ngữ/phiên bản nội bộ chưa chú thích đầy đủ cho người đọc ngoài dự án.
-*   **Rationale:** Nhóm kỹ sư của dự án đã quen thuộc các thuật ngữ nghiệp vụ ngân hàng này (`KSV`, `BGD`, `CBTD`, `R1–R17`).
-*   ***AI Suggestion:*** `DECLINE`
-*   ***Justification:*** Không cần làm dài tài liệu chỉ để giải thích lại từ viết tắt nghiệp vụ cốt lõi đã có trong từ điển dự án.
+### Issue 7: Thứ tự ghi `Tasks` trước `Customers` và kiểm tra `curPrimary` trong `T.archive` (`40_Svc_Tasks.js`) [`egm-design`, `egm-implementation-readiness`, `egm-codebase-details`] - Severity: Major
+* **Affected Scope:** [Lines 96-101, 153-155, 160](d:\QLCV_LH_Code\QLCV_GG\docs\designs\restore_data_screen.md#L153-L155) (`40_Svc_Tasks.js:263-307`, `90_Router.js`)
+* **Discrepancy Description:**
+  1. `T.archive` hiện đang cập nhật `Customers.archived_at = ''` trước khi cập nhật `TaskAssignees` và `Tasks.archived_at = ''`.
+  2. Nếu không truyền `p.primaryUserId`, `T.archive` chưa kiểm tra `curPrimary` còn `active` hay đã nghỉ việc.
+  3. Cần thêm `'Notifications'` vào `tables` của `task.archive` trong `90_Router.js` nếu `T.archive` gọi `Q.Assignments.addAssignment`.
+* **Rationale:** Đồng bộ thứ tự ghi an toàn `Tasks` → `Customers` và tránh khôi phục công việc mồ côi ở Tab 2.
+* ***AI Suggestion:*** PROPOSE FIX
+* ***Justification:*** Đối chiếu trực tiếp với `40_Svc_Tasks.js:263-307`.
+* ***Proposed Edit:***
+  * Location: `Detailed Implementation §2` (`40_Svc_Tasks.js`, `90_Router.js`)
+  * Change: Đảo thứ tự ghi `TaskAssignees` + `Tasks` trước `Customers` trong `T.archive`; bắt buộc `curPrimary` phải `active` nếu không truyền `p.primaryUserId`; thêm `'Notifications'` vào `tables` của `task.archive` trong `90_Router.js`.
 
-### [N2] Trùng tên `Phương án C` vs `Alternative C` & tên biến `T.list` [`egm-style`] - Severity: Nit
-*   **Affected Scope:** [Lines 13, 57, 100, 140](docs/designs/perf_working_set_hybrid.md#L13-L140)
-*   **Discrepancy Description:** Đặt tên `Phương án C` cho mô hình được chọn trùng chữ cái với `Alternative C` bị từ chối; dùng `T.list` thay cho `Q.TaskService.list`.
-*   **Rationale:** Dễ gây nhầm lẫn khi đọc nhanh.
-*   ***AI Suggestion:*** `PROPOSE FIX`
-*   ***Justification:*** Đổi chữ rõ ràng chỉ tốn vài từ.
-*   ***Proposed Edit:***
-    *   Location: L13, L57, L100
-    *   Change: Đổi `Phương án C` thành `Mô hình Hybrid` và đổi `T.list` thành `Q.TaskService.list`.
+---
 
-### [N3] Trường dư thừa `openTasks` trong DTO `customers` [`egm-zoom-out`] - Severity: Nit
-*   **Affected Scope:** [Line 96](docs/designs/perf_working_set_hybrid.md#L96)
-*   **Discrepancy Description:** `customerListView` chỉ hiển thị 5 cột (`Mã`, `Tên`, `Loại`, `Đơn vị`, `Nhóm`), không dùng `openTasks`.
-*   **Rationale:** Giảm kích thước payload trên 4G.
-*   ***AI Suggestion:*** `PROPOSE FIX`
-*   ***Justification:*** Bỏ trường không dùng khỏi DTO `customers`.
-*   ***Proposed Edit:***
-    *   Location: `Technical Plan §2.1`
-    *   Change: Bỏ `openTasks` khỏi danh sách trường của `customers` trong `workspace.snapshot`.
+### Issue 8: Chi tiết tương tác Frontend trên `restore.js` (`'__EMPTY__'` ở tab Công việc, dynamic `fallbackPrimaryUserId`, gọi `fetchPage()`) [`egm-design`, `egm-implementation-readiness`, `egm-codebase-details`] - Severity: Major
+* **Affected Scope:** [Lines 109-112, 163-165](d:\QLCV_LH_Code\QLCV_GG\docs\designs\restore_data_screen.md#L163-L165) (`restore.js`, `form-dialog.js`)
+* **Discrepancy Description:**
+  1. Option `'__EMPTY__'` chỉ hợp lệ cho Khách hàng; nếu truyền sang `task.list` sẽ luôn trả 0 dòng.
+  2. Khi Admin chọn `orgUnit` trong `FormDialog` cho KH rỗng đơn vị, `<select>` `fallbackPrimaryUserId` cần được lọc lại theo `orgUnit` mới chọn qua DOM listener.
+  3. Cần gọi `fetchPage()` sau khi khôi phục thành công để làm mới danh sách hiện tại.
+* **Rationale:** Tránh lỗi lọc rỗng ở tab Công việc và đảm bảo UX chọn đúng CBTD theo đơn vị mới gắn.
+* ***AI Suggestion:*** PROPOSE FIX
+* ***Justification:*** Chính xác theo `40_Svc_Tasks.js:32-35` và `tasks.js:200`.
+* ***Proposed Edit:***
+  * Location: `Detailed Implementation §3` (`restore.js`)
+  * Change: Chỉ hiện option `'__EMPTY__'` ở tab Khách hàng (reset về `''` khi chuyển sang tab Công việc); tải `user.options({})` và gắn listener lọc lại options của `fallbackPrimaryUserId` theo `orgUnit` được chọn trong `FormDialog`; gọi `fetchPage()` sau khi khôi phục thành công.
 
-### [N4] Rớt độ cao xuống chi tiết cài đặt trong phần thiết kế [`egm-zoom-out`] - Severity: Nit
-*   **Affected Scope:** [Lines 147-178](docs/designs/perf_working_set_hybrid.md#L147-L178)
-*   **Discrepancy Description:** `Detailed Implementation` nêu tên hàm nội bộ và danh sách file test chi tiết.
-*   **Rationale:** Đây là yêu cầu cấu trúc bắt buộc của bước `Detailed Implementation` theo quy trình `egm-draft`.
-*   ***AI Suggestion:*** `DECLINE`
-*   ***Justification:*** Phần này nằm đúng trong `DetailedRange` (tách biệt với `FeatureRange`), phục vụ trực tiếp cho bước lập trình không mơ hồ.
+---
+
+### Issue 9: Bổ sung Tiêu chí nghiệm thu, làm rõ thuật ngữ/ngữ cảnh và hướng dẫn `app/` + `UPDATE_GOLDEN=1` [`egm-comprehension`, `egm-structural`, `egm-codebase-details`] - Severity: Major
+* **Affected Scope:** [Lines 11-27, 45-48, 66, 119, 150, 170-171](d:\QLCV_LH_Code\QLCV_GG\docs\designs\restore_data_screen.md#L170-L171)
+* **Discrepancy Description:** Thiếu bảng Tiêu chí nghiệm thu cho G1–G4; chưa giải thích ngắn các từ viết tắt (`KSV`, `CBTD`, `BGD`, `PGD`) ở lần đầu, `status: 'archived'` là pseudo-status lọc `!!t.archived_at`, nguồn sinh `requestId`, và thiếu thư mục `app/` + lệnh `UPDATE_GOLDEN=1 node --test tests/characterization.test.js`.
+* **Rationale:** Giúp kỹ sư triển khai và người đọc mới nắm trọn ngữ cảnh, chạy đúng lệnh build/test ngay lần đầu.
+* ***AI Suggestion:*** PROPOSE FIX
+* ***Justification:*** Đúng với `app/tests/characterization.test.js:8` và tiêu chuẩn tự chứa tài liệu.
+* ***Proposed Edit:***
+  * Location: `Overview/Goals`, `Technical Plan §2.3`, `NFR`, `Detailed Implementation §1, §4`
+  * Change: Mở ngoặc giải nghĩa `KSV`, `CBTD`, `BGD`, `PGD` ở lần đầu; thêm ghi chú 1 dòng về `status: 'archived'` và `requestId`; bổ sung danh sách Tiêu chí nghiệm thu ngắn cho `G1–G4`; ghi rõ thư mục `app/` và lệnh `UPDATE_GOLDEN=1 node --test tests/characterization.test.js`.
+
+---
+
+### Issue 10: Bổ sung quy tắc phát hiện trạng thái nửa vời vào `IntegrityService.reconcile` [`egm-inventive-catalyst`] - Severity: Major
+* **Affected Scope:** [Lines 25, 119](d:\QLCV_LH_Code\QLCV_GG\docs\designs\restore_data_screen.md#L119) (`G3`, `NFR`)
+* **Discrepancy Description:** Đề xuất mở rộng `IntegrityService.reconcile` để dọn trạng thái `Tasks` đã mở nhưng `Customers` vẫn `archived`.
+* **Rationale:** Giữ phạm vi gọn theo YAGNI.
+* ***AI Suggestion:*** CONTEST
+* ***Justification:*** Theo Stage 8 (`egm-zoom-out` #4), thứ tự ghi `Tasks` → `Customers` kết hợp `Q.Audit.has` cho phép chạy lại an toàn theo `requestId`; chưa cần mở rộng `IntegrityService.reconcile` trong phạm vi tính năng này.
+* ***Proposed Edit:***
+  * Location: N/A
+  * Change: Không sửa đổi.
+
+---
+
+### Issue 11: Nâng `sw.js` lên `qlcv-v38`, cập nhật `app/docs/API.md`, sửa `Alternative B` và thống nhất tên biến [`egm-codebase-details`, `egm-structural`, `egm-style`] - Severity: Nit
+* **Affected Scope:** [Lines 131-134, 167, 174](d:\QLCV_LH_Code\QLCV_GG\docs\designs\restore_data_screen.md#L167) (`sw.js`, `API.md`, `Alternative B`)
+* **Discrepancy Description:** `sw.js:9` đang là `qlcv-v37` cần ghi rõ lên `qlcv-v38`; `API.md:48,58` cần cập nhật dòng `task.archive` & `customer.restore`; `Alternative B` nên sửa lý do không dùng `customer.maintain` thành sai ngữ nghĩa (vì `ROL-BGD` không có `PER-07`); thống nhất `org_unit` (DB) vs `orgUnit` (API/UI) và `p.archived`.
+* **Rationale:** Sửa nhanh giúp tài liệu khớp 100% với mã nguồn thực tế.
+* ***AI Suggestion:*** PROPOSE FIX
+* ***Justification:*** Chính xác theo `app/frontend/sw.js:9`, `app/docs/API.md:48,58` và `RolePermissions.csv`.
+* ***Proposed Edit:***
+  * Location: `Alternative B`, `Detailed Implementation §3, §5`
+  * Change: Ghi rõ `qlcv-v37` → `qlcv-v38`; cập nhật `API.md` cho `task.archive` (`data.restore` khi `archived: false`) và `customer.restore`; sửa lý do `Alternative B`; chuẩn hóa `org_unit` vs `orgUnit`.
+
+---
+
+### Issue 12: Trùng lặp chi tiết giữa `Technical Plan` và `Detailed Implementation` / `archivedMode` [`egm-zoom-out`] - Severity: Nit
+* **Affected Scope:** [Lines 82-115, 143-175](d:\QLCV_LH_Code\QLCV_GG\docs\designs\restore_data_screen.md#L82-L115)
+* **Discrepancy Description:** Có thể gộp bớt chi tiết lặp và thay `archivedOnly` bằng `archivedMode`.
+* **Rationale:** Giữ nguyên cấu trúc 2 phần và `archivedOnly` để đảm bảo tương thích ngược và rõ đường dẫn triển khai.
+* ***AI Suggestion:*** DECLINE
+* ***Justification:*** Không ảnh hưởng đến tính đúng đắn hay khả năng triển khai.
+* ***Proposed Edit:***
+  * Location: N/A
+  * Change: Bỏ qua.

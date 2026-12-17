@@ -1,4 +1,4 @@
-import { h, toast, confirmDialog, formDialog, reviewBadge, fmtDateTime, badge } from '../ui.js';
+import { h, toast, confirmDialog, formDialog, reviewBadge, fmtDateTime, badge, L, lbl } from '../ui.js';
 import * as api from '../api.js';
 
 export const opts = (items, value, label, blank) =>
@@ -129,6 +129,36 @@ export function openBroadcastDialog(app, { defaultUnit = '', onDone } = {}) {
       const mailTxt = res.emailsQueued ? `, ${res.emailsQueued} email` : '';
       // replayed: lần gửi đầu đã thành công nhưng phản hồi bị mất, lần thử lại chỉ xác nhận.
       toast(res.replayed ? 'Thông báo nhóm đã được gửi' : `Đã gửi thông báo nhóm tới ${res.sent} cán bộ (${res.unit}${mailTxt})`, 'ok');
+      onDone && onDone(res);
+    }
+  });
+}
+
+/** Hộp thoại khôi phục một công việc đã lưu trữ (dùng chung cho tasks.js và restore.js). */
+export async function restoreTask(t, onDone) {
+  const primaryId = t.primary && t.primary.userId;
+  const [usersRes, collabsRes] = await Promise.all([
+    api.callCached('user.options', {}, { ttl: 300000 }),
+    api.callCached('user.options', { mode: 'collaborator', primaryUserId: primaryId || '' }, { ttl: 300000 })
+  ]);
+  const users = (usersRes && usersRes.items) || [];
+  const collabs = (collabsRes && collabsRes.items) || [];
+  formDialog({
+    title: 'Khôi phục công việc đã lưu trữ',
+    submitLabel: 'Khôi phục & Lưu phân công',
+    intro: `Trạng thái cuối: ${lbl(L.status, t.status)} (${t.approvedProgress}%). Hệ thống giữ nguyên trạng thái và tỷ lệ hoàn thành này khi mở lại; nếu khách hàng tương ứng đang bị lưu trữ sẽ được phục hồi đồng thời.`,
+    fields: [
+      { name: 'primaryUserId', label: 'Cán bộ phụ trách chính (CBTD)', type: 'select', required: true, value: primaryId || '', options: opts(users, 'userId', userLabel, '— Chọn cán bộ —') },
+      { name: 'collaboratorUserId', label: 'Cán bộ phối hợp', type: 'select', value: t.collaborator ? t.collaborator.userId : '', options: opts(collabs, 'userId', userLabel, '— Không có —') }
+    ],
+    onSubmit: async (v, { requestId }) => {
+      const res = await api.call('task.archive', {
+        taskId: t.taskId,
+        archived: false,
+        primaryUserId: v.primaryUserId,
+        collaboratorUserId: v.collaboratorUserId || null
+      }, { requestId });
+      toast(res.restoredCustomer ? 'Đã khôi phục công việc và khách hàng tương ứng' : 'Đã khôi phục công việc', 'ok');
       onDone && onDone(res);
     }
   });

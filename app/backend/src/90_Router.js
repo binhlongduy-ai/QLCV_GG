@@ -28,7 +28,7 @@
     'task.start': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'AuditLogs'], fn: Q.TaskService.start },
     'task.transfer': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.transfer },
     'task.setCollaborator': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.setCollaborator },
-    'task.archive': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.archive },
+    'task.archive': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.archive },
     'task.remind': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.remind },
 
     'progress.submit': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'AuditLogs'], fn: Q.ProgressService.submit },
@@ -41,6 +41,8 @@
     'customer.update': { write: true, tables: ['Users', 'Customers', 'AuditLogs'], fn: Q.CustomerService.update },
     'customer.quickUpdateContact': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'AuditLogs'], fn: Q.CustomerService.quickUpdateContact },
     'customer.archive': { write: true, tables: ['Users', 'Customers', 'Tasks', 'AuditLogs'], fn: Q.CustomerService.archive },
+    'customer.restorePreview': { fn: Q.CustomerService.restorePreview },
+    'customer.restore': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'AuditLogs'], fn: Q.CustomerService.restore },
 
     'notification.list': { fn: Q.NotificationService.list },
     'notification.count': { fn: Q.NotificationService.count },

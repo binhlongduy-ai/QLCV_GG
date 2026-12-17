@@ -47,7 +47,7 @@ test('bootstrapDatabase tạo 10 tab đúng tiêu đề, định dạng văn b�
     assert.ok(b.f.sheets[t].formats > 0 && b.f.sheets[t].frozen === 1, t);
   }
   assert.equal(b.f.sheets.Roles.rows.length - 1, 4);
-  assert.equal(b.f.sheets.Permissions.rows.length - 1, 15);
+  assert.equal(b.f.sheets.Permissions.rows.length - 1, 16);
   assert.equal(b.f.sheets.Users.rows[1][1], 'boss@bank.vn');
   b.run('bootstrapDatabase()');                                    // chạy lại không nhân đôi dữ liệu
   assert.equal(b.f.sheets.Roles.rows.length - 1, 4);

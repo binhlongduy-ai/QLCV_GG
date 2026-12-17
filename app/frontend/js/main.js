@@ -18,6 +18,7 @@ const ROUTES = [
   { re: /^reviews$/, perm: 'progress.review', load: () => import('./views/reviews.js').then((m) => m.reviewsView), nav: 'reviews' },
   { re: /^customers$/, perm: 'customer.view', load: () => import('./views/customers.js').then((m) => m.customerListView), nav: 'customers' },
   { re: /^customers\/([\w-]+)$/, perm: 'customer.view', load: () => import('./views/customers.js').then((m) => m.customerDetailView), nav: 'customers' },
+  { re: /^restore$/, perm: 'data.restore', load: () => import('./views/restore.js').then((m) => m.restoreView), nav: 'restore' },
   { re: /^notifications$/, perm: 'notification.view', load: () => import('./views/notifications.js').then((m) => m.notificationsView), nav: 'notifications' },
   { re: /^admin$/, perm: 'user.manage', load: () => import('./views/admin.js').then((m) => m.adminHomeView), nav: 'admin' },
   { re: /^admin\/users$/, perm: 'user.manage', load: () => import('./views/admin.js').then((m) => m.adminUsersView), nav: 'admin' },
@@ -32,6 +33,7 @@ const NAV = [
   { key: 'tasks', label: 'Công việc', hash: '#/tasks', perm: 'task.view' },
   { key: 'reviews', label: 'Duyệt tiến độ', hash: '#/reviews', perm: 'progress.review' },
   { key: 'customers', label: 'Khách hàng', hash: '#/customers', perm: 'customer.view' },
+  { key: 'restore', label: 'Khôi phục dữ liệu', hash: '#/restore', perm: 'data.restore' },
   { key: 'notifications', label: 'Thông báo', hash: '#/notifications', perm: 'notification.view' },
   { key: 'admin', label: 'Quản trị', hash: '#/admin', perm: 'user.manage' },
   { key: 'help', label: 'Hướng dẫn', hash: '#/help', perm: null }

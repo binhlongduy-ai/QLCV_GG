@@ -92,13 +92,7 @@ export async function customerDetailView(app, root, [customerId]) {
       h('div', { class: 'actions' },
         !c.archived && app.can('task.create') && h('a', { class: 'btn primary', href: '#/tasks/new?customerId=' + encodeURIComponent(c.customerId) }, '+ Tạo việc'),
         app.can('customer.maintain') && !c.archived && h('button', { class: 'btn', onclick: () => customerForm(app, c, reload) }, 'Sửa'),
-        app.can('customer.delete') && h('button', { class: 'btn danger', onclick: async () => {
-          if (c.archived) {
-            if (!(await confirmDialog('Khôi phục khách hàng', 'Khôi phục khách hàng này?', 'Đồng ý', false))) return;
-            try { await api.call('customer.archive', { customerId, archived: false }); toast('Đã khôi phục khách hàng', 'ok'); } catch (e) { toast(e.message, 'error'); }
-            reload();
-            return;
-          }
+        !c.archived && app.can('customer.delete') && h('button', { class: 'btn danger', onclick: async () => {
           const openCount = tasks.filter((t) => t.status !== 'completed' && !t.archived).length;
           if (openCount > 0) {
             if (!(await confirmDialog('Lưu trữ khách hàng & công việc đính kèm', 'Khách hàng còn ' + openCount + ' công việc chưa xử lý xong. Bạn có muốn lưu trữ đồng thời cả khách hàng và ' + openCount + ' công việc này không?', 'Lưu trữ tất cả', true))) return;

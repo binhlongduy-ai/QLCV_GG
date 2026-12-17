@@ -92,6 +92,7 @@
     "customer.view",
     "dashboard.view",
     "dashboard.view_director",
+    "data.restore",
     "notification.view",
     "progress.review",
     "progress.submit",
@@ -174,6 +175,7 @@
     "customer.maintain",
     "customer.view",
     "dashboard.view",
+    "data.restore",
     "notification.view",
     "progress.review",
     "progress.submit",
@@ -4380,8 +4382,8 @@
    "issues": [],
    "tableCounts": {
     "Roles": 4,
-    "Permissions": 15,
-    "RolePermissions": 41,
+    "Permissions": 16,
+    "RolePermissions": 43,
     "Users": 9,
     "Customers": 5,
     "Tasks": 5,
@@ -5823,6 +5825,7 @@
      "customer.view",
      "dashboard.view",
      "dashboard.view_director",
+     "data.restore",
      "notification.view",
      "progress.review",
      "progress.submit",
@@ -6156,6 +6159,7 @@
      "customer.maintain",
      "customer.view",
      "dashboard.view",
+     "data.restore",
      "notification.view",
      "progress.review",
      "progress.submit",
@@ -6999,6 +7003,68 @@
    "code": "FORBIDDEN",
    "message": "Chỉ KSV/Admin mới được sửa khách hàng đã có số điện thoại thật.",
    "details": null
+  }
+ },
+ {
+  "who": "ksv01@example.com",
+  "action": "customer.restorePreview",
+  "params": {
+   "customerId": "CUS-001"
+  },
+  "requestId": null,
+  "ok": true,
+  "data": {
+   "customerId": "CUS-001",
+   "orgUnit": "",
+   "openCount": 0,
+   "completedCount": 0,
+   "invalidTasks": []
+  },
+  "error": null
+ },
+ {
+  "who": "ksv01@example.com",
+  "action": "customer.restore",
+  "params": {
+   "customerId": "CUS-001"
+  },
+  "requestId": "rqcres-0001",
+  "ok": true,
+  "data": {
+   "customer": {
+    "customerId": "CUS-001",
+    "customerCode": "KH-TEST-001",
+    "name": "Khách hàng mẫu A",
+    "type": "personal",
+    "phone": "0900000001",
+    "email": "",
+    "taxCode": "",
+    "orgUnit": "",
+    "status": "managed",
+    "companyRepresentative": "",
+    "archived": false,
+    "createdAt": "2026-10-13T07:52:00Z",
+    "updatedAt": "2026-10-13T12:00:00Z"
+   },
+   "restoredTaskCount": 0
+  },
+  "error": null
+ },
+ {
+  "who": "bgd@example.com",
+  "action": "customer.restore",
+  "params": {
+   "customerId": "CUS-001"
+  },
+  "requestId": "rqcres-0002",
+  "ok": false,
+  "data": null,
+  "error": {
+   "code": "FORBIDDEN",
+   "message": "Bạn không có quyền thực hiện thao tác này.",
+   "details": {
+    "permission": "data.restore"
+   }
   }
  }
 ]

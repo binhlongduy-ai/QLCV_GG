@@ -2,7 +2,7 @@ import { h, mount, load, swrLoader, emptyState, pager, statusBadge, priorityBadg
 import * as api from '../api.js';
 import * as cache from '../cache.js';
 import * as workingSet from '../working-set.js';
-import { opts, mapOptions, userLabel, updateItem, progressBar, ORG_UNITS, populateAssigneeFilter } from './shared.js';
+import { opts, mapOptions, userLabel, updateItem, progressBar, ORG_UNITS, populateAssigneeFilter, restoreTask } from './shared.js';
 
 const MAIL_POLL_MS = 180000;
 const MAIL_POLL_MAX = 5;
@@ -249,7 +249,7 @@ export async function taskDetailView(app, root, [taskId]) {
       d.task = nextTask;
       d.can.start = nextTask.status === 'not_started' && !nextTask.archived && d.can.start;
       d.can.archive = !nextTask.archived && app.can('task.update');
-      d.can.restore = !!nextTask.archived && app.can('task.update');
+      d.can.restore = !!nextTask.archived && app.can('data.restore');
     };
     const patchTask = (nextTask) => { applyTask(nextTask); commit(false); };
     let busy = false;
@@ -469,33 +469,6 @@ export async function taskDetailView(app, root, [taskId]) {
       intro: 'Danh sách gồm KSV/CBTD cùng đơn vị và toàn bộ cán bộ Thẩm Định.',
       fields: [{ name: 'userId', label: 'Cán bộ phối hợp', type: 'select', value: t.collaborator ? t.collaborator.userId : '', options: opts(users, 'userId', userLabel, '— Không có —') }],
       onSubmit: async (v, { requestId }) => { const r = await api.call('task.setCollaborator', { taskId: t.taskId, userId: v.userId || null }, { requestId }); toast('Đã cập nhật', 'ok'); if (r.emailWarning) toast(r.emailWarning, 'info'); onDone(r); }
-    });
-  }
-
-  async function restoreTask(t, onDone) {
-    const primaryId = t.primary && t.primary.userId;
-    const [users, collabs] = await Promise.all([
-      pickUsers({}),
-      pickUsers({ mode: 'collaborator', primaryUserId: primaryId || '' })
-    ]);
-    formDialog({
-      title: 'Khôi phục công việc đã lưu trữ',
-      submitLabel: 'Khôi phục & Lưu phân công',
-      intro: `Trạng thái cuối: ${lbl(L.status, t.status)} (${t.approvedProgress}%). Hệ thống giữ nguyên trạng thái và tỷ lệ hoàn thành này khi mở lại; nếu khách hàng tương ứng đang bị lưu trữ sẽ được phục hồi đồng thời.`,
-      fields: [
-        { name: 'primaryUserId', label: 'Cán bộ phụ trách chính (CBTD)', type: 'select', required: true, value: primaryId || '', options: opts(users, 'userId', userLabel, '— Chọn cán bộ —') },
-        { name: 'collaboratorUserId', label: 'Cán bộ phối hợp', type: 'select', value: t.collaborator ? t.collaborator.userId : '', options: opts(collabs, 'userId', userLabel, '— Không có —') }
-      ],
-      onSubmit: async (v, { requestId }) => {
-        const res = await api.call('task.archive', {
-          taskId: t.taskId,
-          archived: false,
-          primaryUserId: v.primaryUserId,
-          collaboratorUserId: v.collaboratorUserId || null
-        }, { requestId });
-        toast(res.restoredCustomer ? 'Đã khôi phục công việc và khách hàng tương ứng' : 'Đã khôi phục công việc', 'ok');
-        onDone(res);
-      }
     });
   }
 }

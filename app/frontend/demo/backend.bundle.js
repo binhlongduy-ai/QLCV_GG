@@ -2572,8 +2572,10 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     p = p || {};
     var today = U.today(), tasks = P.visibleTasks(ctx);
     if (p.status === 'archived') {
+      P.require(ctx, 'data.restore');
       tasks = tasks.filter(function (t) { return !!t.archived_at; });
     } else {
+      if (U.bool(p.includeArchived)) P.require(ctx, 'data.restore');
       if (!U.bool(p.includeArchived)) tasks = tasks.filter(function (t) { return !t.archived_at; });
       if (p.status) tasks = tasks.filter(function (t) { return t.status === p.status; });
     }
@@ -2637,7 +2639,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
         edit: open && P.has(ctx, 'task.update'),
         transfer: open && P.has(ctx, 'task.transfer'),
         archive: !t.archived_at && P.has(ctx, 'task.update'),
-        restore: !!t.archived_at && P.has(ctx, 'task.update'),
+        restore: !!t.archived_at && P.has(ctx, 'data.restore'),
         review: P.has(ctx, 'progress.review'),
         remind: open && ['Admin', 'BGD', 'KSV'].indexOf(ctx.role) >= 0 && (t.priority === 'high' || D.Task.isLate(t, U.today()))
       }
@@ -2796,9 +2798,9 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
   /** Lưu trữ / khôi phục (không xóa cứng). Khi khôi phục: giữ trạng thái & tiến độ cuối, cho phép giao lại CBTD và đồng thời khôi phục khách hàng nếu đang lưu trữ. */
   T.archive = function (ctx, p, meta) {
-    P.require(ctx, 'task.update');
-    var task = P.taskOrFail(ctx, p.taskId);
     var archive = p.archived === undefined ? true : U.bool(p.archived);
+    P.require(ctx, archive ? 'task.update' : 'data.restore');
+    var task = P.taskOrFail(ctx, p.taskId);
     if (archive && !!task.archived_at) return { task: dtoOf(ctx, task.task_id) };
     if (!archive && !task.archived_at) return { task: dtoOf(ctx, task.task_id) };
 
@@ -2810,12 +2812,9 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       return { task: dtoOf(ctx, task.task_id) };
     }
 
-    var restoredCustomer = false;
     var cust = Q.Repo.customers.find(task.customer_id);
-    if (cust && cust.archived_at) {
-      Q.Repo.customers.update(cust.customer_id, { archived_at: '', updated_at: now });
-      Q.Audit.log(ctx, 'customer.restore', 'Customer', cust.customer_id, 'evt-task.restore-cust-' + cust.customer_id + '-' + meta.requestId);
-      restoredCustomer = true;
+    if (cust && !P.canSeeCustomer(ctx, cust.customer_id)) {
+      U.fail('NOT_FOUND', 'Không tìm thấy khách hàng.');
     }
 
     var active = Q.Assignments.activeOf(task.task_id);
@@ -2834,6 +2833,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       primaryUser = nextPrimary;
       active = Q.Assignments.activeOf(task.task_id);
       curCollab = D.Assignment.collaboratorOf(active);
+    } else if (!primaryUser || primaryUser.status !== 'active') {
+      U.invalid('primaryUserId', 'CBTD phụ trách chính hiện không còn hoạt động; vui lòng chọn CBTD khác.');
     }
 
     if (p.collaboratorUserId !== undefined) {
@@ -2852,6 +2853,14 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
     Q.Repo.tasks.update(task.task_id, { archived_at: '', updated_at: now });
     Q.Audit.log(ctx, 'task.restore', 'Task', task.task_id, 'evt-task.archive-' + meta.requestId);
+
+    var restoredCustomer = false;
+    if (cust && cust.archived_at) {
+      Q.Repo.customers.update(cust.customer_id, { archived_at: '', updated_at: now });
+      Q.Audit.log(ctx, 'customer.restore', 'Customer', cust.customer_id, 'evt-task.restore-cust-' + cust.customer_id + '-' + meta.requestId);
+      restoredCustomer = true;
+    }
+
     var out = { task: dtoOf(ctx, task.task_id) };
     if (restoredCustomer) out.restoredCustomer = true;
     return out;
@@ -3116,9 +3125,20 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   C.list = function (ctx, p) {
     P.require(ctx, 'customer.view');
     p = p || {};
+    var archivedOnly = U.bool(p.archivedOnly);
+    var includeArchived = U.bool(p.includeArchived);
+    if (archivedOnly || includeArchived) P.require(ctx, 'data.restore');
     var rows = P.visibleCustomers(ctx);
-    if (!U.bool(p.includeArchived)) rows = rows.filter(function (c) { return !c.archived_at; });
-    if ((ctx.role === 'Admin' || ctx.role === 'BGD') && p.orgUnit) rows = P.filterCustomersByUnit(rows, p.orgUnit);
+    if (archivedOnly) {
+      rows = rows.filter(function (c) { return !!c.archived_at; });
+    } else if (!includeArchived) {
+      rows = rows.filter(function (c) { return !c.archived_at; });
+    }
+    if (ctx.role === 'Admin' && p.orgUnit === '__EMPTY__') {
+      rows = rows.filter(function (c) { return !c.org_unit; });
+    } else if ((ctx.role === 'Admin' || ctx.role === 'BGD') && p.orgUnit) {
+      rows = P.filterCustomersByUnit(rows, p.orgUnit);
+    }
     if (p.assigneeUserId) {
       var targetUser = Q.Repo.users.find(p.assigneeUserId);
       if (!targetUser || (P.isUnitScoped(ctx) && !P.sameUnit(targetUser.org_unit, ctx.user.org_unit))) {
@@ -3140,7 +3160,13 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     }
     rows = U.sortBy(rows, function (c) { return U.norm(c.name); }, 'asc');
     var page = U.paginate(rows, p);
-    page.items = page.items.map(Q.Presenters.customer);
+    page.items = page.items.map(function (c) {
+      var dto = Q.Presenters.customer(c);
+      if (archivedOnly) {
+        dto.archivedTaskCount = Q.Repo.tasks.byCustomer(c.customer_id).filter(function (t) { return !!t.archived_at; }).length;
+      }
+      return dto;
+    });
     return page;
   };
 
@@ -3225,6 +3251,113 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var out = { customer: Q.Presenters.customer(up) };
     if (archivedTaskCount > 0) out.archivedTaskCount = archivedTaskCount;
     return out;
+  };
+
+  /** Kiểm tra trước các công việc lưu trữ đi kèm khi khôi phục khách hàng. */
+  function inspectCustomerRestore(c, targetUnit) {
+    var archivedTasks = Q.Repo.tasks.byCustomer(c.customer_id).filter(function (t) { return !!t.archived_at; });
+    var openCount = 0, completedCount = 0, invalidTasks = [];
+    archivedTasks.forEach(function (t) {
+      if (t.status !== 'completed') {
+        openCount++;
+        var active = Q.Assignments.activeOf(t.task_id);
+        var primary = D.Assignment.primaryOf(active);
+        var primaryUser = primary ? Q.Repo.users.find(primary.user_id) : null;
+        var reason = '';
+        if (!primaryUser) reason = 'missing_primary';
+        else if (primaryUser.status !== 'active') reason = 'inactive_primary';
+        else if (targetUnit && !P.sameUnit(primaryUser.org_unit, targetUnit)) reason = 'cross_unit_primary';
+        if (reason) {
+          invalidTasks.push({
+            taskId: t.task_id,
+            taskCode: t.task_code,
+            title: t.title,
+            reason: reason,
+            primaryUserId: primaryUser ? primaryUser.user_id : '',
+            primaryName: primaryUser ? primaryUser.full_name : ''
+          });
+        }
+      } else {
+        completedCount++;
+      }
+    });
+    return { archivedTasks: archivedTasks, openCount: openCount, completedCount: completedCount, invalidTasks: invalidTasks };
+  }
+
+  /** Xem trước số công việc lưu trữ và danh sách việc mở cần giao lại CBTD trước khi khôi phục khách hàng. */
+  C.restorePreview = function (ctx, p) {
+    P.require(ctx, 'data.restore');
+    var c = P.customerOrFail(ctx, p && p.customerId);
+    var targetUnit = P.isUnitScoped(ctx) ? (c.org_unit || ctx.user.org_unit || '') : (c.org_unit || '');
+    var info = inspectCustomerRestore(c, targetUnit);
+    return {
+      customerId: c.customer_id,
+      orgUnit: c.org_unit || '',
+      openCount: info.openCount,
+      completedCount: info.completedCount,
+      invalidTasks: info.invalidTasks
+    };
+  };
+
+  /** Khôi phục khách hàng đã lưu trữ kèm toàn bộ công việc lưu trữ (Tasks trước, Customers sau cùng). */
+  C.restore = function (ctx, p, meta) {
+    P.require(ctx, 'data.restore');
+    var c = P.customerOrFail(ctx, p && p.customerId);
+    var key = 'evt-customer.restore-' + meta.requestId;
+    if (Q.Audit.has(key)) return { customer: Q.Presenters.customer(c), replayed: true };
+    if (!c.archived_at) return { customer: Q.Presenters.customer(c), restoredTaskCount: 0 };
+
+    var nextOrgUnit = '';
+    if (p.orgUnit !== undefined && p.orgUnit !== '') {
+      if (ctx.role !== 'Admin') U.fail('FORBIDDEN', 'Chỉ Admin mới được gắn đơn vị khi khôi phục khách hàng.');
+      if (c.org_unit) U.invalid('orgUnit', 'Khách hàng đã có đơn vị.');
+      nextOrgUnit = U.oneOf(p.orgUnit, E.orgUnits, { field: 'orgUnit', label: 'Đơn vị', required: true });
+    }
+    var targetUnit = P.isUnitScoped(ctx) ? (c.org_unit || ctx.user.org_unit || '') : (nextOrgUnit || c.org_unit || '');
+    var info = inspectCustomerRestore(c, targetUnit);
+
+    var fallbackUser = null;
+    if (info.invalidTasks.length > 0) {
+      if (!p.fallbackPrimaryUserId) {
+        U.invalid('fallbackPrimaryUserId', 'Vui lòng chọn CBTD phụ trách thay thế cho các công việc đang mở.');
+      }
+      fallbackUser = Q.Assignments.assigneeOrFail(p.fallbackPrimaryUserId, 'fallbackPrimaryUserId');
+      if (targetUnit && !P.sameUnit(fallbackUser.org_unit, targetUnit)) {
+        U.invalid('fallbackPrimaryUserId', 'CBTD thay thế phải thuộc đơn vị ' + targetUnit + '.');
+      }
+    }
+
+    var invalidMap = {};
+    info.invalidTasks.forEach(function (it) { invalidMap[it.taskId] = true; });
+    var now = U.isoNow(), restoredTaskCount = 0;
+
+    info.archivedTasks.forEach(function (t) {
+      var active = Q.Assignments.activeOf(t.task_id);
+      if (invalidMap[t.task_id] && fallbackUser) {
+        active.forEach(function (a) {
+          if (a.assignment_role === 'primary' || a.user_id === fallbackUser.user_id) Q.Assignments.deactivate(a);
+        });
+        Q.Assignments.addAssignment(ctx, t, fallbackUser, 'primary');
+        Q.Audit.log(ctx, 'task.transfer', 'Task', t.task_id, 'evt-customer.restore-transfer-' + t.task_id + '-' + meta.requestId);
+        active = Q.Assignments.activeOf(t.task_id);
+      }
+      var col = D.Assignment.collaboratorOf(active);
+      if (col) {
+        var colUser = Q.Repo.users.find(col.user_id);
+        if (!colUser || colUser.status !== 'active' || (targetUnit && !P.sameUnit(colUser.org_unit, targetUnit))) {
+          Q.Assignments.deactivate(col);
+        }
+      }
+      Q.Repo.tasks.update(t.task_id, { archived_at: '', updated_at: now });
+      Q.Audit.log(ctx, 'task.restore', 'Task', t.task_id, 'evt-customer.restore-task-' + t.task_id + '-' + meta.requestId);
+      restoredTaskCount++;
+    });
+
+    var custPatch = { archived_at: '', updated_at: now };
+    if (nextOrgUnit) custPatch.org_unit = nextOrgUnit;
+    var up = Q.Repo.customers.update(c.customer_id, custPatch);
+    Q.Audit.log(ctx, 'customer.restore', 'Customer', c.customer_id, key);
+    return { customer: Q.Presenters.customer(up), restoredTaskCount: restoredTaskCount };
   };
 
   /** Bổ sung nhanh SĐT / Email / MST từ màn hình Chi tiết công việc khi KH đang dùng SĐT mặc định 0000000000. */
@@ -5225,7 +5358,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     'task.start': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'AuditLogs'], fn: Q.TaskService.start },
     'task.transfer': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.transfer },
     'task.setCollaborator': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.setCollaborator },
-    'task.archive': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.archive },
+    'task.archive': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.archive },
     'task.remind': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'Notifications', 'EmailOutbox', 'AuditLogs'], fn: Q.TaskService.remind },
 
     'progress.submit': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'TaskUpdates', 'Notifications', 'AuditLogs'], fn: Q.ProgressService.submit },
@@ -5238,6 +5371,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     'customer.update': { write: true, tables: ['Users', 'Customers', 'AuditLogs'], fn: Q.CustomerService.update },
     'customer.quickUpdateContact': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'AuditLogs'], fn: Q.CustomerService.quickUpdateContact },
     'customer.archive': { write: true, tables: ['Users', 'Customers', 'Tasks', 'AuditLogs'], fn: Q.CustomerService.archive },
+    'customer.restorePreview': { fn: Q.CustomerService.restorePreview },
+    'customer.restore': { write: true, tables: ['Users', 'Customers', 'Tasks', 'TaskAssignees', 'Notifications', 'AuditLogs'], fn: Q.CustomerService.restore },
 
     'notification.list': { fn: Q.NotificationService.list },
     'notification.count': { fn: Q.NotificationService.count },
@@ -5887,6 +6022,12 @@ QLCV.SeedData = {
     "code": "user.manage",
     "name": "Quản lý người dùng",
     "description": "Quản lý người dùng; Backup và Restore"
+   },
+   {
+    "permission_id": "PER-16",
+    "code": "data.restore",
+    "name": "Khôi phục dữ liệu đã lưu trữ",
+    "description": "Khôi phục khách hàng và công việc đã lưu trữ"
    }
   ],
   "RolePermissions": [
@@ -5966,6 +6107,11 @@ QLCV.SeedData = {
     "created_at": "2026-10-13T07:50:00Z"
    },
    {
+    "role_id": "ROL-ADMIN",
+    "permission_id": "PER-16",
+    "created_at": "2026-12-17T00:00:00Z"
+   },
+   {
     "role_id": "ROL-BGD",
     "permission_id": "PER-01",
     "created_at": "2026-10-13T07:50:00Z"
@@ -6059,6 +6205,11 @@ QLCV.SeedData = {
     "role_id": "ROL-KSV",
     "permission_id": "PER-14",
     "created_at": "2026-10-13T07:50:00Z"
+   },
+   {
+    "role_id": "ROL-KSV",
+    "permission_id": "PER-16",
+    "created_at": "2026-12-17T00:00:00Z"
    },
    {
     "role_id": "ROL-CBTD",

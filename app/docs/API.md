@@ -38,24 +38,26 @@ Thành công: `{ "ok": true, "data": ..., "meta": { ... } }`. Lỗi: `{ "ok": fa
 | dashboard.director | | dashboard.view_director | – |
 | dashboard.overview | | dashboard.view | – (trả `{ dashboard, director }`; `director` là `null` nếu không có quyền xem phần Giám đốc) |
 | workspace.snapshot | | đăng nhập (R3) | – (trả tập dữ liệu Active gọn + `archivedByAssignee` + `users` + `dataVer` cho Working Set Client; trả `truncated: true` nếu vượt `SNAPSHOT_MAX_TASKS`) |
-| task.list | | task.view | q, status, priority, customerId, mine, overdue, includeArchived, includeMail (mặc định `false`), sortBy, page, pageSize |
+| task.list | | task.view (+ `data.restore` khi `status='archived'` / `includeArchived`) | q, status, priority, customerId, mine, overdue, includeArchived, includeMail (mặc định `false`), sortBy, page, pageSize |
 | task.get | | task.view | taskId |
 | task.create | ✓ | task.create | customerId (kiểm tra phạm vi với CBTD), title, description, priority, dueAt (YYYY-MM-DD), primaryUserId, collaboratorUserId |
 | task.update | ✓ | task.update | taskId, expectedUpdatedAt (tùy chọn, khóa lạc quan), title, description, priority, dueAt, status (not_started/in_progress) |
 | task.start | ✓ | task.start | taskId |
 | task.transfer | ✓ | task.transfer | taskId, newPrimaryUserId |
 | task.setCollaborator | ✓ | task.update | taskId, userId (hoặc null để gỡ) |
-| task.archive | ✓ | task.update | taskId, archived |
+| task.archive | ✓ | `task.update` (lưu trữ) / `data.restore` (khôi phục) | taskId, archived, primaryUserId, collaboratorUserId |
 | task.remind | ✓ | task.update | taskId, note (nhắc việc qua in-app, email, SMS nếu bật) |
 | progress.submit | ✓ | progress.submit | taskId, progressPct (0–100), narrative |
 | progress.review | ✓ | progress.review | updateId, decision (approve/reject), comment (bắt buộc khi reject) |
 | progress.pending | | progress.review | page, pageSize |
-| customer.list | | customer.view | q, type, status, includeArchived, page, pageSize |
+| customer.list | | customer.view (+ `data.restore` khi `archivedOnly` / `includeArchived`) | q, type, status, orgUnit (`__EMPTY__` cho Admin), archivedOnly, includeArchived, page, pageSize |
 | customer.get | | customer.view | customerId |
 | customer.create | ✓ | customer.maintain | name, type, phone, status, companyRepresentative (chỉ doanh nghiệp), customerCode |
 | customer.update | ✓ | customer.maintain | customerId, expectedUpdatedAt (tùy chọn, khóa lạc quan) + các trường cần đổi |
 | customer.quickUpdateContact | ✓ | customer.view | customerId, phone, email, taxCode (bổ sung nhanh liên hệ khi dùng SĐT mặc định) |
-| customer.archive | ✓ | customer.delete | customerId, archived |
+| customer.archive | ✓ | customer.delete | customerId, archived, archiveTasks |
+| customer.restorePreview | | data.restore | customerId (trả `openCount`, `completedCount`, `invalidTasks[]`, `orgUnit`) |
+| customer.restore | ✓ | data.restore | customerId, fallbackPrimaryUserId, orgUnit (khôi phục KH kèm toàn bộ việc lưu trữ) |
 | notification.list | | notification.view | unreadOnly, page, pageSize (mỗi mục có thêm `targetHash`) |
 | notification.count | | notification.view | – |
 | notification.markRead | ✓ | notification.view | ids (mảng, tối đa 100) |

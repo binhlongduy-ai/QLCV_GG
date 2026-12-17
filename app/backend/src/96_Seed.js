@@ -118,6 +118,12 @@ QLCV.SeedData = {
     "code": "user.manage",
     "name": "Quản lý người dùng",
     "description": "Quản lý người dùng; Backup và Restore"
+   },
+   {
+    "permission_id": "PER-16",
+    "code": "data.restore",
+    "name": "Khôi phục dữ liệu đã lưu trữ",
+    "description": "Khôi phục khách hàng và công việc đã lưu trữ"
    }
   ],
   "RolePermissions": [
@@ -197,6 +203,11 @@ QLCV.SeedData = {
     "created_at": "2026-10-13T07:50:00Z"
    },
    {
+    "role_id": "ROL-ADMIN",
+    "permission_id": "PER-16",
+    "created_at": "2026-12-17T00:00:00Z"
+   },
+   {
     "role_id": "ROL-BGD",
     "permission_id": "PER-01",
     "created_at": "2026-10-13T07:50:00Z"
@@ -290,6 +301,11 @@ QLCV.SeedData = {
     "role_id": "ROL-KSV",
     "permission_id": "PER-14",
     "created_at": "2026-10-13T07:50:00Z"
+   },
+   {
+    "role_id": "ROL-KSV",
+    "permission_id": "PER-16",
+    "created_at": "2026-12-17T00:00:00Z"
    },
    {
     "role_id": "ROL-CBTD",
