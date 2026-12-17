@@ -174,7 +174,7 @@
   };
 
   Setup.installTriggers = function () {
-    var managed = { dailyBackup: 1, dailyLogCleanup: 1, keepWarm: 1, flushPerfLogs: 1, archiveOldLogs: 1, buildDigest: 1, dispatchMail: 1, dailyHealth: 1, cleanupSentGmail: 1, purgeNotifications: 1 };
+    var managed = { dailyBackup: 1, dailyLogCleanup: 1, keepWarm: 1, flushPerfLogs: 1, archiveOldLogs: 1, checkInactiveUsers: 1, buildDigest: 1, dispatchMail: 1, dailyHealth: 1, cleanupSentGmail: 1, purgeNotifications: 1 };
     ScriptApp.getProjectTriggers().forEach(function (tr) {
       if (managed[tr.getHandlerFunction()]) ScriptApp.deleteTrigger(tr);
     });
@@ -184,6 +184,7 @@
     ScriptApp.newTrigger('archiveOldLogs').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
     ScriptApp.newTrigger('cleanupSentGmail').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(4).create();
     ScriptApp.newTrigger('purgeNotifications').timeBased().everyDays(1).atHour(4).nearMinute(10).create();
+    ScriptApp.newTrigger('checkInactiveUsers').timeBased().everyDays(1).atHour(7).nearMinute(30).create();
     ScriptApp.newTrigger('buildDigest').timeBased().everyDays(1).atHour(7).nearMinute(45).create();
     ScriptApp.newTrigger('dispatchMail').timeBased().everyMinutes(5).create();
     ScriptApp.newTrigger('dailyHealth').timeBased().everyDays(1).atHour(22).create();
@@ -312,7 +313,7 @@
    * - LoginLogs: giữ 5 lần truy cập gần nhất mỗi user (LOGIN_KEEP_PER_USER), cũ hơn xuất CSV lên Drive rồi xóa.
    */
   var ADMIN_AUDIT_ACTIONS = {
-    'user.create': 1, 'user.update': 1,
+    'user.create': 1, 'user.update': 1, 'user.unlock': 1, 'user.auto_deactivate': 1,
     'audit.clear': 1,
     'admin.reconcile': 1, 'admin.backup': 1,
     'mail.clearOutbox': 1
@@ -437,6 +438,7 @@ function flushPerfLogs() { return QLCV.Perf ? QLCV.Perf.flush() : { flushed: 0 }
 function perfReport() { var r = QLCV.Perf ? QLCV.Perf.report() : null; console.log(JSON.stringify(r, null, 2)); return r; }
 function keepWarm() { return QLCV.Config.VERSION; }
 function buildDigest() { var r = QLCV.MailService ? QLCV.MailService.buildDigest() : { queued: 0 }; console.log('buildDigest: ' + JSON.stringify(r)); return r; }
+function checkInactiveUsers() { var r = QLCV.InactivityService ? QLCV.InactivityService.run() : { skipped: 'missing' }; console.log('checkInactiveUsers: ' + JSON.stringify(r)); return r; }
 function dispatchMail() { var r = QLCV.MailService ? QLCV.MailService.dispatch() : { sent: 0 }; console.log('dispatchMail: ' + JSON.stringify(r)); return r; }
 function cleanupSentGmail() { var r = QLCV.MailService ? QLCV.MailService.cleanupSentGmail() : { trashed: 0 }; console.log('cleanupSentGmail: ' + JSON.stringify(r)); return r; }
 function dailyHealth() { var r = QLCV.HealthService ? QLCV.HealthService.run() : { level: 'n/a' }; console.log('dailyHealth: ' + JSON.stringify({ level: r.level, alerts: r.alerts, notified: r.notified, errors: r.errors })); return r; }

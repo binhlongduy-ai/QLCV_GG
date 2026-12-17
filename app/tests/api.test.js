@@ -1125,3 +1125,88 @@ test('data.restore (PER-16): chặn BGD/CBTD đọc & khôi phục, KSV trong đ
   const resEmpty = ok(call(ADMIN, 'customer.restore', { customerId: custEmpty.customerId, orgUnit: 'PGD 02' }));
   assert.equal(resEmpty.customer.orgUnit, 'PGD 02');
 });
+
+test('InactivityService: cảnh báo 7 ngày (bỏ qua optout), khóa 30 ngày đẩy việc về người giao/phối hợp/KSV, bảo vệ Admin cuối & mở khóa không khóa lại', () => {
+  const { Q, call } = fresh();
+  const baseMs = Date.parse('2026-10-14T00:35:00Z'); // 07:35 VN, sau created_at (2026-10-13)
+  const origNow = Q.Env.now;
+  let curMs = baseMs;
+  Q.Env.now = () => new Date(curMs);
+  try {
+    // Tạo 2 việc mở cho C1 (USR-004):
+    // - tByKsv: KSV giao -> khi C1 bị khóa phải trả về KSV
+    // - tSelf: C1 tự tạo, KSV gắn C2 (USR-005) phối hợp -> khi C1 bị khóa phải đẩy về C2 (và gỡ vai collaborator)
+    const tByKsv = ok(call(KSV, 'task.create', { customerId: 'CUS-001', title: 'Việc KSV giao', priority: 'normal', dueAt: '2026-12-30', primaryUserId: 'USR-004' })).task;
+    const tSelf = ok(call(C1, 'task.create', { customerId: 'CUS-001', title: 'Việc CBTD tự tạo', priority: 'normal', dueAt: '2026-12-30', primaryUserId: 'USR-004' })).task;
+    ok(call(KSV, 'task.setCollaborator', { taskId: tSelf.taskId, userId: 'USR-005' }));
+    ok(call(C1, 'user.updateNotify', { emailOptOut: true }));
+    ok(call(KSV, 'user.updateNotify', { emailOptOut: true }));
+
+    // Tất cả đăng nhập ngày 2026-10-14
+    ok(call(C1, 'login.record', { source: 'web' }, 'rq-inact-l1'));
+    ok(call(C2, 'login.record', { source: 'web' }, 'rq-inact-l2'));
+    ok(call(ADMIN, 'login.record', { source: 'web' }, 'rq-inact-la'));
+    ok(call(KSV, 'login.record', { source: 'web' }, 'rq-inact-lk'));
+    ok(call(BGD, 'login.record', { source: 'web' }, 'rq-inact-lb'));
+
+    // Tiến 8 ngày (2026-10-22): C2, ADMIN, KSV, BGD có đăng nhập ngày 2026-10-21; chỉ C1 không đăng nhập 8 ngày
+    curMs = Date.parse('2026-10-21T01:00:00Z');
+    ok(call(C2, 'login.record', { source: 'web' }, 'rq-inact-l2a'));
+    ok(call(ADMIN, 'login.record', { source: 'web' }, 'rq-inact-laa'));
+    ok(call(KSV, 'login.record', { source: 'web' }, 'rq-inact-lka'));
+    ok(call(BGD, 'login.record', { source: 'web' }, 'rq-inact-lba'));
+    curMs = Date.parse('2026-10-22T00:35:00Z');
+
+    // Dry-run không khóa hay xếp mail
+    const dry = Q.InactivityService.run({ dryRun: true });
+    assert.equal(dry.dryRun, true);
+    assert.ok(dry.warned.some((w) => w.userId === 'USR-004' && w.milestone === 7));
+    assert.equal(Q.Repo.outbox.all().filter((m) => m.kind === 'INACT_WARN').length, 0);
+
+    // Chạy thật mốc 7 ngày -> gửi email cho C1 (dù optout) và KSV cùng đơn vị (dù optout), chạy lại cùng ngày không trùng
+    const r7 = Q.InactivityService.run();
+    assert.ok(r7.warned.some((w) => w.userId === 'USR-004' && w.milestone === 7 && w.queued));
+    const warnMails = Q.Repo.outbox.all().filter((m) => m.kind === 'INACT_WARN');
+    assert.ok(warnMails.some((m) => m.recipient_email === C1));
+    assert.ok(warnMails.some((m) => m.recipient_email === KSV));
+    assert.equal(warnMails[0].not_before, '2026-10-22T01:05:00Z');
+    const r7dup = Q.InactivityService.run();
+    assert.equal(Q.Repo.outbox.all().filter((m) => m.kind === 'INACT_WARN').length, warnMails.length);
+    assert.ok(r7dup.warned.some((w) => w.userId === 'USR-004' && !w.queued));
+
+    // Tiến tới 2026-11-25 (C1: 42 ngày, ADMIN: 35 ngày nhưng là Admin cuối cùng -> được giữ; C2/KSV/BGD login lại ngày 2026-11-20)
+    curMs = Date.parse('2026-11-20T01:00:00Z');
+    ok(call(C2, 'login.record', { source: 'web' }, 'rq-inact-l2b'));
+    ok(call(KSV, 'login.record', { source: 'web' }, 'rq-inact-lkb'));
+    ok(call(BGD, 'login.record', { source: 'web' }, 'rq-inact-lbb'));
+    curMs = Date.parse('2026-11-25T00:35:00Z');
+    const r30 = Q.InactivityService.run();
+    assert.ok(r30.locked.some((l) => l.userId === 'USR-004' && l.reassignedCount >= 2));
+    assert.ok(r30.skippedAdmins.some((s) => s.userId === 'USR-001'));
+    assert.equal(Q.Repo.users.find('USR-004').status, 'inactive');
+    assert.equal(Q.Repo.users.find('USR-001').status, 'active');
+
+    // Kiểm tra bàn giao việc mở: tByKsv -> KSV, tSelf -> C2 (và C2 không còn là collaborator)
+    const afterKsv = ok(call(ADMIN, 'task.get', { taskId: tByKsv.taskId })).task;
+    const afterSelf = ok(call(ADMIN, 'task.get', { taskId: tSelf.taskId })).task;
+    assert.equal(afterKsv.primary.userId, 'USR-003');
+    assert.equal(afterSelf.primary.userId, 'USR-005');
+    assert.equal(afterSelf.collaborator, null);
+
+    // Kiểm tra thông báo in-app & email khóa tới User, KSV, Admin, BGD
+    const lockMails = Q.Repo.outbox.all().filter((m) => m.kind === 'INACT_LOCK').map((m) => m.recipient_email);
+    [C1, KSV, ADMIN, BGD].forEach((em) => assert.ok(lockMails.includes(em), 'Thiếu mail khóa cho ' + em));
+    ['USR-003', 'USR-001', 'USR-002'].forEach((uid) => {
+      assert.ok(Q.Repo.notifications.forRecipient(uid).some((n) => n.event_type === 'user_auto_locked'));
+    });
+
+    // Admin mở khóa lại C1 -> ghi user.unlock -> chạy InactivityService ngày hôm sau không bị khóa lại ngay
+    ok(call(ADMIN, 'user.update', { userId: 'USR-004', status: 'active' }));
+    curMs += 86400000;
+    const rNext = Q.InactivityService.run();
+    assert.equal(Q.Repo.users.find('USR-004').status, 'active');
+    assert.ok(!rNext.locked.some((l) => l.userId === 'USR-004'));
+  } finally {
+    Q.Env.now = origNow;
+  }
+});

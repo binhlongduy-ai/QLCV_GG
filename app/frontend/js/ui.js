@@ -21,7 +21,7 @@ export const L = {
   role: { Admin: 'Quản trị', BGD: 'Ban Giám đốc', KSV: 'Kiểm soát viên', CBTD: 'Cán bộ tín dụng' },
   assign: { primary: 'Phụ trách chính', collaborator: 'Phối hợp' },
   audit: {
-    'user.create': 'Tạo người dùng', 'user.update': 'Sửa người dùng', 'customer.create': 'Tạo khách hàng',
+    'user.create': 'Tạo người dùng', 'user.update': 'Sửa người dùng', 'user.unlock': 'Mở khóa tài khoản', 'user.auto_deactivate': 'Tự động khóa (30 ngày không đăng nhập)', 'customer.create': 'Tạo khách hàng',
     'customer.update': 'Sửa khách hàng', 'customer.archive': 'Lưu trữ khách hàng', 'customer.restore': 'Khôi phục khách hàng',
     'task.create': 'Tạo công việc', 'task.assign': 'Phân công', 'task.transfer': 'Chuyển giao', 'task.update': 'Sửa công việc',
     'task.start': 'Bắt đầu công việc', 'task.archive': 'Lưu trữ công việc', 'task.restore': 'Khôi phục công việc', 'task.remind': 'Nhắc việc',

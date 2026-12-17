@@ -123,9 +123,13 @@
     D.User.assertNotSelfDeactivate(ctx.user.user_id, u.user_id, patch);
 
     patch.updated_at = U.isoNow();
+    var wasInactive = u.status !== 'active';
     var up = Q.Repo.users.update(u.user_id, patch);
     Q.UserCache.put(up);   // ghi xuyên: đổi trạng thái/vai trò có hiệu lực ngay ở request kế tiếp
     Q.Audit.log(ctx, 'user.update', 'User', u.user_id, 'evt-user.update-' + meta.requestId);
+    if (wasInactive && up.status === 'active') {
+      Q.Audit.log(ctx, 'user.unlock', 'User', u.user_id, 'evt-user.unlock-' + meta.requestId);
+    }
     return { user: Q.Presenters.user(up, roleMap()) };
   };
 })(QLCV);
