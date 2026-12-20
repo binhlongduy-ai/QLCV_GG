@@ -139,6 +139,7 @@
     if (archive === !!c.archived_at && !(archive && archiveTasks && open.length)) return { customer: Q.Presenters.customer(c) };
     var now = U.isoNow(), archivedTaskCount = 0;
     if (archive && archiveTasks && open.length) {
+      open.forEach(function (t) { P.assertCanWriteTask(ctx, t.task_id); });
       open.forEach(function (t) {
         Q.Repo.tasks.update(t.task_id, { archived_at: now, updated_at: now });
         Q.Audit.log(ctx, 'task.archive', 'Task', t.task_id, 'evt-customer.archive-task-' + t.task_id + '-' + meta.requestId);
@@ -216,6 +217,8 @@
     }
     var targetUnit = P.isUnitScoped(ctx) ? (c.org_unit || ctx.user.org_unit || '') : (nextOrgUnit || c.org_unit || '');
     var info = inspectCustomerRestore(c, targetUnit);
+    // Khôi phục khách hàng cũng khôi phục (và có thể giao lại) công việc nên áp cùng quyền ghi.
+    info.archivedTasks.forEach(function (t) { P.assertCanWriteTask(ctx, t.task_id); });
 
     var fallbackUser = null;
     if (info.invalidTasks.length > 0) {

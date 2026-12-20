@@ -123,6 +123,23 @@
   /** Công việc thuộc phạm vi đơn vị của người gọi. */
   Policy.unitTaskIds = function (ctx) { return Policy.taskIdsForUnit(ctx.user.org_unit); };
 
+  /**
+   * Quyền ghi trên công việc (sửa, chuyển giao, người phối hợp, lưu trữ, khôi phục): KSV chỉ khi người phụ trách
+   * chính thuộc đơn vị mình. Có người phối hợp trong đơn vị chỉ cho quyền xem.
+   */
+  Policy.canWriteTask = function (ctx, taskId) {
+    if (!Policy.isUnitScoped(ctx)) return true;
+    var users = Policy.unitUserIds(ctx);
+    return Q.Repo.assignments.forTask(taskId).some(function (a) {
+      return a.active && a.assignment_role === 'primary' && !!users[a.user_id];
+    });
+  };
+  Policy.assertCanWriteTask = function (ctx, taskId) {
+    if (!Policy.canWriteTask(ctx, taskId)) {
+      U.fail('FORBIDDEN', 'Công việc do đơn vị khác phụ trách chính: KSV chỉ được xem, không được sửa, chuyển giao hoặc lưu trữ.');
+    }
+  };
+
   /** Chặn KSV giao việc / chuyển giao cho cán bộ khác đơn vị. */
   Policy.assertUserInUnitScope = function (ctx, targetUser, field) {
     if (!Policy.isUnitScoped(ctx)) return;

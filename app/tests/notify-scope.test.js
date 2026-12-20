@@ -68,3 +68,52 @@ test('qua API: KSV đơn vị khác không nhận; người phối hợp Thẩm 
   const sorted = Array.from(recipients).sort();
   assert.deepEqual(sorted, ['USR-003', 'USR-132']);   // KSV cùng đơn vị + người phối hợp; không Admin, không KSV KHDN
 });
+
+test('KSV chỉ ghi được công việc có người phụ trách chính thuộc đơn vị mình; đơn vị phối hợp chỉ xem', () => {
+  const me = Q.Store.find('Users', 'USR-002');            // ksv01
+  addUser('USR-141', 'ROL-CBTD', me.org_unit);
+  addUser('USR-142', 'ROL-CBTD', me.org_unit);
+  const admin = ids(Q.Store.all('Users').filter((u) => u.role_id === 'ROL-ADMIN'))[0];
+  const adminEmail = Q.Store.find('Users', admin).email;
+  const created = ok(call(adminEmail, 'task.create', {
+    title: 'Việc của Thẩm Định, PGD phối hợp', customerId: 'CUS-001', primaryUserId: 'USR-141',
+    collaboratorUserId: 'USR-142', dueAt: '2026-12-30', priority: 'normal'
+  }, 'ksv-write-create'));
+  const taskId = created.task.taskId;
+  // Người phụ trách chính chuyển đơn vị; người phối hợp ở lại đơn vị của KSV.
+  Q.Store.update('Users', 'USR-141', { org_unit: 'Thẩm Định' });
+
+  const seen = ok(call('ksv01@example.com', 'task.get', { taskId }));
+  assert.equal(seen.can.write, false);
+  assert.equal(seen.can.edit || seen.can.transfer || seen.can.archive || seen.can.restore, false);
+
+  const attempts = [
+    ['task.update', { taskId, expectedUpdatedAt: seen.task.updatedAt, title: 'Đổi tên' }],
+    ['task.transfer', { taskId, newPrimaryUserId: 'USR-142' }],
+    ['task.setCollaborator', { taskId, userId: null }],
+    ['task.archive', { taskId, archived: true }]
+  ];
+  attempts.forEach(([action, params], i) => {
+    const r = call('ksv01@example.com', action, params, 'ksv-write-deny-' + i);
+    assert.equal(r.ok, false, action);
+    assert.equal(r.error.code, 'FORBIDDEN', action);
+  });
+
+  ok(call(adminEmail, 'task.archive', { taskId, archived: true }, 'ksv-write-admin'));
+  const restore = call('ksv01@example.com', 'task.archive', { taskId, archived: false, primaryUserId: 'USR-142' }, 'ksv-write-restore');
+  assert.equal(restore.error.code, 'FORBIDDEN');
+});
+
+test('KSV vẫn sửa và lưu trữ được việc đơn vị mình phụ trách chính', () => {
+  const me = Q.Store.find('Users', 'USR-002');
+  addUser('USR-151', 'ROL-CBTD', me.org_unit);
+  const created = ok(call('ksv01@example.com', 'task.create', {
+    title: 'Việc của đơn vị', customerId: 'CUS-001', primaryUserId: 'USR-151', dueAt: '2026-12-30', priority: 'normal'
+  }, 'ksv-own-create'));
+  const taskId = created.task.taskId;
+  const seen = ok(call('ksv01@example.com', 'task.get', { taskId }));
+  assert.equal(seen.can.write, undefined);
+  assert.equal(seen.can.edit, true);
+  ok(call('ksv01@example.com', 'task.update', { taskId, expectedUpdatedAt: seen.task.updatedAt, title: 'Tên mới' }, 'ksv-own-update'));
+  ok(call('ksv01@example.com', 'task.archive', { taskId, archived: true }, 'ksv-own-archive'));
+});

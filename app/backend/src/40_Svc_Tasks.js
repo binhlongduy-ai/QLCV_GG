@@ -78,6 +78,7 @@
     var mineActive = history.some(function (h) { return h.userId === me && h.active; });
     var open = D.Task.isOpen(t);
     var cust = Q.Repo.customers.find(t.customer_id);
+    var writable = P.canWriteTask(ctx, t.task_id);
     var out = {
       task: Q.Presenters.tasks(ctx, [t])[0],
       mailStatus: (Q.MailService ? Q.MailService.statusMap([t.task_id])[t.task_id] : null) || null,
@@ -86,14 +87,15 @@
       can: {
         start: open && t.status === 'not_started' && P.has(ctx, 'task.start') && (!P.isScoped(ctx) || mineActive),
         submitProgress: open && P.has(ctx, 'progress.submit') && (!P.isScoped(ctx) || mineActive),
-        edit: open && P.has(ctx, 'task.update'),
-        transfer: open && P.has(ctx, 'task.transfer'),
-        archive: !t.archived_at && P.has(ctx, 'task.update'),
-        restore: !!t.archived_at && P.has(ctx, 'data.restore'),
+        edit: writable && open && P.has(ctx, 'task.update'),
+        transfer: writable && open && P.has(ctx, 'task.transfer'),
+        archive: writable && !t.archived_at && P.has(ctx, 'task.update'),
+        restore: writable && !!t.archived_at && P.has(ctx, 'data.restore'),
         review: P.has(ctx, 'progress.review'),
         remind: open && ['Admin', 'BGD', 'KSV'].indexOf(ctx.role) >= 0 && (t.priority === 'high' || D.Task.isLate(t, U.today()))
       }
     };
+    if (!writable) out.can.write = false;   // chỉ gắn khi bị hạn chế, để giao diện không tự bật lại nút
     if (cust && String(cust.phone || '') === '0000000000') {
       out.customerContact = { customerId: cust.customer_id, code: cust.customer_code, name: cust.name, type: cust.type, phone: cust.phone, email: cust.email || '', taxCode: cust.tax_code || '' };
     }
@@ -151,6 +153,7 @@
   T.update = function (ctx, p, meta) {
     P.require(ctx, 'task.update');
     var task = P.taskOrFail(ctx, p.taskId);
+    P.assertCanWriteTask(ctx, task.task_id);
     D.Task.assertEditable(task);
     if (p.expectedUpdatedAt && String(p.expectedUpdatedAt) !== String(task.updated_at)) {
       U.fail('CONFLICT', 'Công việc vừa được người khác cập nhật. Vui lòng tải lại.', { current: dtoOf(ctx, task.task_id) });
@@ -187,6 +190,7 @@
   T.transfer = function (ctx, p, meta) {
     P.require(ctx, 'task.transfer');
     var task = P.taskOrFail(ctx, p.taskId);
+    P.assertCanWriteTask(ctx, task.task_id);
     D.Task.assertEditable(task);
     var next = Q.Assignments.assigneeOrFail(p.newPrimaryUserId, 'newPrimaryUserId');
     P.assertUserInUnitScope(ctx, next, 'newPrimaryUserId');
@@ -223,6 +227,7 @@
   T.setCollaborator = function (ctx, p, meta) {
     P.require(ctx, 'task.update');
     var task = P.taskOrFail(ctx, p.taskId);
+    P.assertCanWriteTask(ctx, task.task_id);
     D.Task.assertEditable(task);
     var active = Q.Assignments.activeOf(task.task_id);
     var primary = D.Assignment.primaryOf(active);
@@ -251,6 +256,7 @@
     var archive = p.archived === undefined ? true : U.bool(p.archived);
     P.require(ctx, archive ? 'task.update' : 'data.restore');
     var task = P.taskOrFail(ctx, p.taskId);
+    P.assertCanWriteTask(ctx, task.task_id);
     if (archive && !!task.archived_at) return { task: dtoOf(ctx, task.task_id) };
     if (!archive && !task.archived_at) return { task: dtoOf(ctx, task.task_id) };
 

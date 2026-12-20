@@ -2015,6 +2015,23 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   /** Công việc thuộc phạm vi đơn vị của người gọi. */
   Policy.unitTaskIds = function (ctx) { return Policy.taskIdsForUnit(ctx.user.org_unit); };
 
+  /**
+   * Quyền ghi trên công việc (sửa, chuyển giao, người phối hợp, lưu trữ, khôi phục): KSV chỉ khi người phụ trách
+   * chính thuộc đơn vị mình. Có người phối hợp trong đơn vị chỉ cho quyền xem.
+   */
+  Policy.canWriteTask = function (ctx, taskId) {
+    if (!Policy.isUnitScoped(ctx)) return true;
+    var users = Policy.unitUserIds(ctx);
+    return Q.Repo.assignments.forTask(taskId).some(function (a) {
+      return a.active && a.assignment_role === 'primary' && !!users[a.user_id];
+    });
+  };
+  Policy.assertCanWriteTask = function (ctx, taskId) {
+    if (!Policy.canWriteTask(ctx, taskId)) {
+      U.fail('FORBIDDEN', 'Công việc do đơn vị khác phụ trách chính: KSV chỉ được xem, không được sửa, chuyển giao hoặc lưu trữ.');
+    }
+  };
+
   /** Chặn KSV giao việc / chuyển giao cho cán bộ khác đơn vị. */
   Policy.assertUserInUnitScope = function (ctx, targetUser, field) {
     if (!Policy.isUnitScoped(ctx)) return;
@@ -2628,6 +2645,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var mineActive = history.some(function (h) { return h.userId === me && h.active; });
     var open = D.Task.isOpen(t);
     var cust = Q.Repo.customers.find(t.customer_id);
+    var writable = P.canWriteTask(ctx, t.task_id);
     var out = {
       task: Q.Presenters.tasks(ctx, [t])[0],
       mailStatus: (Q.MailService ? Q.MailService.statusMap([t.task_id])[t.task_id] : null) || null,
@@ -2636,14 +2654,15 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       can: {
         start: open && t.status === 'not_started' && P.has(ctx, 'task.start') && (!P.isScoped(ctx) || mineActive),
         submitProgress: open && P.has(ctx, 'progress.submit') && (!P.isScoped(ctx) || mineActive),
-        edit: open && P.has(ctx, 'task.update'),
-        transfer: open && P.has(ctx, 'task.transfer'),
-        archive: !t.archived_at && P.has(ctx, 'task.update'),
-        restore: !!t.archived_at && P.has(ctx, 'data.restore'),
+        edit: writable && open && P.has(ctx, 'task.update'),
+        transfer: writable && open && P.has(ctx, 'task.transfer'),
+        archive: writable && !t.archived_at && P.has(ctx, 'task.update'),
+        restore: writable && !!t.archived_at && P.has(ctx, 'data.restore'),
         review: P.has(ctx, 'progress.review'),
         remind: open && ['Admin', 'BGD', 'KSV'].indexOf(ctx.role) >= 0 && (t.priority === 'high' || D.Task.isLate(t, U.today()))
       }
     };
+    if (!writable) out.can.write = false;   // chỉ gắn khi bị hạn chế, để giao diện không tự bật lại nút
     if (cust && String(cust.phone || '') === '0000000000') {
       out.customerContact = { customerId: cust.customer_id, code: cust.customer_code, name: cust.name, type: cust.type, phone: cust.phone, email: cust.email || '', taxCode: cust.tax_code || '' };
     }
@@ -2701,6 +2720,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   T.update = function (ctx, p, meta) {
     P.require(ctx, 'task.update');
     var task = P.taskOrFail(ctx, p.taskId);
+    P.assertCanWriteTask(ctx, task.task_id);
     D.Task.assertEditable(task);
     if (p.expectedUpdatedAt && String(p.expectedUpdatedAt) !== String(task.updated_at)) {
       U.fail('CONFLICT', 'Công việc vừa được người khác cập nhật. Vui lòng tải lại.', { current: dtoOf(ctx, task.task_id) });
@@ -2737,6 +2757,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   T.transfer = function (ctx, p, meta) {
     P.require(ctx, 'task.transfer');
     var task = P.taskOrFail(ctx, p.taskId);
+    P.assertCanWriteTask(ctx, task.task_id);
     D.Task.assertEditable(task);
     var next = Q.Assignments.assigneeOrFail(p.newPrimaryUserId, 'newPrimaryUserId');
     P.assertUserInUnitScope(ctx, next, 'newPrimaryUserId');
@@ -2773,6 +2794,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   T.setCollaborator = function (ctx, p, meta) {
     P.require(ctx, 'task.update');
     var task = P.taskOrFail(ctx, p.taskId);
+    P.assertCanWriteTask(ctx, task.task_id);
     D.Task.assertEditable(task);
     var active = Q.Assignments.activeOf(task.task_id);
     var primary = D.Assignment.primaryOf(active);
@@ -2801,6 +2823,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     var archive = p.archived === undefined ? true : U.bool(p.archived);
     P.require(ctx, archive ? 'task.update' : 'data.restore');
     var task = P.taskOrFail(ctx, p.taskId);
+    P.assertCanWriteTask(ctx, task.task_id);
     if (archive && !!task.archived_at) return { task: dtoOf(ctx, task.task_id) };
     if (!archive && !task.archived_at) return { task: dtoOf(ctx, task.task_id) };
 
@@ -3238,6 +3261,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     if (archive === !!c.archived_at && !(archive && archiveTasks && open.length)) return { customer: Q.Presenters.customer(c) };
     var now = U.isoNow(), archivedTaskCount = 0;
     if (archive && archiveTasks && open.length) {
+      open.forEach(function (t) { P.assertCanWriteTask(ctx, t.task_id); });
       open.forEach(function (t) {
         Q.Repo.tasks.update(t.task_id, { archived_at: now, updated_at: now });
         Q.Audit.log(ctx, 'task.archive', 'Task', t.task_id, 'evt-customer.archive-task-' + t.task_id + '-' + meta.requestId);
@@ -3315,6 +3339,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     }
     var targetUnit = P.isUnitScoped(ctx) ? (c.org_unit || ctx.user.org_unit || '') : (nextOrgUnit || c.org_unit || '');
     var info = inspectCustomerRestore(c, targetUnit);
+    // Khôi phục khách hàng cũng khôi phục (và có thể giao lại) công việc nên áp cùng quyền ghi.
+    info.archivedTasks.forEach(function (t) { P.assertCanWriteTask(ctx, t.task_id); });
 
     var fallbackUser = null;
     if (info.invalidTasks.length > 0) {

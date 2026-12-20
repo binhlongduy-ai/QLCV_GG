@@ -248,8 +248,8 @@ export async function taskDetailView(app, root, [taskId]) {
     const applyTask = (nextTask) => {
       d.task = nextTask;
       d.can.start = nextTask.status === 'not_started' && !nextTask.archived && d.can.start;
-      d.can.archive = !nextTask.archived && app.can('task.update');
-      d.can.restore = !!nextTask.archived && app.can('data.restore');
+      d.can.archive = d.can.write !== false && !nextTask.archived && app.can('task.update');
+      d.can.restore = d.can.write !== false && !!nextTask.archived && app.can('data.restore');
     };
     const patchTask = (nextTask) => { applyTask(nextTask); commit(false); };
     let busy = false;
