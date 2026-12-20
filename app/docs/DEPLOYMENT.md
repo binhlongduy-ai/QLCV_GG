@@ -1,6 +1,6 @@
 # Tài liệu Triển khai Hệ thống QLCV CBTD
 
-> Phiên bản hiện hành (12/12/2026): **Backend GAS `@45`** (`BUILD_ID: cb0b14f-20261212`) · **Frontend PWA `qlcv-v35`** (`sw.js`) · **Kiểm thử tự động `111/111 PASS`**
+> Phiên bản hiện hành (20/12/2026): **Backend GAS `@49`** (`BUILD_ID: cb0b14f-20261212`) · **Frontend PWA `qlcv-v40`** (`sw.js`) · **Kiểm thử tự động `115/115 PASS`**
 
 ---
 
@@ -8,7 +8,7 @@
 Chạy tại thư mục `app/`:
 ```bash
 node tools/build.js demo   # Sinh bundle demo cho frontend/demo/backend.bundle.js
-npm test                   # 13 tệp kiểm thử, 111 test case (API, Store, Driver, GAS runtime, Golden, Architecture...)
+npm test                   # 13 tệp kiểm thử, 115 test case (API, Store, Driver, GAS runtime, Golden, Architecture...)
 npm run serve              # Chạy thử cục bộ tại http://localhost:8080 (?demo=1)
 ```
 > **Nguyên tắc phát hành:** Không đẩy mã lên Live GAS hoặc GitHub/Render nếu `npm test` chưa đạt 100%.
@@ -22,7 +22,7 @@ npm run serve              # Chạy thử cục bộ tại http://localhost:8080
 2. Cấu hình `app/backend/.clasp.json` (tạo từ `.clasp.json.example`, **không commit** lên Git):
    - `scriptId`: ID dự án Apps Script (`18LMwAoe7btR3MkAjrwcjCvysmAyqr3q2zdje8wjkvSBLti__kifGxmhR` trên Live).
    - `rootDir`: `src`.
-3. Đẩy mã nguồn (34 tệp `.js` + `appsscript.json`, gồm đủ 6 OAuth scopes: `spreadsheets`, `drive`, `script.external_request`, `script.scriptapp`, `script.send_mail`, `gmail.modify`):
+3. Đẩy mã nguồn (35 tệp `.js` + `appsscript.json`, gồm đủ 6 OAuth scopes: `spreadsheets`, `drive`, `script.external_request`, `script.scriptapp`, `script.send_mail`, `gmail.modify`):
    ```bash
    cd app/backend
    clasp push --force
@@ -34,7 +34,8 @@ npm run serve              # Chạy thử cục bộ tại http://localhost:8080
 | `GOOGLE_CLIENT_ID` | Có | OAuth Client ID (Web) dùng xác minh Google ID token |
 | `SPREADSHEET_ID` | Khuyên dùng | ID của Google Sheet CSDL (bắt buộc nếu script chạy độc lập) |
 | `ADMIN_EMAIL` | Có (lần đầu) | Email Admin đầu tiên khi chạy `bootstrapDatabase()` |
-| `BACKUP_FOLDER_ID` | Có | ID thư mục Google Drive lưu file backup & CSV archive (`dailyLogCleanup`) |
+| `BACKUP_FOLDER_ID` | Có | ID thư mục Google Drive lưu file backup & CSV archive (`dailyLogCleanup`) — nhớ cấp quyền Editor cho tài khoản chạy trigger |
+| `TRIGGER_OWNER_EMAIL` | Khuyên dùng | Email duy nhất được phép chạy `installTriggers()` (cấu hình trong Script Properties trên Live) |
 | `ALLOWED_DOMAIN` | Tùy chọn | Giới hạn tên miền Google Workspace (để trống nếu dùng Gmail thường) |
 | `DIRECTOR_EMAILS` | Tùy chọn | Danh sách email Ban Giám đốc xem dashboard tổng hợp, cách nhau dấu phẩy |
 | `ALLOW_SEED` | `false` (Live) | Chỉ đặt `true` trên môi trường thử nghiệm để nạp dữ liệu mẫu |
@@ -45,7 +46,7 @@ Mở Apps Script Editor (bằng tài khoản triển khai của hệ thống) v�
 - **Môi trường thử nghiệm:** Đặt `ALLOW_SEED=true` và chạy `seedDemoData()` trên Sheet trống (không chạy `bootstrapDatabase()` trước).
 - **Kiểm tra & bảo vệ:** Chạy `checkIntegrity()` → `showConfig()` → `protectSheets()` → **`installTriggers()`**.
 
-#### Danh sách 9 trình kích hoạt định kỳ (do `installTriggers()` quản lý)
+#### Danh sách 10 trình kích hoạt định kỳ (do `installTriggers()` quản lý)
 | STT | Hàm | Lịch chạy (UTC+7) | Nhiệm vụ |
 |---|---|---|---|
 | 1 | `dailyLogCleanup` | Hằng ngày `01:00` | Xuất CSV lên Drive rồi xóa `AuditLogs` thường (>30 ngày), quản trị (>365 ngày) & giữ 5 `LoginLogs` gần nhất/user |
@@ -53,10 +54,11 @@ Mở Apps Script Editor (bằng tài khoản triển khai của hệ thống) v�
 | 3 | `archiveOldLogs` | Chủ nhật `03:00` | Lưu trữ công việc đã đóng (>90 ngày) & dữ liệu cũ sang tab `Archive_*` |
 | 4 | `cleanupSentGmail` | Chủ nhật `04:00` | Chuyển thư đã gửi trên Gmail cũ hơn 7 ngày vào Thùng rác |
 | 5 | `purgeNotifications` | Hằng ngày `04:10` | Dọn thông báo đã đọc >14 ngày, chưa đọc >60 ngày, giữ tối đa 50 mới nhất + 100 chưa đọc/user |
-| 6 | `buildDigest` | Hằng ngày `07:45` | Tạo email tổng hợp công việc sắp đến hạn/quá hạn cho cán bộ |
-| 7 | `dispatchMail` | Mỗi `5 phút` | Gửi email từ hàng đợi `EmailOutbox` theo lô (`MAIL_BATCH_SIZE = 20`) |
-| 8 | `keepWarm` | Mỗi `5 phút` | Giữ nóng Apps Script runtime, giảm cold start ban ngày |
-| 9 | `dailyHealth` | Hằng ngày `22:00` | Kiểm tra dung lượng cache, số dòng, lỗi, quota mail và ghi tab `SYS_HEALTH` |
+| 6 | `checkInactiveUsers` | Hằng ngày `07:30` | Cảnh báo 7/14/21/28 ngày không đăng nhập; khóa mốc 30 ngày & chuyển giao việc mở (hẹn mail `08:05`) |
+| 7 | `buildDigest` | Hằng ngày `07:45` | Tạo email tổng hợp công việc sắp đến hạn/quá hạn cho cán bộ |
+| 8 | `dispatchMail` | Mỗi `5 phút` | Gửi email từ hàng đợi `EmailOutbox` theo lô (`MAIL_BATCH_SIZE = 20`) |
+| 9 | `keepWarm` | Mỗi `5 phút` | Giữ nóng Apps Script runtime, giảm cold start ban ngày |
+| 10 | `dailyHealth` | Hằng ngày `22:00` | Kiểm tra dung lượng cache, số dòng, lỗi, quota mail và ghi tab `SYS_HEALTH` |
 
 ### 1.4. Deploy / Cập nhật Web App Live
 - Lần đầu: Apps Script Editor → **Triển khai mới → Ứng dụng web** (`Execute as: Me`, `Who has access: Anyone`). Lưu URL `/exec` làm `API_URL`.
@@ -66,7 +68,7 @@ Mở Apps Script Editor (bằng tài khoản triển khai của hệ thống) v�
   clasp push --force
   clasp deploy --deploymentId <DEPLOYMENT_ID> --description "Mô tả phiên bản"
   ```
-  *(Deployment Live hiện tại: `AKfycbxbBvnhxtEGR_TOd2b7NIYCeUEPTJjRax4LatsSMyzXZtV3fKNr9cXtEWNZC9YXt2lX` — `@45`)*.
+  *(Deployment Live hiện tại: `AKfycbxbBvnhxtEGR_TOd2b7NIYCeUEPTJjRax4LatsSMyzXZtV3fKNr9cXtEWNZC9YXt2lX` — `@49`)*.
 
 ---
 
@@ -87,7 +89,7 @@ Cấu hình chuẩn khai báo sẵn trong [render.yaml](../render.yaml):
   - `GOOGLE_CLIENT_ID`: OAuth Web Client ID
   - `DEMO_MODE`: `false`
 - **Quy tắc phát hành Frontend (`sw.js`):**
-  - Luôn tăng `VERSION` trong `app/frontend/sw.js` (hiện tại `qlcv-v35`) mỗi khi sửa JS/CSS/HTML.
+  - Luôn tăng `VERSION` trong `app/frontend/sw.js` (hiện tại `qlcv-v40`) mỗi khi sửa JS/CSS/HTML.
   - `sw.js` tải đồng bộ `SHELL` với `{ cache: 'reload' }` và phục vụ `cacheFirst` cho JS/CSS/HTML (riêng `config.js` dùng `staleWhileRevalidate`), tránh lệch phiên bản giữa các ES Module.
 
 ---
@@ -100,10 +102,10 @@ Cấu hình chuẩn khai báo sẵn trong [render.yaml](../render.yaml):
 ---
 
 ## 5. Checklist Nghiệm thu & Vận hành
-- [ ] `npm test` đạt 100% (`111/111` test) trước khi push.
+- [ ] `npm test` đạt 100% (`115/115` test) trước khi push.
 - [ ] Truy cập `GET <API_URL>` trả về `status: "ok"`, `runtime: "gas"`, đúng `buildId` (`cb0b14f-20261212`).
 - [ ] `showConfig()` không còn cảnh báo thiếu `GOOGLE_CLIENT_ID` hoặc `BACKUP_FOLDER_ID`.
-- [ ] Tab Triggers trên Apps Script có đủ **9 trình kích hoạt** không trùng lặp.
+- [ ] Tab Triggers trên Apps Script có đủ **10 trình kích hoạt** không trùng lặp (chạy dưới `TRIGGER_OWNER_EMAIL`).
 - [ ] `LOCK_TEST_TOOLS: true` và `ENABLE_PERF_RECORD: false` trên bản Live (`00_Namespace.js`).
 - [ ] Kiểm tra `https://qlcv-cbtd.onrender.com/` trên Desktop & Mobile/Android: đăng nhập thành công, tải danh sách nhanh (SWR), thao tác lưu hiện thanh `Đang lưu…` khi chậm, không có lỗi Console.
 - [ ] Kiểm tra định kỳ tab `SYS_HEALTH` và `ERROR_LOG` để phát hiện sớm bảng chạm ngưỡng cảnh báo cache (`>= 60%` = VÀNG, `>= 85%` = ĐỎ).

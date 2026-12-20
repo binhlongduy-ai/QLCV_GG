@@ -16,7 +16,7 @@ Apps Script Web App  (doPost)             ← 1 endpoint duy nhất
 ```
 
 - **Xác thực**: web app chạy "execute as me, access anyone"; danh tính chỉ lấy từ ID token Google, được máy chủ kiểm tra (aud = GOOGLE_CLIENT_ID, iss, email_verified, exp, tùy chọn hd = ALLOWED_DOMAIN). Email phải khớp một người dùng `active` trong tab Users. Token được cache ≤300 giây.
-- **Phân quyền**: RBAC đọc từ dữ liệu `RolePermissions` (15 quyền, 4 vai trò). CBTD chỉ thấy công việc/khách hàng thuộc phân công đang hiệu lực. Giám đốc xác định qua `DIRECTOR_EMAILS` (cấp thêm `task.transfer`, `dashboard.view_director`).
+- **Phân quyền**: RBAC đọc từ dữ liệu `RolePermissions` (16 quyền gồm `data.restore` cho Admin/KSV, 4 vai trò). CBTD chỉ thấy công việc/khách hàng thuộc phân công đang hiệu lực. Giám đốc xác định qua `DIRECTOR_EMAILS` (cấp thêm `task.transfer`, `dashboard.view_director`).
 - **Ghi dữ liệu**: mọi action ghi bắt buộc `requestId` (8–64 ký tự `[A-Za-z0-9_-]`), chạy trong `LockService` và xác thực lại trong khóa; `requestId` đảm bảo idempotent (gửi lại không tạo bản ghi trùng).
 - **Một mã nguồn cho ba môi trường**: cùng lõi chạy trên GAS (SheetDriver), trong trình duyệt ở chế độ demo (MemoryDriver, lưu localStorage) và trong test Node. Muốn chuyển sang PostgreSQL chỉ cần thay Driver, giữ nguyên Services/Policy.
 
@@ -44,7 +44,7 @@ Giao tiếp (80, 90)  ──►  Ứng dụng / use case (40–48)  ──►  M
 | Quyền | `21_Access` | Xác thực người dùng (`Q.Auth`), cache hồ sơ người dùng ghi xuyên (`Q.UserCache`), RBAC và phạm vi bản ghi (`Q.Policy`) | Repo, Google token |
 | Adapter ra ngoài | `23_Presenters` | Bản ghi → DTO camelCase (hợp đồng API giữ nguyên) | Repo, Domain |
 | Ứng dụng | `24_Activity`, `25_Assignments`, `26_Derived` | Nhật ký kiểm toán, thông báo (`send` & `upsert`), phân công; duy trì số liệu dẫn xuất (`Tasks.approved_progress/pending_updates`, `Users.unread_notifications`) | Repo, Domain |
-| Use case | `40–55_Svc_*` | Công việc, tiến độ, khách hàng, người dùng, dashboard, thông báo (`purge`), kiểm toán, toàn vẹn, bảo trì, đăng nhập, email (`50_Svc_Mail`), sức khỏe (`55_Svc_Health`) | Tất cả lớp trên |
+| Use case | `40–55_Svc_*` | Công việc, tiến độ, khách hàng (gồm khôi phục `restorePreview`/`restore`), người dùng, dashboard (`workspace.snapshot`), thông báo (`purge`), kiểm toán, toàn vẹn, bảo trì, đăng nhập, email (`50_Svc_Mail`), cảnh báo & khóa 7/30 ngày (`51_Svc_Inactivity`), sức khỏe (`55_Svc_Health`) | Tất cả lớp trên |
 | Giao tiếp | `80_Pipeline` | Kiểm tra request, xác thực, giới hạn tần suất, khóa khi ghi, envelope `{ok, data|error, meta}` | Use case qua bảng action |
 | Composition root | `90_Router` | Bảng ACTIONS (nối tên action với use case), `doPost`/`doGet` | Mọi lớp |
 | Hạ tầng | `02_Store`, `10_Env_Gas`, `11_Driver_Sheet`, `12_Google_Auth`, `13_Perf`, `14_NotifyExternal`, `95_Setup`, `98_Backup` | Lưu trữ, khóa/bộ nhớ đệm/Properties, Sheets, xác minh Google, tổng hợp Perf/ERROR_LOG, SMS ngoài ứng dụng, khởi tạo/triggers, sao lưu | Dùng chung |
@@ -83,10 +83,11 @@ app/
 │  │  ├─ 48_Svc_Maintenance.js Use case: sao lưu, khôi phục
 │  │  ├─ 49_Svc_LoginLogs.js Use case: nhật ký đăng nhập (độc lập AuditLogs)
 │  │  ├─ 50_Svc_Mail.js      Hàng đợi `EmailOutbox`, digest sáng, thông báo nhóm & dọn Gmail đã gửi
+│  │  ├─ 51_Svc_Inactivity.js Cảnh báo 7 ngày & tự động khóa 30 ngày không đăng nhập (chuyển giao việc mở)
 │  │  ├─ 55_Svc_Health.js    Giám sát `SYS_HEALTH` hằng ngày (cache chunks, cờ CACHE_SKIP/ERR, ngưỡng lỗi)
 │  │  ├─ 80_Pipeline.js      Đường xử lý request chung
 │  │  ├─ 90_Router.js        Bảng ACTIONS, doPost/doGet
-│  │  ├─ 95_Setup.js         Khởi tạo DB, 9 triggers, `purgeNotifications()`, menu QLCV
+│  │  ├─ 95_Setup.js         Khởi tạo DB, 10 triggers (`TRIGGER_OWNER_EMAIL`), `purgeNotifications()`, menu QLCV
 │  │  ├─ 96_Seed.js          (sinh tự động từ CSV)
 │  │  ├─ 97_Bench.js         Đo hiệu năng trên Apps Script (chỉ đọc)
 │  │  ├─ 98_Backup.js        Sao lưu Drive
