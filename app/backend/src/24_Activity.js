@@ -39,9 +39,7 @@
         request_or_event_key: key, created_at: U.isoNow()
       });
       if (rec) {
-        try {
-          Q.Env.cachePut(idempKey(key), JSON.stringify({ audit_id: rec.audit_id, entity_id: rec.entity_id }), (Q.Config && Q.Config.IDEMP_CACHE_SEC) || 21600);
-        } catch (e) { /* bỏ qua nếu CacheService lỗi */ }
+        Q.Repo.deferCachePut(idempKey(key), JSON.stringify({ audit_id: rec.audit_id, entity_id: rec.entity_id }), (Q.Config && Q.Config.IDEMP_CACHE_SEC) || 21600);
       }
       return rec;
     }
@@ -70,7 +68,7 @@
         recipient_user_id: recipientId, event_type: eventType, source_record_id: sourceId,
         request_or_event_key: key, message: String(message).slice(0, 260), created_at: U.isoNow(), read_at: ''
       });
-      try { if (Q.Env.cachePut) Q.Env.cachePut(notifCacheKey(key), '1', (Q.Config && Q.Config.IDEMP_CACHE_SEC) || 21600); } catch (e) { /* bỏ qua */ }
+      Q.Repo.deferCachePut(notifCacheKey(key), '1', (Q.Config && Q.Config.IDEMP_CACHE_SEC) || 21600);
       Q.Derived.onNotificationCreated(recipientId);
       return n;
     },
@@ -92,7 +90,7 @@
         recipient_user_id: recipientId, event_type: eventType, source_record_id: sourceId,
         request_or_event_key: key, message: body, created_at: now, read_at: ''
       });
-      try { if (Q.Env.cachePut) Q.Env.cachePut(notifCacheKey(key), '1', (Q.Config && Q.Config.IDEMP_CACHE_SEC) || 21600); } catch (e) { /* bỏ qua */ }
+      Q.Repo.deferCachePut(notifCacheKey(key), '1', (Q.Config && Q.Config.IDEMP_CACHE_SEC) || 21600);
       Q.Derived.onNotificationCreated(recipientId);
       return n;
     }

@@ -55,7 +55,7 @@
     }
     var roles = roleMap();
     var allAssignees = Q.Repo.users.byRole(cbtdId).concat(Q.Repo.users.byRole(ksvId)).filter(function (u) { return u.status === 'active'; });
-    var unitScoped = P.isUnitScoped(ctx) || (isFilter && P.isScoped(ctx));
+    var unitScoped = P.isUnitScoped(ctx) || P.isScoped(ctx);
     var baseUnit = unitScoped ? ctx.user.org_unit : (p.unit || '');
     if (!baseUnit && p.primaryUserId) {
       var pu = Q.Repo.users.find(p.primaryUserId);
@@ -64,7 +64,7 @@
     var list = allAssignees.filter(function (u) {
       if (isCollab) {
         if (P.sameUnit(u.org_unit, 'Thẩm Định')) return true;
-        return baseUnit ? P.sameUnit(u.org_unit, baseUnit) : !P.isUnitScoped(ctx);
+        return baseUnit ? P.sameUnit(u.org_unit, baseUnit) : !unitScoped;
       }
       if (unitScoped) return P.sameUnit(u.org_unit, ctx.user.org_unit);
       return baseUnit ? P.sameUnit(u.org_unit, baseUnit) : true;
@@ -73,7 +73,7 @@
     return {
       items: list.map(function (u) {
         var r = roles[u.role_id];
-        return { userId: u.user_id, fullName: u.full_name, orgUnit: u.org_unit, employeeCode: u.employee_code, roleCode: r ? r.code : '', phone: u.phone || '' };
+        return { userId: u.user_id, fullName: u.full_name, orgUnit: u.org_unit, employeeCode: u.employee_code, roleCode: r ? r.code : '' };
       })
     };
   };

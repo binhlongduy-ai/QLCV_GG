@@ -66,6 +66,7 @@
             });
             Q.Repo.commitBatch();
             Env.flush();
+            Q.Repo.flushPendingCache();
             meta.lockMs = Env.now().getTime() - lockT0;
             return res;
           } catch (err) {

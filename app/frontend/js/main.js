@@ -172,10 +172,19 @@ function renderShell() {
   updateBell(me.unreadNotifications);
 }
 
+function clearAppSessionStorage() {
+  try {
+    Object.keys(sessionStorage).forEach((k) => {
+      if (k.startsWith('qlcv_')) sessionStorage.removeItem(k);
+    });
+  } catch (e) { /* bỏ qua */ }
+}
+
 function logout() {
   clearInterval(bellTimer);
   cache.clear();
   workingSet.clear();
+  clearAppSessionStorage();
   try { localStorage.removeItem('qlcv_login_recorded'); } catch (e) { /* bỏ qua */ }
   auth.signOut(); me = null; shell = null;
   showLogin();
@@ -387,7 +396,15 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   });
 }
 
-auth.onSessionExpired(() => { cache.clear(); me = null; shell = null; showLogin('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.'); });
+auth.onSessionExpired(() => {
+  clearInterval(bellTimer);
+  cache.clear();
+  workingSet.clear();
+  clearAppSessionStorage();
+  me = null;
+  shell = null;
+  showLogin('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
+});
 window.addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && me && Date.now() - api.lastCallAt() > 60000) refreshBell(); });
 

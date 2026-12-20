@@ -56,7 +56,11 @@
     var by = keyFns[p.sortBy] ? p.sortBy : 'dueAt';
     if (!p.sortBy) dir = 'asc';
     var m = dir === 'desc' ? -1 : 1;
-    var keyed = tasks.map(function (t) { return { t: t, k: keyFns[by](t) }; });   // khóa tính một lần/dòng
+    var openFirst = !p.status && (!p.sortBy || (p.sortBy === 'dueAt' && dir !== 'desc'));
+    var keyed = tasks.map(function (t) {
+      var prefix = openFirst ? (t.status === 'completed' ? '1|' : '0|') : '';
+      return { t: t, k: prefix + keyFns[by](t) };
+    });   // khóa tính một lần/dòng
     keyed.sort(function (x, y) { return x.k < y.k ? -m : x.k > y.k ? m : 0; });
     var page = U.paginate(keyed.map(function (e) { return e.t; }), p);
     page.items = Q.Presenters.tasks(ctx, page.items);

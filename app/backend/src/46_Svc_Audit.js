@@ -37,7 +37,7 @@
     return page;
   };
 
-  /** Xóa toàn bộ nhật ký kiểm toán sau khi đã xuất file, và ghi dòng đầu tiên lưu vết thông tin file đã xuất. */
+  /** Xóa toàn bộ nhật ký kiểm toán sau khi máy chủ tự xuất CSV lên Google Drive (BACKUP_FOLDER_ID), rồi ghi dòng đầu tiên. */
   Audit.clear = function (ctx, p, meta) {
     P.require(ctx, 'user.manage');
     var key = 'evt-audit.clear-' + meta.requestId;
@@ -52,17 +52,42 @@
         }
       };
     }
-    var fileName = U.str(p && p.fileName, { field: 'fileName', label: 'Tên file đã xuất', required: true, max: 200 });
-    var filePath = U.str(p && p.filePath, { field: 'filePath', label: 'Đường dẫn / nơi lưu', max: 300 }) || 'Thư mục Tải xuống (Downloads)';
-    var savedAt = U.str(p && p.savedAt, { field: 'savedAt', label: 'Ngày giờ lưu file', required: true, max: 60 });
-    var exportedCount = Math.max(0, parseInt(p && p.exportedCount, 10) || 0);
+
+    var nowIso = U.isoNow();
+    var cols = Q.Schema.cols('AuditLogs');
+    var existing = Q.Repo.audit.all();
+    var csvRows = existing.map(function (r) {
+      return cols.map(function (c) { return r[c] === undefined || r[c] === null ? '' : r[c]; });
+    });
+    var csv = U.buildCsv(cols, csvRows);
+    var stamp = nowIso.replace(/[:]/g, '-').replace(/\.\d+Z$/, 'Z');
+    var serverFileName = 'QLCV_AuditLogs_BeforeClear_' + stamp + '.csv';
+
+    if (Q.Env && typeof Q.Env.writeBackupCsv === 'function') {
+      try {
+        Q.Env.writeBackupCsv(serverFileName, csv);
+      } catch (e) {
+        U.fail('INTERNAL', 'Không thể sao lưu AuditLogs lên Drive trước khi xóa: ' + String((e && e.message) || e));
+      }
+    } else {
+      var folderId = String((Q.Env && Q.Env.prop && Q.Env.prop('BACKUP_FOLDER_ID')) || '').trim();
+      if (!folderId) U.fail('VALIDATION', 'Chưa cấu hình BACKUP_FOLDER_ID nên không thể sao lưu AuditLogs trước khi xóa.');
+      if (typeof DriveApp === 'undefined') U.fail('INTERNAL', 'DriveApp không khả dụng để sao lưu AuditLogs.');
+      try {
+        DriveApp.getFolderById(folderId).createFile(serverFileName, csv, MimeType.CSV);
+      } catch (err) {
+        U.fail('INTERNAL', 'Lỗi sao lưu AuditLogs lên Google Drive: ' + String((err && err.message) || err));
+      }
+    }
 
     Q.Repo.audit.clearAll();
-    var info = fileName + ' | ' + filePath + ' | ' + savedAt + ' (' + exportedCount + ' dòng)';
+    var info = serverFileName + ' | Google Drive (BACKUP_FOLDER_ID) | ' + nowIso + ' (' + existing.length + ' dòng)';
     var rec = Q.Audit.log(ctx, 'audit.clear', 'AuditExportFile', info, key);
     return {
       cleared: true,
       replayed: false,
+      backupFile: serverFileName,
+      exportedCount: existing.length,
       firstRecord: {
         auditId: rec.audit_id, actorEmail: rec.actor_email_snapshot,
         action: rec.action, entityType: rec.entity_type, entityId: rec.entity_id, createdAt: rec.created_at

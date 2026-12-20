@@ -15,12 +15,19 @@
   /** Thông tin phiên: người dùng, vai trò, quyền, màn hình bắt đầu theo vai trò (R14). */
   Dash.me = function (ctx) {
     var start = ctx.role === 'CBTD' ? 'tasks' : ctx.role === 'KSV' ? 'reviews' : ctx.role === 'Admin' ? 'admin' : 'dashboard';
+    var lockedActions = {};
+    if (Q.Env.runtime === 'gas' && Q.Config && Q.Config.LOCKED_ACTIONS) {
+      Object.keys(Q.Config.LOCKED_ACTIONS).forEach(function (k) {
+        if (Q.Config.LOCKED_ACTIONS[k]) lockedActions[k] = true;
+      });
+    }
     return {
       user: { userId: ctx.user.user_id, email: ctx.user.email, fullName: ctx.user.full_name,
         employeeCode: ctx.user.employee_code, orgUnit: ctx.user.org_unit,
         emailOptOut: String(ctx.user.email_optout || '').toUpperCase() === 'Y' },
       role: { code: ctx.role, name: ctx.roleName },
       permissions: Object.keys(ctx.perms).sort(),
+      lockedActions: lockedActions,
       isDirector: ctx.isDirector,
       startView: start,
       unreadNotifications: unreadCount(ctx),
@@ -29,7 +36,10 @@
   };
 
   function dashboardTasksFor(ctx, orgUnit, assigneeUserId) {
-    var unit = (ctx.role === 'KSV' || ctx.role === 'CBTD') ? ctx.user.org_unit : (orgUnit || '');
+    var unit = (ctx.role === 'KSV' || ctx.role === 'CBTD') ? (ctx.user.org_unit || '') : (orgUnit || '');
+    if ((ctx.role === 'KSV' || ctx.role === 'CBTD') && !unit) {
+      return { tasks: [], selectedOrgUnit: '', selectedAssigneeUserId: '' };
+    }
     var tasks = Q.Repo.tasks.all().filter(function (t) { return !t.archived_at; });
     if (unit) {
       var unitIds = P.taskIdsForUnit(unit);

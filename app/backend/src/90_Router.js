@@ -58,7 +58,7 @@
     'user.updateNotify': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.MailService.updateNotify },
 
     'mail.status': { fn: Q.MailService.status },
-    'mail.retry': { write: true, tables: ['Users', 'EmailOutbox', 'AuditLogs'], fn: Q.MailService.retry },
+    'mail.retry': { write: true, tables: ['Users', 'Tasks', 'TaskAssignees', 'EmailOutbox', 'AuditLogs'], fn: Q.MailService.retry },
     'admin.mailStats': { fn: Q.MailService.adminStats },
     'admin.mailExport': { fn: Q.MailService.adminExport },
     'admin.mailClear': { write: true, tables: ['Users', 'EmailOutbox', 'AuditLogs'], fn: Q.MailService.adminClear },

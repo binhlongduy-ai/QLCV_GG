@@ -24,11 +24,12 @@ export async function reviewsView(app, root) {
         reload();
       } catch (e) { toast(e.message, 'error'); }
     };
+    const canReconcile = isAdmin && !(app.me && app.me.lockedActions && app.me.lockedActions['admin.reconcile']);
     function renderList() {
       return h('div', null,
         h('div', { class: 'page-h' }, h('h1', null, 'Báo cáo tiến độ chờ duyệt'),
           h('div', { class: 'actions' }, h('span', { class: 'muted' }, res.total + ' báo cáo'),
-            isAdmin && h('button', { class: 'btn sm', onclick: reconcile }, 'Vá hệ quả duyệt dở'))),
+            canReconcile && h('button', { class: 'btn sm', onclick: reconcile }, 'Vá hệ quả duyệt dở'))),
         res.items.length
           ? h('div', { class: 'cards' }, res.items.map((u) => h('article', { class: 'card review' },
             h('div', { class: 'rv-h' },

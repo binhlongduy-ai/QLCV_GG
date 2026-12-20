@@ -115,4 +115,14 @@
       return a < b ? -m : a > b ? m : 0;
     });
   };
+
+  /** Thoát ký tự đầu công thức (= + - @) chống CSV injection và bọc dấu ngoặc kép theo RFC 4180. */
+  U.toCsvCell = function (v) {
+    var s = v === null || v === undefined ? '' : String(v);
+    if (/^[=+\-@]/.test(s)) s = "'" + s;
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  U.buildCsv = function (cols, rows) {
+    return '\uFEFF' + [cols].concat(rows).map(function (r) { return r.map(U.toCsvCell).join(','); }).join('\r\n');
+  };
 })(QLCV);

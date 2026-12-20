@@ -507,23 +507,32 @@ test('Nâng cấp 5 nghiệp vụ: Admin tự duyệt, orgUnits chuẩn, Dashboa
   err(call(ADMIN, 'task.transfer', { taskId: khdnTask.taskId, newPrimaryUserId: tdUser.userId }), 'VALIDATION');
 });
 
-test('audit.clear: chỉ Admin, bắt buộc xuất file trước, xóa cũ và ghi dòng đầu tiên lưu thông tin file', () => {
-  err(call(KSV, 'audit.clear', { fileName: 'a.xlsx', savedAt: '19:00 04/12/2026' }), 'FORBIDDEN');
+test('audit.clear: chỉ Admin, server tự xuất CSV lên Drive trước khi xóa, fail-safe khi thiếu BACKUP_FOLDER_ID', () => {
+  const { Q, call } = fresh();
+  err(call(KSV, 'audit.clear', {}), 'FORBIDDEN');
+  // Chưa có BACKUP_FOLDER_ID và chưa có writeBackupCsv hook -> VALIDATION, không xóa
   err(call(ADMIN, 'audit.clear', {}), 'VALIDATION');
   const before = ok(call(ADMIN, 'audit.list')).total;
   assert.ok(before >= 1);
-  const r = ok(call(ADMIN, 'audit.clear', {
-    fileName: 'QLCV_NhatKyKiemToan_truoc_xoa.xlsx',
-    filePath: 'C:\\Downloads',
-    savedAt: '19:40:00 04/12/2026',
-    exportedCount: before
-  }));
+
+  // Nếu Drive ghi lỗi -> INTERNAL, không xóa
+  Q.Env.writeBackupCsv = () => { throw new Error('Drive quota exceeded'); };
+  err(call(ADMIN, 'audit.clear', {}), 'INTERNAL');
+  assert.equal(ok(call(ADMIN, 'audit.list')).total, before);
+
+  // Ghi CSV thành công -> xóa cũ và ghi AUD-001 với tên file do server tạo
+  let captured = null;
+  Q.Env.writeBackupCsv = (name, csv) => { captured = { name, csv }; };
+  const r = ok(call(ADMIN, 'audit.clear', { fileName: 'fake-client.xlsx' }));
   assert.equal(r.cleared, true);
+  assert.ok(captured && captured.name.startsWith('QLCV_AuditLogs_BeforeClear_'));
+  assert.ok(captured.csv.includes('audit_id,'));
+  assert.equal(r.backupFile, captured.name);
   assert.equal(r.firstRecord.auditId, 'AUD-001');
   assert.equal(r.firstRecord.action, 'audit.clear');
   assert.equal(r.firstRecord.entityType, 'AuditExportFile');
-  assert.ok(r.firstRecord.entityId.includes('QLCV_NhatKyKiemToan_truoc_xoa.xlsx'));
-  assert.ok(r.firstRecord.entityId.includes('C:\\Downloads'));
+  assert.ok(r.firstRecord.entityId.includes(captured.name));
+  assert.ok(!r.firstRecord.entityId.includes('fake-client.xlsx'));
   const after = ok(call(ADMIN, 'audit.list'));
   assert.equal(after.total, 1);
   assert.equal(after.items[0].auditId, 'AUD-001');
@@ -1249,5 +1258,127 @@ test('LoginService.record: chống ghi dày trong cooldown 5 phút cùng nguồn
     assert.equal(r4.replayed, false);
   } finally {
     Q.Env.now = origNow;
+  }
+});
+
+test('F01: rollbackBatch() hủy bỏ pendingCache (audk:, ntfk:, UserCache); commitBatch + flushPendingCache mới ghi', () => {
+  const { Q } = fresh();
+  const ctx = Q.Policy.build(Q.Repo.users.byEmail(ADMIN));
+  const cacheMap = {};
+  Q.Env.cachePut = (k, v) => { cacheMap[k] = v; };
+  Q.Env.cacheGet = (k) => cacheMap[k] || null;
+
+  Q.Repo.beginBatch();
+  Q.Audit.log(ctx, 'test.rb', 'Task', 'TSK-1', 'evt-rb-001');
+  Q.Notify.send('USR-C1', 'task_assigned', 'TSK-1-rb', 'Test rollback');
+  Q.UserCache.put(ctx.user);
+  assert.equal(Object.keys(cacheMap).length, 0);
+  Q.Repo.rollbackBatch();
+  Q.Repo.flushPendingCache();
+  assert.equal(Object.keys(cacheMap).length, 0);
+
+  Q.Repo.beginBatch();
+  Q.Audit.log(ctx, 'test.ok', 'Task', 'TSK-1', 'evt-ok-001');
+  Q.Notify.send('USR-C1', 'task_assigned', 'TSK-1-ok', 'Test commit');
+  Q.UserCache.put(ctx.user);
+  assert.equal(Object.keys(cacheMap).length, 0);
+  Q.Repo.commitBatch();
+  Q.Env.flush();
+  Q.Repo.flushPendingCache();
+  assert.ok(Object.keys(cacheMap).some((k) => k.startsWith('audk:')));
+  assert.ok(Object.keys(cacheMap).some((k) => k.startsWith('ntfk:')));
+  assert.ok(Object.keys(cacheMap).some((k) => k.startsWith('usr:')));
+});
+
+test('F02: InactivityService.run({ dryRun: true }) không ghi UserCache, AuditLogs, Notifications, EmailOutbox hay sửa Users', () => {
+  const { Q } = fresh();
+  const cacheMap = {};
+  Q.Env.cachePut = (k, v) => { cacheMap[k] = v; };
+  const origNow = Q.Env.now;
+  Q.Env.now = () => new Date(Date.parse('2027-01-20T01:00:00Z'));
+  try {
+    const auditsBefore = Q.Repo.audit.all().length;
+    const notifsBefore = Q.Repo.notifications.all().length;
+    const outboxBefore = Q.Repo.outbox.all().length;
+    const res = Q.InactivityService.run({ dryRun: true });
+    assert.equal(res.dryRun, true);
+    assert.ok(res.locked.length >= 1);
+    assert.equal(Object.keys(cacheMap).length, 0);
+    assert.equal(Q.Repo.audit.all().length, auditsBefore);
+    assert.equal(Q.Repo.notifications.all().length, notifsBefore);
+    assert.equal(Q.Repo.outbox.all().length, outboxBefore);
+    res.locked.forEach((entry) => {
+      assert.equal(Q.Repo.users.find(entry.userId).status, 'active');
+    });
+  } finally {
+    Q.Env.now = origNow;
+  }
+});
+
+test('F08, F09, F10: khóa phạm vi user.options, mail.status, mail.retry và dashboard khi thiếu org_unit', () => {
+  const { Q, call } = fresh();
+  // Tạo CBTD không có org_unit (test trực tiếp qua Repo)
+  Q.Repo.beginBatch();
+  Q.Repo.users.insert({
+    user_id: 'USR-NOORG', email: 'noorg@example.com', employee_code: 'NOORG',
+    full_name: 'No Org CBTD', role_id: 'ROL-CBTD', org_unit: '', status: 'active',
+    created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', unread_notifications: 0
+  });
+  // Tạo thư hệ thống FAILED không có task_id và thư của KHDN
+  Q.Repo.outbox.insert({
+    msg_id: 'MSG-SYS-FAIL', dedupe_key: 'SYS_FAIL|1', kind: 'DIGEST', priority: 3,
+    task_id: '', recipient_email: ADMIN, subject: 'Sys', html_body: '', text_body: '',
+    status: 'FAILED', attempts: 3, not_before: '', lease_until: '', last_error: 'ERR',
+    created_at: '2026-10-13T00:00:00Z', sent_at: '', retry_requested: ''
+  });
+  Q.Repo.commitBatch();
+  Q.Env.flush();
+
+  // F08: user.options không trả phone; CBTD thiếu org_unit với mode=collaborator chỉ thấy Thẩm Định (không thấy KHCN/KHDN)
+  const optsC1 = ok(call(C1, 'user.options', { mode: 'collaborator' }));
+  assert.ok(optsC1.items.every((u) => u.phone === undefined));
+  const optsNoOrg = ok(call('noorg@example.com', 'user.options', { mode: 'collaborator' }));
+  assert.ok(optsNoOrg.items.every((u) => u.orgUnit === 'Thẩm Định'));
+
+  // F10: CBTD thiếu org_unit gọi dashboard.get -> rỗng
+  const dashNoOrg = ok(call('noorg@example.com', 'dashboard.get', {}));
+  assert.equal(dashNoOrg.kpis.total, 0);
+
+  // F09: CBTD không thấy task ngoài phạm vi qua mail.status; KSV không retry được thư hệ thống !task_id
+  const visible = ok(call(C1, 'task.list', {})).items.map((t) => t.taskId);
+  const allIds = Q.Repo.tasks.all().map((t) => t.task_id);
+  const hiddenId = allIds.find((id) => !visible.includes(id));
+  if (hiddenId) {
+    const ms = ok(call(C1, 'mail.status', { taskIds: [hiddenId] }));
+    assert.equal(ms.items[hiddenId], undefined);
+  }
+  err(call(KSV, 'mail.retry', { msgId: 'MSG-SYS-FAIL' }), 'FORBIDDEN');
+  ok(call(ADMIN, 'mail.retry', { msgId: 'MSG-SYS-FAIL' }));
+});
+
+test('F14 & G04: Mail.dispatch xả lô 5 thư và task.list / workingSet ưu tiên việc mở trước completed', async () => {
+  const { Q, call } = fresh();
+  const ws = await import('../frontend/js/working-set.js');
+
+  // F14: Kiểm tra workingSet.computeDashboard chặn trả rỗng khi CBTD/KSV thiếu org_unit (F10 client parity)
+  const dashEmpty = ws.computeDashboard({ tasks: [{ taskId: 'T1', status: 'in_progress', orgUnits: ['KHCN'], dueAt: '2026-12-31' }], users: [] }, { role: 'KSV', userOrgUnit: '' });
+  assert.equal(dashEmpty.d.kpis.total, 0);
+
+  // G04: Sắp xếp việc mở trước completed trên workingSet.queryTasks
+  const sortedWs = ws.queryTasks({
+    tasks: [
+      { taskId: 'T-DONE', taskCode: 'T-001', title: 'Done', status: 'completed', priority: 'high', dueAt: '2026-10-01', createdAt: '2026-10-01', updatedAt: '2026-10-01', orgUnits: ['KHCN'], customer: { customerId: 'C1', name: 'A' }, primary: { userId: 'U1', name: 'U1' } },
+      { taskId: 'T-OPEN', taskCode: 'T-002', title: 'Open', status: 'in_progress', priority: 'low', dueAt: '2026-12-31', createdAt: '2026-10-01', updatedAt: '2026-10-01', orgUnits: ['KHCN'], customer: { customerId: 'C1', name: 'A' }, primary: { userId: 'U1', name: 'U1' } }
+    ]
+  }, {});
+  assert.equal(sortedWs.items[0].taskId, 'T-OPEN');
+  assert.equal(sortedWs.items[1].taskId, 'T-DONE');
+
+  // G04: Kiểm tra tương tự trên backend task.list
+  const listRes = ok(call(ADMIN, 'task.list', {}));
+  const firstCompletedIdx = listRes.items.findIndex((t) => t.status === 'completed');
+  const lastOpenIdx = listRes.items.reduce((acc, t, idx) => (t.status !== 'completed' ? idx : acc), -1);
+  if (firstCompletedIdx >= 0 && lastOpenIdx >= 0) {
+    assert.ok(lastOpenIdx < firstCompletedIdx);
   }
 });

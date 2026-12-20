@@ -308,15 +308,6 @@
     });
   };
 
-  function toCsvCell(v) {
-    var s = v === null || v === undefined ? '' : String(v);
-    if (/^[=+\-@]/.test(s)) s = "'" + s;
-    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-  }
-  function buildCsv(cols, rows) {
-    return '\uFEFF' + [cols].concat(rows).map(function (r) { return r.map(toCsvCell).join(','); }).join('\r\n');
-  }
-
   /**
    * Dọn tự động hằng ngày ngoài giờ (01:00):
    * - AuditLogs: thao tác nghiệp vụ thường giữ 30 ngày (AUDIT_RETENTION_DAYS), thao tác quản trị giữ 365 ngày (AUDIT_ADMIN_RETENTION_DAYS); quá hạn xuất CSV lên Drive rồi xóa.
@@ -362,7 +353,7 @@
         if (!tableOpts.skipExport) {
           filename = filePrefix + '_' + today + '.csv';
           try {
-            var okWrite = writeCsv(filename, buildCsv(cols, split.expired));
+            var okWrite = writeCsv(filename, U.buildCsv(cols, split.expired));
             if (!okWrite) {
               if (Q.Env.logError) Q.Env.logError({ warn: 'LOG_CLEANUP_SKIP', table: tableName, reason: 'missing_backup_folder' });
               return { kept: vals.length, exported: 0, removed: 0, skipped: 'missing_backup_folder' };
@@ -451,7 +442,12 @@ function dailyLogCleanup() { var r = QLCV.Setup.dailyLogCleanup(); console.log('
 function trimAllSheets() { return QLCV.Setup.trimAllSheets(); }
 function flushPerfLogs() { return QLCV.Perf ? QLCV.Perf.flush() : { flushed: 0 }; }
 function perfReport() { var r = QLCV.Perf ? QLCV.Perf.report() : null; console.log(JSON.stringify(r, null, 2)); return r; }
-function keepWarm() { return QLCV.Config.VERSION; }
+function keepWarm() {
+  if (QLCV.Perf && QLCV.Perf.flush && QLCV.Env && QLCV.Env.prop && QLCV.Env.prop('ENABLE_PERF_RECORD') !== 'false') {
+    try { QLCV.Perf.flush(); } catch (e) { /* bỏ qua */ }
+  }
+  return QLCV.Config.VERSION;
+}
 function buildDigest() { var r = QLCV.MailService ? QLCV.MailService.buildDigest() : { queued: 0 }; console.log('buildDigest: ' + JSON.stringify(r)); return r; }
 function checkInactiveUsers() { var r = QLCV.InactivityService ? QLCV.InactivityService.run() : { skipped: 'missing' }; console.log('checkInactiveUsers: ' + JSON.stringify(r)); return r; }
 function dispatchMail() { var r = QLCV.MailService ? QLCV.MailService.dispatch() : { sent: 0 }; console.log('dispatchMail: ' + JSON.stringify(r)); return r; }

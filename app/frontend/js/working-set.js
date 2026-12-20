@@ -178,7 +178,12 @@ export function queryTasks(snap, f = {}, myUserId = '') {
     priority: (t) => String(rank[t.priority] ?? 9) + t.dueAt
   }[by];
 
-  const keyed = tasks.map((t) => ({ t, k: keyFn(t) }));
+  const keyed = tasks.map((t) => {
+    const prefix = (!f.status && (!f.sortBy || (f.sortBy === 'dueAt' && dir !== 'desc')))
+      ? (t.status === 'completed' ? '1|' : '0|')
+      : '';
+    return { t, k: prefix + keyFn(t) };
+  });
   keyed.sort((x, y) => (x.k < y.k ? -m : x.k > y.k ? m : 0));
   const paged = paginate(keyed.map((e) => e.t), f.page, f.pageSize || 20);
   paged.mailStatuses = {};
@@ -209,11 +214,11 @@ export function queryCustomers(snap, f = {}) {
 
 export function computeDashboard(snap, { orgUnit = '', assigneeUserId = '', role = '', userOrgUnit = '', canReview = false, canViewDirector = false } = {}) {
   const today = (snap && snap.today) || new Date().toISOString().slice(0, 10);
-  const unit = (role === 'KSV' || role === 'CBTD') ? userOrgUnit : (orgUnit || '');
+  const unit = (role === 'KSV' || role === 'CBTD') ? (userOrgUnit || '') : (orgUnit || '');
   const usersById = {};
   ((snap && snap.users) || []).forEach((u) => { usersById[u.userId] = u; });
 
-  let tasks = ((snap && snap.tasks) || []).slice();
+  let tasks = ((role === 'KSV' || role === 'CBTD') && !unit) ? [] : ((snap && snap.tasks) || []).slice();
   if (unit) tasks = tasks.filter((t) => Array.isArray(t.orgUnits) && t.orgUnits.includes(unit));
 
   let selectedAssignee = '';
@@ -279,7 +284,7 @@ export function computeDashboard(snap, { orgUnit = '', assigneeUserId = '', role
     Object.keys(archMap).forEach((ou) => {
       if (norm(ou) === norm(unit)) mergeArchUnit(archMap[ou]);
     });
-  } else {
+  } else if (role !== 'KSV' && role !== 'CBTD') {
     Object.keys(archMap).forEach((ou) => mergeArchUnit(archMap[ou]));
   }
 

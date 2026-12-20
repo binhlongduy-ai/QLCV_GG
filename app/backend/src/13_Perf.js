@@ -242,6 +242,9 @@
 
   /** Xả toàn bộ buffer PerfLogs (tổng hợp theo giờ) & ERROR_LOG (gộp theo ngày/mã/action) vào Google Sheets. */
   Perf.flush = function (writer) {
+    if (!readBuf().length && !readJsonBuf(ERR_BUF_KEY).length) {
+      return { flushed: 0, errorsFlushed: 0, summary: Perf.summarize([]) };
+    }
     var lock = null;
     if (typeof writer !== 'function' && typeof LockService !== 'undefined') {
       lock = LockService.getScriptLock();

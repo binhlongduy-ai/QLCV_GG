@@ -32,6 +32,17 @@ const ROLE_GUIDES = {
       ['8. Email Tự động, Cảnh báo không đăng nhập & Theo dõi trạng thái gửi', '• Email Tự động & Chủ động: Khi KSV tạo giao việc, chuyển giao, gắn phối hợp hoặc bấm "Nhắc việc" (tối đa 3 lần/việc/ngày với việc Ưu tiên cao hoặc Quá hạn), hệ thống xếp hàng gửi email theo lô. KSV cũng nhận "Email tổng hợp (Digest)" lúc 08:05 sáng (Thứ Hai – Thứ Bảy) cho đơn vị mình.\n• Giám sát đăng nhập nhân sự (7 / 30 ngày): Hệ thống gửi tối đa 1 thư/ngày (gộp vào Email tổng hợp buổi sáng nếu có) cho KSV mã K1 của đơn vị khi có cán bộ chạm mốc 7, 14, 21, 28 ngày chưa đăng nhập (tôn trọng Email: Bật/Tắt). Khi cán bộ chạm 30 ngày không đăng nhập, tài khoản tự động bị khóa, công việc đang mở được đẩy về Người giao việc (hoặc Người phối hợp / KSV cùng đơn vị), KSV nhận thông báo trong app và KSV K1 nhận email quản trị (bỏ qua cờ tắt email).\n• Theo dõi & Phối hợp: Ngay tại danh sách và chi tiết công việc sẽ hiện nhãn "Chờ gửi mail" → "Đã gửi hh:mm" (hoặc "Lỗi gửi mail" kèm nút "Gửi lại"). Nhắc CBTD giữ nút "Email: Bật" ở góc trên bên phải.']
     ]
   },
+  Admin: {
+    title: 'Quản trị viên (Admin)',
+    summary: 'Quản lý tài khoản người dùng, theo dõi nhật ký kiểm toán/lịch sử đăng nhập, kiểm tra toàn vẹn dữ liệu, sao lưu và vận hành hàng đợi Email.',
+    startView: 'Quản trị (#/admin)',
+    steps: [
+      ['1. Quản lý người dùng & mở khóa tài khoản', 'Vào mục "Quản trị" → tab "Người dùng" để thêm mới, đổi đơn vị/vai trò hoặc kích hoạt/vô hiệu hóa tài khoản. Với các tài khoản bị tự động khóa sau 30 ngày không đăng nhập, Admin kiểm tra lý do và mở khóa lại sang trạng thái Hoạt động (hệ thống chống tự khóa Admin cuối cùng).'],
+      ['2. Nhật ký kiểm toán & Sao lưu CSV trước khi xóa', 'Tại tab "Nhật ký", Admin theo dõi lịch sử thao tác hệ thống. Khi bấm "Xóa nhật ký", máy chủ bắt buộc tự xuất toàn bộ Nhật ký ra file CSV lưu vào thư mục BACKUP_FOLDER_ID trên Google Drive trước khi làm sạch bảng và ghi dòng kiểm soát đầu tiên.'],
+      ['3. Khôi phục dữ liệu đa đơn vị (#/restore)', 'Admin có quyền mở mục "Khôi phục dữ liệu" để khôi phục Khách hàng hoặc Công việc đã lưu trữ thuộc mọi đơn vị; khi khôi phục Khách hàng, hệ thống tự động khôi phục các công việc lưu trữ đi kèm.'],
+      ['4. Hàng đợi Email & Hệ thống cảnh báo', 'Tại tab "Email & Hệ thống" trong Quản trị, Admin theo dõi số lượng thư theo trạng thái (PENDING/SENT/FAILED/DEFERRED), hạn mức Gmail còn lại, và xử lý thư lỗi hoặc yêu cầu hỗ trợ (Support) do người dùng gửi lên.']
+    ]
+  },
   BGD: {
     title: 'Ban Giám đốc (BGD / Giám đốc)',
     summary: 'Giám sát KPI toàn chi nhánh hoặc lọc theo từng đơn vị, chỉ đạo – nhắc việc ưu tiên cao/quá hạn và giao việc cho toàn bộ KSV/CBTD.',
@@ -46,7 +57,7 @@ const ROLE_GUIDES = {
   }
 };
 
-const ROLE_ORDER = ['CBTD', 'KSV', 'BGD'];
+const ROLE_ORDER = ['CBTD', 'KSV', 'BGD', 'Admin'];
 
 function renderRoleSection(roleKey, currentRole, isDirector) {
   const g = ROLE_GUIDES[roleKey] || ROLE_GUIDES.BGD;

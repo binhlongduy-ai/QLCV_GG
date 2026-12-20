@@ -201,7 +201,7 @@
             if (!isNewWarn) return;
 
             warnedKeys[warnEvtKey] = true;
-            Q.Audit.log(sysCtx, 'user.inactivity_warn', 'User', u.user_id, warnEvtKey);
+            if (!dryRun) Q.Audit.log(sysCtx, 'user.inactivity_warn', 'User', u.user_id, warnEvtKey);
 
             // Tôn trọng email_optout cho cảnh báo 7 ngày
             if (!isOptOut(u)) {
@@ -221,16 +221,18 @@
           }
           if (roleCode === 'Admin') activeAdminCount--;
 
-          var up = Q.Repo.users.update(u.user_id, { status: 'inactive', updated_at: nowIso });
-          Q.UserCache.put(up);
-          Q.Audit.log(sysCtx, 'user.auto_deactivate', 'User', u.user_id, 'evt-inact-lock-' + u.user_id + '-' + today);
+          var up = dryRun ? u : Q.Repo.users.update(u.user_id, { status: 'inactive', updated_at: nowIso });
+          if (!dryRun) {
+            Q.UserCache.put(up);
+            Q.Audit.log(sysCtx, 'user.auto_deactivate', 'User', u.user_id, 'evt-inact-lock-' + u.user_id + '-' + today);
+          }
 
           var reassignedCount = 0, unassignedCount = 0;
           Q.Repo.assignments.activeForUser(u.user_id).forEach(function (a) {
             var task = tasksById[a.task_id];
             if (!task) return;
             if (a.assignment_role === 'collaborator') {
-              Q.Assignments.deactivate(a);
+              if (!dryRun) Q.Assignments.deactivate(a);
               return;
             }
             if (a.assignment_role !== 'primary') return;
@@ -251,11 +253,13 @@
             }
 
             if (nextPrimary) {
-              active.forEach(function (row) {
-                if (row.assignment_role === 'primary' || row.user_id === nextPrimary.user_id) Q.Assignments.deactivate(row);
-              });
-              Q.Assignments.addAssignment(sysCtx, task, nextPrimary, 'primary');
-              Q.Audit.log(sysCtx, 'task.transfer', 'Task', task.task_id, 'evt-inact-transfer-' + task.task_id + '-' + today);
+              if (!dryRun) {
+                active.forEach(function (row) {
+                  if (row.assignment_role === 'primary' || row.user_id === nextPrimary.user_id) Q.Assignments.deactivate(row);
+                });
+                Q.Assignments.addAssignment(sysCtx, task, nextPrimary, 'primary');
+                Q.Audit.log(sysCtx, 'task.transfer', 'Task', task.task_id, 'evt-inact-transfer-' + task.task_id + '-' + today);
+              }
               reassignedCount++;
             } else {
               unassignedCount++;
@@ -278,7 +282,7 @@
               notifList.push(r);
             });
             var msg = 'Đã tự động khóa tài khoản ' + u.full_name + ' (' + u.employee_code + ') do ' + entry.days + ' ngày không đăng nhập; chuyển giao ' + entry.reassignedCount + ' việc mở.';
-            notifList.forEach(function (r) { Q.Notify.send(r.user_id, 'user_auto_locked', u.user_id, msg); });
+            if (!dryRun) notifList.forEach(function (r) { Q.Notify.send(r.user_id, 'user_auto_locked', u.user_id, msg); });
 
             var mailTargets = [];
             var leadKsv = leadKsvForUnit(u.org_unit);
@@ -295,28 +299,30 @@
         }
 
         // Xếp tối đa 1 thư/người nhận/ngày (priority = 3, nhúng vào DIGEST nếu có DIGEST buổi sáng)
-        Object.keys(alertsByUser).forEach(function (uid) {
-          var b = alertsByUser[uid];
-          if (!b.personalWarn && !b.personalLock && !b.unitWarns.length && !b.mgrLocks.length) return;
-          var em = validEmail(b.user);
-          if (!em || !Q.MailService) return;
-          var dedupeKey = 'INACT_DAILY|' + uid + '|' + today;
-          if (existingOutboxKeys[dedupeKey]) return;
-          var hasLock = !!b.personalLock || b.mgrLocks.length > 0;
-          var msg = formatConsolidatedEmail(b, appUrl);
-          Q.MailService.enqueue([{
-            dedupeKey: dedupeKey,
-            kind: hasLock ? 'INACT_LOCK' : 'INACT_WARN',
-            priority: 3,
-            taskId: '',
-            to: em,
-            subject: msg.subject,
-            html: msg.html,
-            text: msg.text,
-            notBefore: notBefore
-          }]);
-          existingOutboxKeys[dedupeKey] = true;
-        });
+        if (!dryRun) {
+          Object.keys(alertsByUser).forEach(function (uid) {
+            var b = alertsByUser[uid];
+            if (!b.personalWarn && !b.personalLock && !b.unitWarns.length && !b.mgrLocks.length) return;
+            var em = validEmail(b.user);
+            if (!em || !Q.MailService) return;
+            var dedupeKey = 'INACT_DAILY|' + uid + '|' + today;
+            if (existingOutboxKeys[dedupeKey]) return;
+            var hasLock = !!b.personalLock || b.mgrLocks.length > 0;
+            var msg = formatConsolidatedEmail(b, appUrl);
+            Q.MailService.enqueue([{
+              dedupeKey: dedupeKey,
+              kind: hasLock ? 'INACT_LOCK' : 'INACT_WARN',
+              priority: 3,
+              taskId: '',
+              to: em,
+              subject: msg.subject,
+              html: msg.html,
+              text: msg.text,
+              notBefore: notBefore
+            }]);
+            existingOutboxKeys[dedupeKey] = true;
+          });
+        }
 
         if (dryRun) {
           Q.Repo.rollbackBatch();
@@ -324,6 +330,7 @@
         }
         Q.Repo.commitBatch();
         Q.Env.flush();
+        Q.Repo.flushPendingCache();
         return { dryRun: false, warned: warned, locked: locked.map(function (x) { return { userId: x.user.user_id, days: x.days, reassignedCount: x.reassignedCount }; }), skippedAdmins: skippedAdmins };
       } catch (e) {
         Q.Repo.rollbackBatch();

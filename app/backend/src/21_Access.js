@@ -24,6 +24,10 @@
   };
   UserCache.put = function (user) {
     if (!user || !user.email) return;
+    if (Q.Repo && Q.Repo.deferCachePut) {
+      Q.Repo.deferCachePut(userKey(user.email), JSON.stringify(user), Q.Config.USER_CACHE_SEC);
+      return;
+    }
     try { Q.Env.cachePut(userKey(user.email), JSON.stringify(user), Q.Config.USER_CACHE_SEC); } catch (e) { /* bộ nhớ đệm đầy: bỏ qua */ }
   };
   UserCache.clear = function (email) { try { Q.Env.cacheRemove(userKey(email)); } catch (e) { /* bỏ qua */ } };

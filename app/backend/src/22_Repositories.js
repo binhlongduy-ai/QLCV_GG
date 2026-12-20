@@ -42,12 +42,33 @@
     outbox: repoOf('EmailOutbox')
   };
 
+  var inBatch = false;
+  var pendingCache = [];
+
   /** Xóa bộ nhớ đệm dữ liệu của mọi bảng cho request hiện tại (đầu mỗi request). */
-  Repo.resetCache = function () { S().reset(); };
-  Repo.resetTables = function (tables) { S().resetTables(tables); };
-  Repo.beginBatch = function () { S().beginBatch(); };
-  Repo.commitBatch = function () { S().commitBatch(); };
-  Repo.rollbackBatch = function () { S().rollbackBatch(); };
+  Repo.resetCache = function () { inBatch = false; pendingCache = []; S().reset(); };
+  Repo.resetTables = function (tables) { inBatch = false; pendingCache = []; S().resetTables(tables); };
+  Repo.beginBatch = function () { inBatch = true; pendingCache = []; S().beginBatch(); };
+  Repo.commitBatch = function () { inBatch = false; S().commitBatch(); };
+  Repo.rollbackBatch = function () { inBatch = false; pendingCache = []; S().rollbackBatch(); };
+
+  /** Hoãn ghi CacheService cho tới sau khi commitBatch() + Env.flush() thành công (F01). */
+  Repo.deferCachePut = function (key, val, sec) {
+    if (!Q.Env || !Q.Env.cachePut) return;
+    if (!inBatch) {
+      try { Q.Env.cachePut(key, val, sec); } catch (e) { /* bỏ qua nếu CacheService lỗi */ }
+      return;
+    }
+    pendingCache.push({ key: key, val: val, sec: sec });
+  };
+  Repo.flushPendingCache = function () {
+    var list = pendingCache;
+    pendingCache = [];
+    if (!Q.Env || !Q.Env.cachePut || !list.length) return;
+    for (var i = 0; i < list.length; i++) {
+      try { Q.Env.cachePut(list[i].key, list[i].val, list[i].sec); } catch (e) { /* bỏ qua nếu CacheService lỗi */ }
+    }
+  };
 
   /** Repository của một bảng bất kỳ theo tên (dùng cho kiểm tra toàn vẹn quét mọi bảng). */
   Repo.of = repoOf;

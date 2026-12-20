@@ -226,35 +226,16 @@ export async function adminAuditView(app, root) {
   const clearAuditLogs = async (btn) => {
     const okConfirm = await confirmDialog(
       'Xóa nhật ký kiểm toán',
-      'Hệ thống BẮT BUỘC xuất toàn bộ Nhật ký kiểm toán ra file Excel (.xlsx) trước khi xóa. Sau khi xóa, dòng đầu tiên của Nhật ký mới sẽ ghi lại tên file, nơi lưu và ngày giờ xuất để kiểm soát phiên xóa gần nhất. Bạn có chắc muốn tiếp tục?',
-      'Xuất file & Xóa nhật ký'
+      'Máy chủ sẽ tự động sao lưu toàn bộ Nhật ký kiểm toán hiện có thành file CSV lên Google Drive (thư mục BACKUP_FOLDER_ID) trước khi xóa. Sau khi xóa, dòng đầu tiên của Nhật ký mới sẽ ghi lại tên file sao lưu trên Drive. Bạn có chắc muốn tiếp tục?',
+      'Sao lưu Drive & Xóa nhật ký'
     );
     if (!okConfirm) return;
     const orig = btn.textContent;
     btn.disabled = true;
-    btn.textContent = 'Đang xuất file…';
+    btn.textContent = 'Đang sao lưu & xóa…';
     try {
-      const ds = DATASETS.audit;
-      const items = await fetchAllPages(api, ds.action, {});
-      const saved = await saveExportFile({
-        filenameBase: 'QLCV_NhatKyKiemToan_truoc_xoa',
-        format: 'xlsx',
-        sheetName: ds.sheetName,
-        headers: ds.headers,
-        rows: items.map(ds.mapRow)
-      });
-      if (saved.cancelled) {
-        toast('Đã hủy xóa nhật ký do chưa lưu file.', 'info');
-        return;
-      }
-      btn.textContent = 'Đang xóa…';
-      await api.call('audit.clear', {
-        fileName: saved.fileName,
-        filePath: saved.filePath,
-        savedAt: saved.savedAt,
-        exportedCount: items.length
-      });
-      toast(`Đã xuất ${items.length} dòng và xóa nhật ký. Đã ghi vết dòng đầu tiên.`, 'ok');
+      const res = await api.call('audit.clear', {});
+      toast(`Đã sao lưu ${res.exportedCount ?? ''} dòng lên Drive (${res.backupFile || 'CSV'}) và xóa nhật ký.`, 'ok');
       f.page = 1;
       await fetchPage();
     } catch (e) {
@@ -267,7 +248,7 @@ export async function adminAuditView(app, root) {
   mount(root, h('div', null, h('div', { class: 'page-h' }, h('h1', null, 'Quản trị'),
     h('div', { class: 'actions' }, ...exportButtons('audit', () => ({ action: f.action, from: f.from, to: f.to })),
       h('button', { class: 'btn sm danger', onclick: (e) => clearAuditLogs(e.currentTarget) }, 'Xóa nhật ký'))), tabs('audit'),
-    h('p', { class: 'muted sm' }, 'Nhật ký chỉ được ghi thêm; không có thao tác sửa hay xóa. Không chứa dữ liệu khách hàng, token hay mật khẩu.'),
+    h('p', { class: 'muted sm' }, 'Nhật ký ghi nhận mọi thao tác; khi Admin bấm Xóa nhật ký, máy chủ tự sao lưu CSV lên Google Drive trước khi làm sạch. Không chứa dữ liệu khách hàng, token hay mật khẩu.'),
     h('div', { class: 'filters' },
       h('label', { class: 'filter' }, h('span', null, 'Hành động'), h('select', { onchange: set('action') }, [h('option', { value: '' }, 'Tất cả'), ...Object.entries(L.audit).map(([k, v]) => h('option', { value: k }, v))])),
       h('label', { class: 'filter' }, h('span', null, 'Từ ngày'), h('input', { type: 'date', onchange: set('from') })),

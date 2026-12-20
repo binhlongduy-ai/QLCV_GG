@@ -484,6 +484,7 @@
           }
         }
       }
+      if (results.length >= 5) flushResults();
     }
     flushResults();
 
@@ -551,17 +552,26 @@
     return out;
   };
 
-  /** Trả về trạng thái thư mới nhất cho danh sách taskIds (dùng cho giao diện Đợt 2). */
+  /** Trả về trạng thái thư mới nhất cho danh sách taskIds trong phạm vi người gọi được xem (F09). */
   Mail.status = function (ctx, p) {
     P.require(ctx, 'task.view');
-    return { items: Mail.statusMap(p && p.taskIds) };
+    var ids = Array.isArray(p && p.taskIds) ? p.taskIds : [];
+    var vis = {};
+    P.visibleTasks(ctx).forEach(function (t) { vis[t.task_id] = true; });
+    var allowed = ids.filter(function (id) { return !!vis[id]; });
+    return { items: Mail.statusMap(allowed) };
   };
 
-  /** Đặt cờ gửi lại một thư FAILED (chỉ Admin hoặc người có quyền task.update). */
+  /** Đặt cờ gửi lại một thư FAILED (Admin hoặc người có quyền cập nhật công việc gắn với thư đó). */
   Mail.retry = function (ctx, p, meta) {
     if (ctx.role !== 'Admin' && !P.has(ctx, 'task.update')) U.fail('FORBIDDEN', 'Bạn không có quyền gửi lại thư.');
     var rec = Q.Repo.outbox.find(p && p.msgId);
     if (!rec) U.fail('NOT_FOUND', 'Không tìm thấy thư.');
+    if (ctx.role !== 'Admin') {
+      if (!rec.task_id) U.fail('FORBIDDEN', 'Bạn không có quyền gửi lại thư hệ thống.');
+      P.taskOrFail(ctx, rec.task_id);
+      P.assertCanWriteTask(ctx, rec.task_id);
+    }
     if (rec.status !== 'FAILED') U.fail('CONFLICT', 'Chỉ có thể gửi lại thư đang ở trạng thái Lỗi.');
     Q.Repo.outbox.update(rec.msg_id, { retry_requested: 'Y' });
     return { ok: true, msgId: rec.msg_id };
