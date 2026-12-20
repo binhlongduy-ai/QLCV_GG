@@ -15,7 +15,7 @@
     };
   }
 
-  /** Ghi nhận một lượt đăng nhập của người dùng hiện tại (idempotent theo requestId). */
+  /** Ghi nhận một lượt đăng nhập của người dùng hiện tại (idempotent theo requestId + cooldown 5 phút). */
   Login.record = function (ctx, p, meta) {
     p = p || {};
     var key = 'lgn-' + meta.requestId;
@@ -23,6 +23,20 @@
     if (existing) return { login: dto(existing), replayed: true };
 
     var src = U.str(p.source || 'web', { field: 'source', label: 'Nguồn', max: 30 }) || 'web';
+    var cooldownMs = ((Q.Config && Q.Config.LOGIN_COOLDOWN_SEC) || 300) * 1000;
+    var nowMs = Q.Env.now().getTime();
+    var recent = Q.Repo.loginLogs.tail(30).items || [];
+    for (var i = recent.length - 1; i >= 0; i--) {
+      var r = recent[i];
+      if (r.user_id === ctx.user.user_id && r.source === src && r.status === 'success') {
+        var rMs = Date.parse(r.created_at);
+        if (isFinite(rMs) && nowMs - rMs < cooldownMs) {
+          return { login: dto(r), replayed: true };
+        }
+        break;
+      }
+    }
+
     var loginId = 'LGN-' + U.today().replace(/-/g, '') + '-' + Q.Env.uuid().slice(0, 6);
     var insFn = Q.Repo.loginLogs.appendOnly || Q.Repo.loginLogs.insert;
     var rec = insFn({

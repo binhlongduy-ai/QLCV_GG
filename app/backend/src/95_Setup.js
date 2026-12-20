@@ -213,7 +213,7 @@
     return out;
   };
 
-  /** Lưu trữ AuditLogs, Notifications đã đọc, LoginLogs và công việc đã đóng cũ hơn ARCHIVE_DAYS / TASK_ARCHIVE_DAYS sang tab Archive_* (K-12). */
+  /** Lưu trữ AuditLogs, Notifications đã đọc và công việc đã đóng cũ hơn ARCHIVE_DAYS / TASK_ARCHIVE_DAYS sang tab Archive_* (K-12). */
   Setup.archiveOldLogs = function () {
     return Q.Env.lock(function () {
       var ss = book(), nowMs = Q.Env.now().getTime();
@@ -223,7 +223,7 @@
       var cutoff = new Date(nowMs - days * 86400000).toISOString();
       var taskCutoff = new Date(nowMs - taskDays * 86400000).toISOString();
       var mailCutoff = new Date(nowMs - mailDays * 86400000).toISOString();
-      var moved = { AuditLogs: 0, Notifications: 0, LoginLogs: 0, EmailOutbox: 0, Tasks: 0, TaskAssignees: 0, TaskUpdates: 0 };
+      var moved = { AuditLogs: 0, Notifications: 0, EmailOutbox: 0, Tasks: 0, TaskAssignees: 0, TaskUpdates: 0 };
 
       function moveRows(t, shouldArchive) {
         var sh = ss.getSheetByName(t);
@@ -347,26 +347,31 @@
         return true;
       }
 
-      function processTable(tableName, splitFn, filePrefix) {
+      function processTable(tableName, splitFn, filePrefix, tableOpts) {
+        tableOpts = tableOpts || {};
         var sh = ss.getSheetByName(tableName);
-        if (!sh || sh.getLastRow() < 2) return { kept: 0, exported: 0, file: null };
+        if (!sh || sh.getLastRow() < 2) return { kept: 0, exported: 0, removed: 0, file: null };
         var cols = Q.Schema.cols(tableName), n = cols.length;
         var vals = sh.getRange(2, 1, sh.getLastRow() - 1, n).getValues().filter(function (r) {
           return !r.every(function (v) { return v === '' || v === null; });
         });
         var split = splitFn(vals, cols);
-        if (!split.expired.length) return { kept: split.kept.length, exported: 0, file: null };
+        if (!split.expired.length) return { kept: split.kept.length, exported: 0, removed: 0, file: null };
 
-        var filename = filePrefix + '_' + today + '.csv';
-        try {
-          var okWrite = writeCsv(filename, buildCsv(cols, split.expired));
-          if (!okWrite) {
-            if (Q.Env.logError) Q.Env.logError({ warn: 'LOG_CLEANUP_SKIP', table: tableName, reason: 'missing_backup_folder' });
-            return { kept: vals.length, exported: 0, skipped: 'missing_backup_folder' };
+        var filename = null, exported = 0;
+        if (!tableOpts.skipExport) {
+          filename = filePrefix + '_' + today + '.csv';
+          try {
+            var okWrite = writeCsv(filename, buildCsv(cols, split.expired));
+            if (!okWrite) {
+              if (Q.Env.logError) Q.Env.logError({ warn: 'LOG_CLEANUP_SKIP', table: tableName, reason: 'missing_backup_folder' });
+              return { kept: vals.length, exported: 0, removed: 0, skipped: 'missing_backup_folder' };
+            }
+            exported = split.expired.length;
+          } catch (err) {
+            if (Q.Env.logError) Q.Env.logError({ warn: 'LOG_CLEANUP_DRIVE_ERR', table: tableName, message: String((err && err.message) || err) });
+            return { kept: vals.length, exported: 0, removed: 0, error: String((err && err.message) || err) };
           }
-        } catch (err) {
-          if (Q.Env.logError) Q.Env.logError({ warn: 'LOG_CLEANUP_DRIVE_ERR', table: tableName, message: String((err && err.message) || err) });
-          return { kept: vals.length, exported: 0, error: String((err && err.message) || err) };
         }
 
         if (split.kept.length) {
@@ -377,7 +382,7 @@
         }
         trimSheet(sh, n, PAD_ROWS);
         if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate(tableName);
-        return { kept: split.kept.length, exported: split.expired.length, file: filename };
+        return { kept: split.kept.length, exported: exported, removed: split.expired.length, file: filename };
       }
 
       var auditRes = processTable('AuditLogs', function (vals, cols) {
@@ -417,7 +422,7 @@
           return ka < kb ? -1 : ka > kb ? 1 : 0;
         });
         return { kept: kept, expired: expired };
-      }, 'QLCV_LoginLogs_Archive');
+      }, 'QLCV_LoginLogs_Archive', { skipExport: true });
 
       Q.Env.flush();
       return { audit: auditRes, login: loginRes };

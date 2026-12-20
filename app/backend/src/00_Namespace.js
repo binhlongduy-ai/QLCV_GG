@@ -29,7 +29,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     ARCHIVE_DAYS: 90,              // lưu trữ công việc đã đóng cũ hơn số ngày này
     AUDIT_RETENTION_DAYS: 30,      // giữ AuditLogs nghiệp vụ thường tối đa 30 ngày trong DB (cũ hơn xuất CSV lên Drive rồi xóa)
     AUDIT_ADMIN_RETENTION_DAYS: 365, // giữ AuditLogs thao tác quản trị (user.*, audit.*, admin.*, mail.clearOutbox) tối đa 365 ngày trong DB
-    LOGIN_KEEP_PER_USER: 5,        // giữ 5 lần đăng nhập gần nhất/user trong LoginLogs (cũ hơn xuất CSV lên Drive rồi xóa)
+    LOGIN_KEEP_PER_USER: 5,        // giữ 5 lần đăng nhập gần nhất/user trong LoginLogs (cũ hơn xóa trực tiếp khi dọn hằng ngày)
+    LOGIN_COOLDOWN_SEC: 300,       // giãn cách tối thiểu (giây) giữa 2 lần ghi LoginLogs cùng user + nguồn
     TASK_ARCHIVE_DAYS: 90,         // lưu trữ công việc đã đóng (completed/archived) cũ hơn số ngày này
     MAIL_ARCHIVE_DAYS: 14,         // lưu trữ EmailOutbox đã xử lý xong (SENT/CANCELLED) cũ hơn số ngày này
     MAIL_TRASH_OLDER_DAYS: 7,      // tự động chuyển thư đã gửi trên Gmail cũ hơn số ngày này vào Thùng rác

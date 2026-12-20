@@ -31,7 +31,8 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     ARCHIVE_DAYS: 90,              // lưu trữ công việc đã đóng cũ hơn số ngày này
     AUDIT_RETENTION_DAYS: 30,      // giữ AuditLogs nghiệp vụ thường tối đa 30 ngày trong DB (cũ hơn xuất CSV lên Drive rồi xóa)
     AUDIT_ADMIN_RETENTION_DAYS: 365, // giữ AuditLogs thao tác quản trị (user.*, audit.*, admin.*, mail.clearOutbox) tối đa 365 ngày trong DB
-    LOGIN_KEEP_PER_USER: 5,        // giữ 5 lần đăng nhập gần nhất/user trong LoginLogs (cũ hơn xuất CSV lên Drive rồi xóa)
+    LOGIN_KEEP_PER_USER: 5,        // giữ 5 lần đăng nhập gần nhất/user trong LoginLogs (cũ hơn xóa trực tiếp khi dọn hằng ngày)
+    LOGIN_COOLDOWN_SEC: 300,       // giãn cách tối thiểu (giây) giữa 2 lần ghi LoginLogs cùng user + nguồn
     TASK_ARCHIVE_DAYS: 90,         // lưu trữ công việc đã đóng (completed/archived) cũ hơn số ngày này
     MAIL_ARCHIVE_DAYS: 14,         // lưu trữ EmailOutbox đã xử lý xong (SENT/CANCELLED) cũ hơn số ngày này
     MAIL_TRASH_OLDER_DAYS: 7,      // tự động chuyển thư đã gửi trên Gmail cũ hơn số ngày này vào Thùng rác
@@ -4229,7 +4230,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     };
   }
 
-  /** Ghi nhận một lượt đăng nhập của người dùng hiện tại (idempotent theo requestId). */
+  /** Ghi nhận một lượt đăng nhập của người dùng hiện tại (idempotent theo requestId + cooldown 5 phút). */
   Login.record = function (ctx, p, meta) {
     p = p || {};
     var key = 'lgn-' + meta.requestId;
@@ -4237,6 +4238,20 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     if (existing) return { login: dto(existing), replayed: true };
 
     var src = U.str(p.source || 'web', { field: 'source', label: 'Nguồn', max: 30 }) || 'web';
+    var cooldownMs = ((Q.Config && Q.Config.LOGIN_COOLDOWN_SEC) || 300) * 1000;
+    var nowMs = Q.Env.now().getTime();
+    var recent = Q.Repo.loginLogs.tail(30).items || [];
+    for (var i = recent.length - 1; i >= 0; i--) {
+      var r = recent[i];
+      if (r.user_id === ctx.user.user_id && r.source === src && r.status === 'success') {
+        var rMs = Date.parse(r.created_at);
+        if (isFinite(rMs) && nowMs - rMs < cooldownMs) {
+          return { login: dto(r), replayed: true };
+        }
+        break;
+      }
+    }
+
     var loginId = 'LGN-' + U.today().replace(/-/g, '') + '-' + Q.Env.uuid().slice(0, 6);
     var insFn = Q.Repo.loginLogs.appendOnly || Q.Repo.loginLogs.insert;
     var rec = insFn({
@@ -6051,7 +6066,7 @@ function doGet(e) { return QLCV.doGet(e); }
     return out;
   };
 
-  /** Lưu trữ AuditLogs, Notifications đã đọc, LoginLogs và công việc đã đóng cũ hơn ARCHIVE_DAYS / TASK_ARCHIVE_DAYS sang tab Archive_* (K-12). */
+  /** Lưu trữ AuditLogs, Notifications đã đọc và công việc đã đóng cũ hơn ARCHIVE_DAYS / TASK_ARCHIVE_DAYS sang tab Archive_* (K-12). */
   Setup.archiveOldLogs = function () {
     return Q.Env.lock(function () {
       var ss = book(), nowMs = Q.Env.now().getTime();
@@ -6061,7 +6076,7 @@ function doGet(e) { return QLCV.doGet(e); }
       var cutoff = new Date(nowMs - days * 86400000).toISOString();
       var taskCutoff = new Date(nowMs - taskDays * 86400000).toISOString();
       var mailCutoff = new Date(nowMs - mailDays * 86400000).toISOString();
-      var moved = { AuditLogs: 0, Notifications: 0, LoginLogs: 0, EmailOutbox: 0, Tasks: 0, TaskAssignees: 0, TaskUpdates: 0 };
+      var moved = { AuditLogs: 0, Notifications: 0, EmailOutbox: 0, Tasks: 0, TaskAssignees: 0, TaskUpdates: 0 };
 
       function moveRows(t, shouldArchive) {
         var sh = ss.getSheetByName(t);
@@ -6185,26 +6200,31 @@ function doGet(e) { return QLCV.doGet(e); }
         return true;
       }
 
-      function processTable(tableName, splitFn, filePrefix) {
+      function processTable(tableName, splitFn, filePrefix, tableOpts) {
+        tableOpts = tableOpts || {};
         var sh = ss.getSheetByName(tableName);
-        if (!sh || sh.getLastRow() < 2) return { kept: 0, exported: 0, file: null };
+        if (!sh || sh.getLastRow() < 2) return { kept: 0, exported: 0, removed: 0, file: null };
         var cols = Q.Schema.cols(tableName), n = cols.length;
         var vals = sh.getRange(2, 1, sh.getLastRow() - 1, n).getValues().filter(function (r) {
           return !r.every(function (v) { return v === '' || v === null; });
         });
         var split = splitFn(vals, cols);
-        if (!split.expired.length) return { kept: split.kept.length, exported: 0, file: null };
+        if (!split.expired.length) return { kept: split.kept.length, exported: 0, removed: 0, file: null };
 
-        var filename = filePrefix + '_' + today + '.csv';
-        try {
-          var okWrite = writeCsv(filename, buildCsv(cols, split.expired));
-          if (!okWrite) {
-            if (Q.Env.logError) Q.Env.logError({ warn: 'LOG_CLEANUP_SKIP', table: tableName, reason: 'missing_backup_folder' });
-            return { kept: vals.length, exported: 0, skipped: 'missing_backup_folder' };
+        var filename = null, exported = 0;
+        if (!tableOpts.skipExport) {
+          filename = filePrefix + '_' + today + '.csv';
+          try {
+            var okWrite = writeCsv(filename, buildCsv(cols, split.expired));
+            if (!okWrite) {
+              if (Q.Env.logError) Q.Env.logError({ warn: 'LOG_CLEANUP_SKIP', table: tableName, reason: 'missing_backup_folder' });
+              return { kept: vals.length, exported: 0, removed: 0, skipped: 'missing_backup_folder' };
+            }
+            exported = split.expired.length;
+          } catch (err) {
+            if (Q.Env.logError) Q.Env.logError({ warn: 'LOG_CLEANUP_DRIVE_ERR', table: tableName, message: String((err && err.message) || err) });
+            return { kept: vals.length, exported: 0, removed: 0, error: String((err && err.message) || err) };
           }
-        } catch (err) {
-          if (Q.Env.logError) Q.Env.logError({ warn: 'LOG_CLEANUP_DRIVE_ERR', table: tableName, message: String((err && err.message) || err) });
-          return { kept: vals.length, exported: 0, error: String((err && err.message) || err) };
         }
 
         if (split.kept.length) {
@@ -6215,7 +6235,7 @@ function doGet(e) { return QLCV.doGet(e); }
         }
         trimSheet(sh, n, PAD_ROWS);
         if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate(tableName);
-        return { kept: split.kept.length, exported: split.expired.length, file: filename };
+        return { kept: split.kept.length, exported: exported, removed: split.expired.length, file: filename };
       }
 
       var auditRes = processTable('AuditLogs', function (vals, cols) {
@@ -6255,7 +6275,7 @@ function doGet(e) { return QLCV.doGet(e); }
           return ka < kb ? -1 : ka > kb ? 1 : 0;
         });
         return { kept: kept, expired: expired };
-      }, 'QLCV_LoginLogs_Archive');
+      }, 'QLCV_LoginLogs_Archive', { skipExport: true });
 
       Q.Env.flush();
       return { audit: auditRes, login: loginRes };

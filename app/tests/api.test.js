@@ -1223,3 +1223,31 @@ test('Mail.pickBatch giới hạn tối đa 20 thư ưu tiên thấp/ngày và l
   assert.equal(sel.picked.filter((r) => r.priority >= 3).length, 20);
   assert.equal(sel.deferred.length, 5);
 });
+
+test('LoginService.record: chống ghi dày trong cooldown 5 phút cùng nguồn, vẫn ghi khi hết cooldown hoặc đổi nguồn', () => {
+  const { Q, call } = fresh();
+  const origNow = Q.Env.now;
+  let curMs = Date.parse('2026-12-20T01:00:00Z');
+  Q.Env.now = () => new Date(curMs);
+  try {
+    const r1 = ok(call(C1, 'login.record', { source: 'web' }, 'rq-cd-0001'));
+    assert.equal(r1.replayed, false);
+
+    // Sau 2 phút cùng source 'web' -> trả lại bản ghi cũ, không thêm dòng
+    curMs += 120000;
+    const r2 = ok(call(C1, 'login.record', { source: 'web' }, 'rq-cd-0002'));
+    assert.equal(r2.replayed, true);
+    assert.equal(r2.login.loginId, r1.login.loginId);
+
+    // Đổi source 'pwa' -> vẫn ghi dòng mới
+    const r3 = ok(call(C1, 'login.record', { source: 'pwa' }, 'rq-cd-0003'));
+    assert.equal(r3.replayed, false);
+
+    // Sau 6 phút cùng source 'web' -> hết cooldown, ghi dòng mới
+    curMs += 360000;
+    const r4 = ok(call(C1, 'login.record', { source: 'web' }, 'rq-cd-0004'));
+    assert.equal(r4.replayed, false);
+  } finally {
+    Q.Env.now = origNow;
+  }
+});

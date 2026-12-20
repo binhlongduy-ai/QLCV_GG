@@ -348,22 +348,23 @@ test('dailyLogCleanup: xuất CSV lên Drive rồi xóa AuditLogs > 30 ngày & g
   }
   b.Q.Env.flush();
 
-  // Nếu thiếu BACKUP_FOLDER_ID -> không xóa dữ liệu
+  // Nếu thiếu BACKUP_FOLDER_ID -> AuditLogs giữ nguyên (không xóa nếu chưa xuất CSV), còn LoginLogs vẫn cắt trực tiếp về 5 dòng/user
   const skipRes = b.Q.Setup.dailyLogCleanup();
   assert.equal(skipRes.audit.skipped, 'missing_backup_folder');
   assert.equal(b.f.sheets.AuditLogs.rows.length - 1, 2);
-  assert.equal(b.f.sheets.LoginLogs.rows.length - 1, 7);
+  assert.equal(skipRes.login.removed, 2);
+  assert.equal(skipRes.login.kept, 5);
+  assert.equal(b.f.sheets.LoginLogs.rows.slice(1).filter((r) => r[0]).length, 5);
 
-  // Khi Drive ghi CSV thành công -> xuất đủ dòng cũ và xóa khỏi DB
+  // Khi Drive ghi CSV thành công -> xuất AuditLogs cũ lên Drive rồi xóa; LoginLogs đã giữ đúng 5 bản mới nhất
   const files = {};
   const okRes = b.Q.Setup.dailyLogCleanup({ driveWriter: (name, csv) => { files[name] = csv; } });
   assert.equal(okRes.audit.exported, 1);
   assert.equal(okRes.audit.kept, 1);
-  assert.equal(okRes.login.exported, 2);
+  assert.equal(okRes.login.exported, 0);
   assert.equal(okRes.login.kept, 5);
   assert.ok(files['QLCV_AuditLogs_Archive_2026-12-13.csv'].includes('AUD-OLD'));
-  assert.ok(files['QLCV_LoginLogs_Archive_2026-12-13.csv'].includes('LGN-001'));
-  assert.ok(files['QLCV_LoginLogs_Archive_2026-12-13.csv'].includes('LGN-002'));
+  assert.equal(files['QLCV_LoginLogs_Archive_2026-12-13.csv'], undefined);
   assert.equal(b.f.sheets.AuditLogs.rows.slice(1).filter((r) => r[0]).length, 1);
   assert.equal(b.f.sheets.LoginLogs.rows.slice(1).filter((r) => r[0]).length, 5);
 });

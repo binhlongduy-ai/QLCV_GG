@@ -176,7 +176,7 @@ function logout() {
   clearInterval(bellTimer);
   cache.clear();
   workingSet.clear();
-  try { sessionStorage.removeItem('qlcv_login_recorded'); } catch (e) { /* bỏ qua */ }
+  try { localStorage.removeItem('qlcv_login_recorded'); } catch (e) { /* bỏ qua */ }
   auth.signOut(); me = null; shell = null;
   showLogin();
 }
@@ -317,13 +317,16 @@ async function start() {
     me = boot.me;
     seedInitialCache(boot.initial);
     writeBootSnap(sess.email, boot);
-    // Ghi log đăng nhập độc lập chạy ngầm 1 lần mỗi phiên (không chặn hiển thị giao diện).
-    const sessKey = sess ? (sess.email + ':' + sess.exp) : '';
+    // Ghi log đăng nhập độc lập chạy ngầm (giãn cách 30 phút/tài khoản/nguồn bằng localStorage để không ghi dày khi mở nhiều tab).
+    const loginSrc = detectSource();
+    const sessKey = sess ? (sess.email + ':' + loginSrc) : '';
     try {
-      if (sessKey && sessionStorage.getItem('qlcv_login_recorded') !== sessKey) {
-        sessionStorage.setItem('qlcv_login_recorded', sessKey);
-        api.call('login.record', { source: detectSource() }).catch(() => {
-          try { sessionStorage.removeItem('qlcv_login_recorded'); } catch (e) { /* bỏ qua */ }
+      const prev = JSON.parse(localStorage.getItem('qlcv_login_recorded') || 'null');
+      const withinCooldown = prev && prev.key === sessKey && (Date.now() - (prev.ts || 0)) < 1800000;
+      if (sessKey && !withinCooldown) {
+        localStorage.setItem('qlcv_login_recorded', JSON.stringify({ key: sessKey, ts: Date.now() }));
+        api.call('login.record', { source: loginSrc }).catch(() => {
+          try { localStorage.removeItem('qlcv_login_recorded'); } catch (e) { /* bỏ qua */ }
         });
       }
     } catch (e) { /* bỏ qua */ }
