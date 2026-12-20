@@ -243,6 +243,19 @@ test('Env.flush() chạy bên trong khóa và installTriggers() tạo đủ trig
   b.run('installTriggers()');
   const fns = b.f.triggers.map((t) => t.getHandlerFunction()).sort();
   assert.deepEqual(fns, ['archiveOldLogs', 'buildDigest', 'checkInactiveUsers', 'cleanupSentGmail', 'dailyBackup', 'dailyHealth', 'dailyLogCleanup', 'dispatchMail', 'keepWarm', 'purgeNotifications']);
+
+  // 3. Khóa TRIGGER_OWNER_EMAIL: tài khoản khác bị cảnh báo và chặn khi gọi installTriggers()
+  b.f.props.TRIGGER_OWNER_EMAIL = 'trigger-owner@example.com';
+  b.ctx.Session = {
+    getEffectiveUser: () => ({ getEmail: () => 'other@example.com' }),
+    getActiveUser: () => ({ getEmail: () => 'other@example.com' })
+  };
+  assert.throws(() => b.run('installTriggers()'), /trigger-owner@example\.com/);
+  b.ctx.Session = {
+    getEffectiveUser: () => ({ getEmail: () => 'trigger-owner@example.com' }),
+    getActiveUser: () => ({ getEmail: () => 'trigger-owner@example.com' })
+  };
+  b.run('installTriggers()');
 });
 
 test('Tối ưu DB Sheets: cắt ô/cột thừa, cảnh báo công thức và lưu trữ công việc đã đóng kèm bảng con', () => {

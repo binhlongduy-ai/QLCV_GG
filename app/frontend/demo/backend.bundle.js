@@ -5948,6 +5948,16 @@ function doGet(e) { return QLCV.doGet(e); }
   };
 
   Setup.installTriggers = function () {
+    var owner = (Q.Env.prop('TRIGGER_OWNER_EMAIL') || '').trim().toLowerCase();
+    if (owner && typeof Session !== 'undefined') {
+      var runner = '';
+      try { runner = String((Session.getEffectiveUser().getEmail() || Session.getActiveUser().getEmail() || '')).trim().toLowerCase(); } catch (e) { /* bỏ qua */ }
+      if (runner !== owner) {
+        var warnMsg = 'Cảnh báo bảo mật: Chỉ tài khoản ' + owner + ' mới được phép cài đặt/quản lý trigger (tài khoản hiện tại: ' + (runner || 'không xác định') + ').';
+        (console.warn || console.log)(warnMsg);
+        throw new Error(warnMsg);
+      }
+    }
     var managed = { dailyBackup: 1, dailyLogCleanup: 1, keepWarm: 1, flushPerfLogs: 1, archiveOldLogs: 1, checkInactiveUsers: 1, buildDigest: 1, dispatchMail: 1, dailyHealth: 1, cleanupSentGmail: 1, purgeNotifications: 1 };
     ScriptApp.getProjectTriggers().forEach(function (tr) {
       if (managed[tr.getHandlerFunction()]) ScriptApp.deleteTrigger(tr);
@@ -5971,7 +5981,7 @@ function doGet(e) { return QLCV.doGet(e); }
     if (!hasBackup) warnings.push('Thiếu BACKUP_FOLDER_ID: sao lưu thủ công/tự động sẽ báo lỗi để tránh lưu vào gốc Drive.');
     var out = { spreadsheet: Q.Env.prop('SPREADSHEET_ID') || '(gắn sổ)', clientId: hasClient,
       allowedDomain: Q.Env.prop('ALLOWED_DOMAIN') || '(không giới hạn)', directors: Q.Env.prop('DIRECTOR_EMAILS') || '(chưa đặt)',
-      backupFolder: Q.Env.prop('BACKUP_FOLDER_ID') || '(CHƯA ĐẶT - bắt buộc)', allowSeed: Q.Env.prop('ALLOW_SEED') === 'true',
+      backupFolder: Q.Env.prop('BACKUP_FOLDER_ID') || '(CHƯA ĐẶT - bắt buộc)', triggerOwner: Q.Env.prop('TRIGGER_OWNER_EMAIL') || '(chưa khóa)', allowSeed: Q.Env.prop('ALLOW_SEED') === 'true',
       version: Q.Config.VERSION, buildId: Q.Config.BUILD_ID, warnings: warnings };
     console.log(JSON.stringify(out, null, 2));
     return out;
