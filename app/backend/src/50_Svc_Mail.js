@@ -140,40 +140,15 @@
       });
       items.push({
         dedupeKey: 'REMIND|' + task.task_id + '|' + email + '|' + dayCompact + '|' + nextN,
-        kind: 'REMIND', priority: 3, taskId: task.task_id,
+        kind: 'REMIND', priority: 2, taskId: task.task_id,
         to: email, subject: msg.subject, html: msg.html, text: msg.text
       });
     });
     return { queued: Mail.enqueue(items), remindCount: nextN };
   };
 
-  /** Xếp hàng thư BROADCAST khi KSV/BGD/Admin gửi Thông báo nhóm; Reply-To gắn email người tạo. */
-  Mail.enqueueBroadcast = function (ctx, unit, recipients, message, requestId) {
-    var items = [], seen = {};
-    var senderEmail = ctx && ctx.user && ctx.user.email ? String(ctx.user.email).trim().toLowerCase() : '';
-    var displaySender = ((ctx && ctx.user && ctx.user.full_name) || 'QLCV CBTD') + ' (QLCV CBTD)';
-    var appUrl = cfgStr('APP_URL', '');
-    (recipients || []).forEach(function (u) {
-      if (!u || !u.email || isOptOut(u)) return;
-      var email = String(u.email).trim().toLowerCase();
-      if (!email || !EMAIL_RE.test(email) || seen[email]) return;
-      seen[email] = true;
-      var msg = Ext.formatBroadcastEmail({
-        recipientName: u.full_name,
-        actor: ctx.user,
-        unit: unit,
-        message: message,
-        appUrl: appUrl
-      });
-      items.push({
-        dedupeKey: 'BROADCAST|' + String(requestId || '') + '|' + email,
-        kind: 'BROADCAST', priority: 2, taskId: '',
-        to: email, subject: msg.subject, html: msg.html, text: msg.text,
-        senderName: displaySender, replyTo: senderEmail
-      });
-    });
-    return Mail.enqueue(items);
-  };
+  /** Thông báo nhóm chỉ hiển thị trong ứng dụng và gộp vào DIGEST sáng hôm sau, không gửi thư riêng. */
+  Mail.enqueueBroadcast = function () { return 0; };
 
   /** Dựng digest hằng ngày (Thứ Hai – Thứ Bảy, not_before = 08:05 giờ VN). */
   Mail.buildDigest = function (opts) {
@@ -195,12 +170,28 @@
         var dueTasks = Q.Repo.tasks.all().filter(function (t) {
           return D.Task.isOpen(t) && t.due_at && t.due_at <= soonLimit;
         });
-        if (!dueTasks.length) { Q.Repo.commitBatch(); return { queued: 0, recipients: 0 }; }
+
+        var cutoff24h = new Date(Q.Env.now().getTime() - 86400000).toISOString();
+        var recentBroadcasts = Q.Repo.notifications.all().filter(function (n) {
+          return n.event_type === 'unit_broadcast' && n.created_at && n.created_at >= cutoff24h;
+        });
+
+        var pendingWarnByEmail = {};
+        Q.Repo.outbox.all().forEach(function (r) {
+          if ((r.kind === 'INACT_WARN' || r.kind === 'INACT_LOCK') &&
+              (r.status === '' || r.status === 'PENDING' || r.status === 'DEFERRED') &&
+              r.cancel_requested !== 'Y' && vnYmdOf(Date.parse(r.created_at) || 0) === today) {
+            var em = String(r.recipient_email || '').trim().toLowerCase();
+            if (em) (pendingWarnByEmail[em] = pendingWarnByEmail[em] || []).push(r);
+          }
+        });
+
+        if (!dueTasks.length && !recentBroadcasts.length) { Q.Repo.commitBatch(); return { queued: 0, recipients: 0 }; }
 
         var byUser = {};
         function ensureUserBucket(u) {
           if (!u || !u.email || u.status !== 'active' || isOptOut(u)) return null;
-          if (!byUser[u.user_id]) byUser[u.user_id] = { user: u, overdue: [], dueToday: [], dueSoon: [], seenTask: {} };
+          if (!byUser[u.user_id]) byUser[u.user_id] = { user: u, overdue: [], dueToday: [], dueSoon: [], broadcasts: [], warnings: [], seenTask: {} };
           return byUser[u.user_id];
         }
         function pushToBucket(bucket, t, roleText) {
@@ -239,19 +230,34 @@
           }
         });
 
+        recentBroadcasts.forEach(function (n) {
+          var u = Q.Repo.users.find(n.recipient_user_id);
+          var b = ensureUserBucket(u);
+          if (b) b.broadcasts.push({ message: n.message, createdAt: n.created_at });
+        });
+
         var items = [];
         Object.keys(byUser).forEach(function (uid) {
           var b = byUser[uid];
-          if (!b.overdue.length && !b.dueToday.length && !b.dueSoon.length) return;
+          if (!b.overdue.length && !b.dueToday.length && !b.dueSoon.length && !b.broadcasts.length) return;
+          var email = String(b.user.email).trim().toLowerCase();
+          var warnRows = pendingWarnByEmail[email] || [];
+          warnRows.forEach(function (wr) {
+            var lines = String(wr.text_body || wr.subject || '').split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+            if (lines.length) b.warnings.push(lines.join(' — '));
+            Q.Repo.outbox.update(wr.msg_id, { status: 'CANCELLED', last_error: 'MERGED_INTO_DIGEST' });
+          });
+
           b.overdue.sort(function (x, y) { return x.diffDays - y.diffDays; });
           b.dueToday.sort(function (x, y) { return x.taskCode < y.taskCode ? -1 : 1; });
           b.dueSoon.sort(function (x, y) { return x.diffDays - y.diffDays; });
-          var email = String(b.user.email).trim().toLowerCase();
           var msg = Ext.formatDigestEmail({
             recipientName: b.user.full_name,
             overdue: b.overdue,
             dueToday: b.dueToday,
             dueSoon: b.dueSoon,
+            broadcasts: b.broadcasts,
+            warnings: b.warnings,
             dueSoonDays: soonDays,
             today: today,
             appUrl: appUrl
@@ -288,17 +294,26 @@
       if (pa !== pb) return pa - pb;
       return String(a.created_at || '') < String(b.created_at || '') ? -1 : 1;
     });
+    var todayVn = vnYmdOf(Date.parse(nowIso) || Q.Env.now().getTime());
+    var lowCap = (cfg && cfg.lowCap !== undefined) ? cfg.lowCap : cfgInt('LOW_PRIORITY_DAILY_CAP', (Q.Config && Q.Config.MAIL_LOW_PRIORITY_DAILY_CAP) || 20);
+    var lowSentToday = rows.filter(function (r) {
+      return (Number(r.priority) || 2) >= 3 && r.status === 'SENT' && vnYmdOf(Date.parse(r.sent_at) || 0) === todayVn;
+    }).length;
+    var lowLeft = Math.max(0, lowCap - lowSentToday);
+
     var reserve = due.filter(function (r) { return r.kind === 'DIGEST'; }).length;
     var left = Math.max(0, Number(quota) || 0), proactiveLeft = Math.max(0, left - reserve);
     var picked = [], deferred = [];
     due.forEach(function (r) {
       var isDigest = r.kind === 'DIGEST';
+      var isLow = (Number(r.priority) || 2) >= 3;
       var pool = isDigest ? left : Math.min(left, proactiveLeft);
-      if (pool < 1) { deferred.push(r); return; }
+      if (pool < 1 || (isLow && lowLeft < 1)) { deferred.push(r); return; }
       if (picked.length >= cfg.batchSize) return;
       picked.push(r);
       left--;
       if (!isDigest) proactiveLeft--;
+      if (isLow) lowLeft--;
     });
     return { picked: picked, deferred: deferred };
   };

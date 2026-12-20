@@ -44,6 +44,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     ROW_WARN_THRESHOLD: 15000,     // cảnh báo dung lượng khi tab vượt ngưỡng dòng
     BACKUP_RETENTION_DAYS: 30,
     MAIL_BATCH_SIZE: 20,
+    MAIL_LOW_PRIORITY_DAILY_CAP: 20,
     MAIL_MAX_ATTEMPTS: 3,
     MAIL_LEASE_MIN: 10,
     MAIL_QUOTA_ALERT_AT: 15,

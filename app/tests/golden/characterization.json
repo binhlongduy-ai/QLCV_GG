@@ -3022,7 +3022,7 @@
   "ok": true,
   "data": {
    "sent": 5,
-   "emailsQueued": 5,
+   "emailsQueued": 0,
    "unit": "DV-THU-NGHIEM",
    "replayed": false
   },
@@ -3133,7 +3133,7 @@
   "data": {
    "quotaLeft": 100,
    "counts": {
-    "pending": 8,
+    "pending": 3,
     "processing": 0,
     "sent": 0,
     "failed": 0,
@@ -3192,76 +3192,6 @@
      "lastError": "",
      "senderName": "",
      "replyTo": "",
-     "createdAt": "2026-10-13T12:00:00Z"
-    },
-    {
-     "msgId": "MSG-004",
-     "kind": "BROADCAST",
-     "taskId": "",
-     "to": "admin@example.com",
-     "subject": "[QLCV] Thông báo nhóm (DV-THU-NGHIEM) – KSV mẫu 01",
-     "status": "PENDING",
-     "attempts": 0,
-     "sentAt": "",
-     "lastError": "",
-     "senderName": "KSV mẫu 01 (QLCV CBTD)",
-     "replyTo": "ksv01@example.com",
-     "createdAt": "2026-10-13T12:00:00Z"
-    },
-    {
-     "msgId": "MSG-005",
-     "kind": "BROADCAST",
-     "taskId": "",
-     "to": "bgd@example.com",
-     "subject": "[QLCV] Thông báo nhóm (DV-THU-NGHIEM) – KSV mẫu 01",
-     "status": "PENDING",
-     "attempts": 0,
-     "sentAt": "",
-     "lastError": "",
-     "senderName": "KSV mẫu 01 (QLCV CBTD)",
-     "replyTo": "ksv01@example.com",
-     "createdAt": "2026-10-13T12:00:00Z"
-    },
-    {
-     "msgId": "MSG-006",
-     "kind": "BROADCAST",
-     "taskId": "",
-     "to": "cbtd01@example.com",
-     "subject": "[QLCV] Thông báo nhóm (DV-THU-NGHIEM) – KSV mẫu 01",
-     "status": "PENDING",
-     "attempts": 0,
-     "sentAt": "",
-     "lastError": "",
-     "senderName": "KSV mẫu 01 (QLCV CBTD)",
-     "replyTo": "ksv01@example.com",
-     "createdAt": "2026-10-13T12:00:00Z"
-    },
-    {
-     "msgId": "MSG-007",
-     "kind": "BROADCAST",
-     "taskId": "",
-     "to": "cbtd02@example.com",
-     "subject": "[QLCV] Thông báo nhóm (DV-THU-NGHIEM) – KSV mẫu 01",
-     "status": "PENDING",
-     "attempts": 0,
-     "sentAt": "",
-     "lastError": "",
-     "senderName": "KSV mẫu 01 (QLCV CBTD)",
-     "replyTo": "ksv01@example.com",
-     "createdAt": "2026-10-13T12:00:00Z"
-    },
-    {
-     "msgId": "MSG-008",
-     "kind": "BROADCAST",
-     "taskId": "",
-     "to": "cbtd03@example.com",
-     "subject": "[QLCV] Thông báo nhóm (DV-THU-NGHIEM) – KSV mẫu 01",
-     "status": "PENDING",
-     "attempts": 0,
-     "sentAt": "",
-     "lastError": "",
-     "senderName": "KSV mẫu 01 (QLCV CBTD)",
-     "replyTo": "ksv01@example.com",
      "createdAt": "2026-10-13T12:00:00Z"
     }
    ]
@@ -4392,7 +4322,7 @@
     "Notifications": 19,
     "AuditLogs": 29,
     "LoginLogs": 0,
-    "EmailOutbox": 8
+    "EmailOutbox": 3
    },
    "warnings": [],
    "checkedAt": "2026-10-13T12:00:00Z"
@@ -6369,7 +6299,7 @@
   "ok": true,
   "data": {
    "truncated": false,
-   "dataVer": "m53|m65|m14|m91",
+   "dataVer": "m53|m65|m14|m90",
    "today": "2026-10-13",
    "isDirector": false,
    "orgUnits": [
@@ -6693,7 +6623,7 @@
   "ok": true,
   "data": {
    "truncated": false,
-   "dataVer": "m53|m65|m14|m91",
+   "dataVer": "m53|m65|m14|m90",
    "today": "2026-10-13",
    "isDirector": false,
    "orgUnits": [

@@ -731,41 +731,24 @@ test('EmailOutbox & Digest: xếp hàng ASSIGN/REMIND, giới hạn 3 lần/ngà
   assert.equal(Q.Dev.outbox().emails.length, dryBefore, 'DRYRUN không gọi sendEmail');
 });
 
-test('Email Thông báo nhóm (BROADCAST): nội dung đầy đủ, sender_name/reply_to người tạo, link #/notifications, tôn trọng opt-out', () => {
+test('Thông báo nhóm (unit_broadcast): chỉ hiện trong app & gộp vào DIGEST sáng hôm sau, không gửi thư riêng, tôn trọng opt-out', () => {
   const { Q, call } = fresh();
   Q.Dev.seedProps({ APP_URL: 'https://qlcv.example.com' });
   ok(call(C1, 'user.updateNotify', { emailOptOut: true }));
   const bc = ok(call(KSV, 'notification.broadcastUnit', { message: 'Họp giao ban <b>khẩn</b> lúc 14h00' }));
   assert.ok(bc.sent >= 1);
-  assert.ok(bc.emailsQueued >= 1);
-  assert.ok(bc.emailsQueued < bc.sent, 'C1 đã opt-out nên không xếp hàng email');
+  assert.equal(bc.emailsQueued, 0, 'Không xếp email BROADCAST riêng');
+  assert.equal(Q.Repo.outbox.all().filter((r) => r.kind === 'BROADCAST').length, 0);
 
-  const rows = Q.Repo.outbox.all().filter((r) => r.kind === 'BROADCAST');
-  assert.equal(rows.length, bc.emailsQueued);
-  assert.equal(rows.some((r) => r.recipient_email === C1), false);
-  const sample = rows[0];
-  assert.equal(sample.priority, 2);
-  assert.equal(sample.reply_to, KSV);
-  assert.ok(sample.sender_name.includes('(QLCV CBTD)'));
-  assert.ok(sample.text_body.includes('Họp giao ban <b>khẩn</b> lúc 14h00'));
-  assert.ok(sample.text_body.includes('Mail được gửi từ Hệ thống QLCV CBTD'));
-  assert.ok(sample.text_body.includes('https://qlcv.example.com/#/notifications'));
-  assert.ok(sample.html_body.includes('https://qlcv.example.com/#/notifications'));
-  assert.ok(sample.html_body.includes('&lt;b&gt;khẩn&lt;/b&gt;'));
-  assert.equal(sample.html_body.includes('<b>khẩn</b>'), false);
-
-  Q.Env.setQuotaLeft(50);
-  const dRes = Q.MailService.dispatch({ ignoreTimeLimit: true });
-  assert.equal(dRes.sent, bc.emailsQueued);
-  const sentMail = Q.Dev.outbox().emails[0];
-  assert.equal(sentMail.replyTo, KSV);
-  assert.equal(sentMail.name, sample.sender_name);
-
-  // Giải pháp 2 & 3: sau khi SENT xóa trắng html_body/text_body; task.list & task.get trả kèm mailStatus
-  const afterRow = Q.Repo.outbox.find(sample.msg_id);
-  assert.equal(afterRow.status, 'SENT');
-  assert.equal(afterRow.html_body, '');
-  assert.equal(afterRow.text_body, '');
+  // buildDigest gộp unit_broadcast vào DIGEST sáng hôm sau và vẫn tôn trọng opt-out của C1
+  const dig = Q.MailService.buildDigest({ force: true });
+  assert.ok(dig.queued >= 1);
+  const digRows = Q.Repo.outbox.all().filter((r) => r.kind === 'DIGEST');
+  assert.equal(digRows.some((r) => r.recipient_email === C1), false);
+  const c2Dig = digRows.find((r) => r.recipient_email === C2);
+  assert.ok(c2Dig);
+  assert.ok(c2Dig.text_body.includes('Họp giao ban <b>khẩn</b> lúc 14h00'));
+  assert.ok(c2Dig.html_body.includes('&lt;b&gt;khẩn&lt;/b&gt;'));
 
   const t3 = ok(call(KSV, 'task.create', { customerId: 'CUS-001', title: 'Việc kiểm tra mailStatus', priority: 'normal', dueAt: dueIn(3), primaryUserId: 'USR-005' })).task;
   const listRes = ok(call(KSV, 'task.list', { pageSize: 50, includeMail: true }));
@@ -778,7 +761,7 @@ test('Email Thông báo nhóm (BROADCAST): nội dung đầy đủ, sender_name/
 
 test('Admin Lưu trữ & Xóa EmailOutbox (Lựa chọn A): phân quyền, bắt buộc xuất file, chỉ xóa SENT/CANCELLED, giữ PENDING', () => {
   const { Q, call } = fresh();
-  ok(call(KSV, 'notification.broadcastUnit', { message: 'Thông báo cần gửi' }));
+  ok(call(KSV, 'task.create', { customerId: 'CUS-001', title: 'Việc đầu cần gửi mail', priority: 'normal', dueAt: dueIn(2), primaryUserId: 'USR-005' }));
   Q.Env.setQuotaLeft(50);
   const d1 = Q.MailService.dispatch({ ignoreTimeLimit: true });
   assert.ok(d1.sent >= 1);
@@ -1139,8 +1122,11 @@ test('InactivityService: cảnh báo 7 ngày (bỏ qua optout), khóa 30 ngày �
     const tByKsv = ok(call(KSV, 'task.create', { customerId: 'CUS-001', title: 'Việc KSV giao', priority: 'normal', dueAt: '2026-12-30', primaryUserId: 'USR-004' })).task;
     const tSelf = ok(call(C1, 'task.create', { customerId: 'CUS-001', title: 'Việc CBTD tự tạo', priority: 'normal', dueAt: '2026-12-30', primaryUserId: 'USR-004' })).task;
     ok(call(KSV, 'task.setCollaborator', { taskId: tSelf.taskId, userId: 'USR-005' }));
+    // Bật email_optout cho C1: cảnh báo 7 ngày tôn trọng opt-out (không gửi cho C1, vẫn gửi cho KSV chưa opt-out)
     ok(call(C1, 'user.updateNotify', { emailOptOut: true }));
-    ok(call(KSV, 'user.updateNotify', { emailOptOut: true }));
+    // Tạo thêm KSV thứ 2 (mã K2) và đổi mã KSV chính thành P1K1 để kiểm chứng chỉ K1 nhận danh sách đơn vị
+    ok(call(ADMIN, 'user.update', { userId: 'USR-003', employeeCode: 'P1K1' }));
+    const ksv2 = ok(call(ADMIN, 'user.create', { email: 'ksv02@example.com', employeeCode: 'P1K2', fullName: 'KSV Hai', orgUnit: 'DV-THU-NGHIEM', roleId: 'ROL-KSV' })).user;
 
     // Tất cả đăng nhập ngày 2026-10-14
     ok(call(C1, 'login.record', { source: 'web' }, 'rq-inact-l1'));
@@ -1148,13 +1134,15 @@ test('InactivityService: cảnh báo 7 ngày (bỏ qua optout), khóa 30 ngày �
     ok(call(ADMIN, 'login.record', { source: 'web' }, 'rq-inact-la'));
     ok(call(KSV, 'login.record', { source: 'web' }, 'rq-inact-lk'));
     ok(call(BGD, 'login.record', { source: 'web' }, 'rq-inact-lb'));
+    ok(call('ksv02@example.com', 'login.record', { source: 'web' }, 'rq-inact-lk2'));
 
-    // Tiến 8 ngày (2026-10-22): C2, ADMIN, KSV, BGD có đăng nhập ngày 2026-10-21; chỉ C1 không đăng nhập 8 ngày
+    // Tiến 8 ngày (2026-10-22): C2, ADMIN, KSV, BGD, ksv02 có đăng nhập ngày 2026-10-21; chỉ C1 không đăng nhập 8 ngày
     curMs = Date.parse('2026-10-21T01:00:00Z');
     ok(call(C2, 'login.record', { source: 'web' }, 'rq-inact-l2a'));
     ok(call(ADMIN, 'login.record', { source: 'web' }, 'rq-inact-laa'));
     ok(call(KSV, 'login.record', { source: 'web' }, 'rq-inact-lka'));
     ok(call(BGD, 'login.record', { source: 'web' }, 'rq-inact-lba'));
+    ok(call('ksv02@example.com', 'login.record', { source: 'web' }, 'rq-inact-lk2a'));
     curMs = Date.parse('2026-10-22T00:35:00Z');
 
     // Dry-run không khóa hay xếp mail
@@ -1163,22 +1151,30 @@ test('InactivityService: cảnh báo 7 ngày (bỏ qua optout), khóa 30 ngày �
     assert.ok(dry.warned.some((w) => w.userId === 'USR-004' && w.milestone === 7));
     assert.equal(Q.Repo.outbox.all().filter((m) => m.kind === 'INACT_WARN').length, 0);
 
-    // Chạy thật mốc 7 ngày -> gửi email cho C1 (dù optout) và KSV cùng đơn vị (dù optout), chạy lại cùng ngày không trùng
+    // Chạy thật mốc 7 ngày -> C1 đang opt-out nên không gửi C1; chỉ gửi KSV mã K1 (KSV), không gửi K2; tối đa 1 thư/người/ngày
     const r7 = Q.InactivityService.run();
     assert.ok(r7.warned.some((w) => w.userId === 'USR-004' && w.milestone === 7 && w.queued));
     const warnMails = Q.Repo.outbox.all().filter((m) => m.kind === 'INACT_WARN');
-    assert.ok(warnMails.some((m) => m.recipient_email === C1));
+    assert.equal(warnMails.some((m) => m.recipient_email === C1), false, 'INACT_WARN phải tôn trọng opt-out');
     assert.ok(warnMails.some((m) => m.recipient_email === KSV));
+    assert.equal(warnMails.some((m) => m.recipient_email === 'ksv02@example.com'), false, 'Chỉ KSV đuôi K1 nhận danh sách');
+    assert.equal(warnMails[0].priority, 3);
     assert.equal(warnMails[0].not_before, '2026-10-22T01:05:00Z');
-    const r7dup = Q.InactivityService.run();
-    assert.equal(Q.Repo.outbox.all().filter((m) => m.kind === 'INACT_WARN').length, warnMails.length);
-    assert.ok(r7dup.warned.some((w) => w.userId === 'USR-004' && !w.queued));
 
-    // Tiến tới 2026-11-25 (C1: 42 ngày, ADMIN: 35 ngày nhưng là Admin cuối cùng -> được giữ; C2/KSV/BGD login lại ngày 2026-11-20)
+    // Khi KSV nhận DIGEST buổi sáng, cảnh báo INACT_WARN được gộp vào DIGEST và hủy thư rời (tối đa 1 thư)
+    Q.MailService.buildDigest({ force: true });
+    const ksvDig = Q.Repo.outbox.all().find((m) => m.kind === 'DIGEST' && m.recipient_email === KSV);
+    assert.ok(ksvDig && ksvDig.text_body.includes('CẢNH BÁO ĐĂNG NHẬP'));
+    const ksvWarnAfterDig = Q.Repo.outbox.all().find((m) => m.kind === 'INACT_WARN' && m.recipient_email === KSV);
+    assert.equal(ksvWarnAfterDig.status, 'CANCELLED');
+    assert.equal(ksvWarnAfterDig.last_error, 'MERGED_INTO_DIGEST');
+
+    // Tiến tới 2026-11-25 (C1: 42 ngày, ADMIN: 35 ngày nhưng là Admin cuối cùng -> được giữ; C2/KSV/BGD/ksv02 login lại ngày 2026-11-20)
     curMs = Date.parse('2026-11-20T01:00:00Z');
     ok(call(C2, 'login.record', { source: 'web' }, 'rq-inact-l2b'));
     ok(call(KSV, 'login.record', { source: 'web' }, 'rq-inact-lkb'));
     ok(call(BGD, 'login.record', { source: 'web' }, 'rq-inact-lbb'));
+    ok(call('ksv02@example.com', 'login.record', { source: 'web' }, 'rq-inact-lk2b'));
     curMs = Date.parse('2026-11-25T00:35:00Z');
     const r30 = Q.InactivityService.run();
     assert.ok(r30.locked.some((l) => l.userId === 'USR-004' && l.reassignedCount >= 2));
@@ -1209,4 +1205,21 @@ test('InactivityService: cảnh báo 7 ngày (bỏ qua optout), khóa 30 ngày �
   } finally {
     Q.Env.now = origNow;
   }
+});
+
+test('Mail.pickBatch giới hạn tối đa 20 thư ưu tiên thấp/ngày và luôn gửi ASSIGN/REMIND trước', () => {
+  const { Q } = fresh();
+  const nowIso = '2026-10-13T01:05:00Z';
+  const rows = [];
+  for (let i = 1; i <= 25; i++) {
+    rows.push({ msg_id: 'MSG-LOW-' + i, kind: 'INACT_WARN', priority: 3, status: 'PENDING', attempts: 0, created_at: '2026-10-13T00:30:00Z' });
+  }
+  rows.push({ msg_id: 'MSG-ASN-1', kind: 'ASSIGN', priority: 2, status: 'PENDING', attempts: 0, created_at: '2026-10-13T00:40:00Z' });
+  rows.push({ msg_id: 'MSG-REM-1', kind: 'REMIND', priority: 2, status: 'PENDING', attempts: 0, created_at: '2026-10-13T00:41:00Z' });
+
+  const sel = Q.MailService.pickBatch(rows, 50, { batchSize: 30, maxAttempts: 3, lowCap: 20 }, nowIso);
+  assert.equal(sel.picked[0].msg_id, 'MSG-ASN-1');
+  assert.equal(sel.picked[1].msg_id, 'MSG-REM-1');
+  assert.equal(sel.picked.filter((r) => r.priority >= 3).length, 20);
+  assert.equal(sel.deferred.length, 5);
 });

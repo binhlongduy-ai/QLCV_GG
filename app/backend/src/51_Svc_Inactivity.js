@@ -1,12 +1,14 @@
 /**
  * Tác vụ kiểm tra không đăng nhập hằng ngày:
- * - Cảnh báo mỗi 7 ngày (7, 14, 21, 28 ngày) qua email tới User và toàn bộ KSV cùng đơn vị (bỏ qua email_optout).
+ * - Cảnh báo mỗi 7 ngày (7, 14, 21, 28 ngày): tôn trọng email_optout, chỉ gửi danh sách đơn vị cho 1 KSV mã đuôi K1.
  * - Khóa tài khoản chạm mốc >= 30 ngày (status = 'inactive', bảo vệ Admin cuối cùng), đẩy việc đang mở về Người giao việc
- *   (hoặc người phối hợp / KSV cùng đơn vị), và gửi thông báo in-app + email tới User bị khóa, KSV cùng đơn vị, Admin và BGD.
+ *   (hoặc người phối hợp / KSV cùng đơn vị), gửi thông báo in-app + email quản trị (bỏ qua email_optout) tới User bị khóa,
+ *   KSV K1 cùng đơn vị, Admin và BGD.
+ * - Gộp tối đa 1 thư cảnh báo / người nhận / ngày (priority = 3, nhúng vào DIGEST nếu người đó có DIGEST sáng).
  */
 (function (Q) {
   'use strict';
-  var U = Q.Util, P = Q.Policy, D = Q.Domain;
+  var U = Q.Util, D = Q.Domain;
 
   var Inactivity = Q.InactivityService = {};
   var WARN_STEP_DAYS = 7;
@@ -16,6 +18,10 @@
   function esc(s) {
     return String(s === null || s === undefined ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function isOptOut(u) {
+    return u && String(u.email_optout || '').toUpperCase() === 'Y';
   }
 
   function vnYmdOf(iso) {
@@ -44,57 +50,48 @@
     return String(a) >= String(b) ? a : b;
   }
 
-  function formatWarnUserEmail(u, days, milestone, appUrl) {
-    var subject = '[QLCV] Cảnh báo ' + milestone + ' ngày chưa đăng nhập hệ thống';
-    var linkHtml = appUrl ? '<p><a href="' + esc(appUrl) + '">Đăng nhập QLCV CBTD</a></p>' : '';
-    var html = '<p>Kính gửi <b>' + esc(u.full_name) + '</b> (' + esc(u.employee_code) + '),</p>' +
-      '<p>Hệ thống ghi nhận tài khoản của bạn đã <b>' + days + ' ngày</b> chưa đăng nhập.</p>' +
-      '<p>Vui lòng đăng nhập để tiếp tục sử dụng. Nếu không đăng nhập đủ <b>' + LOCK_DAYS + ' ngày</b>, tài khoản sẽ tự động bị khóa và công việc đang mở sẽ được chuyển giao.</p>' +
-      linkHtml;
-    var text = 'Kinh gui ' + u.full_name + ',\nTai khoan cua ban da ' + days + ' ngay chua dang nhap he thong QLCV CBTD. Neu du ' + LOCK_DAYS + ' ngay khong dang nhap, tai khoan se tu dong bi khoa.' + (appUrl ? '\nDang nhap: ' + appUrl : '');
-    return { subject: subject, html: html, text: text };
-  }
+  /** Hợp nhất toàn bộ phần cá nhân + đơn vị của một người nhận thành đúng 1 thư/ngày. */
+  function formatConsolidatedEmail(bucket, appUrl) {
+    var u = bucket.user;
+    var hasLock = !!bucket.personalLock || bucket.mgrLocks.length > 0;
+    var subject = hasLock
+      ? '[QLCV] Thông báo khóa tài khoản quá hạn ' + LOCK_DAYS + ' ngày & cảnh báo đăng nhập'
+      : '[QLCV] Cảnh báo không đăng nhập định kỳ';
 
-  function formatWarnKsvEmail(ksv, unit, rows, appUrl) {
-    var subject = '[QLCV] Cảnh báo nhân sự ' + (unit || 'đơn vị') + ' chưa đăng nhập (' + rows.length + ' tài khoản)';
-    var lis = rows.map(function (r) {
-      return '<li><b>' + esc(r.user.full_name) + '</b> (' + esc(r.user.employee_code) + '): ' + r.days + ' ngày (mốc ' + r.milestone + ' ngày)</li>';
-    }).join('');
-    var html = '<p>Kính gửi <b>' + esc(ksv.full_name) + '</b>,</p>' +
-      '<p>Các tài khoản sau thuộc đơn vị <b>' + esc(unit || '—') + '</b> đã quá hạn đăng nhập định kỳ:</p><ul>' + lis + '</ul>' +
-      '<p>Tài khoản chạm mốc ' + LOCK_DAYS + ' ngày không đăng nhập sẽ tự động bị khóa.</p>' +
-      (appUrl ? '<p><a href="' + esc(appUrl) + '">Mở QLCV CBTD</a></p>' : '');
-    var text = 'Kinh gui ' + ksv.full_name + ',\nNhan su don vi ' + (unit || '') + ' chua dang nhap:\n' +
-      rows.map(function (r) { return '- ' + r.user.full_name + ' (' + r.user.employee_code + '): ' + r.days + ' ngay'; }).join('\n');
-    return { subject: subject, html: html, text: text };
-  }
+    var htmlParts = ['<p>Kính gửi <b>' + esc(u.full_name) + '</b> (' + esc(u.employee_code) + '),</p>'];
+    var textParts = ['Kính gửi ' + u.full_name + ' (' + u.employee_code + '),'];
 
-  function formatLockUserEmail(u, days, appUrl) {
-    var subject = '[QLCV] Tài khoản của bạn đã bị khóa do ' + LOCK_DAYS + ' ngày không đăng nhập';
-    var html = '<p>Kính gửi <b>' + esc(u.full_name) + '</b> (' + esc(u.employee_code) + '),</p>' +
-      '<p>Do không đăng nhập hệ thống trong <b>' + days + ' ngày</b> (vượt ngưỡng ' + LOCK_DAYS + ' ngày), tài khoản của bạn đã tự động chuyển sang trạng thái <b>vô hiệu hóa (khóa)</b>.</p>' +
-      '<p>Các công việc đang mở của bạn đã được chuyển giao lại cho Người giao việc / KSV đơn vị. Vui lòng liên hệ Quản trị viên (Admin) khi cần mở khóa lại.</p>' +
-      (appUrl ? '<p><a href="' + esc(appUrl) + '">QLCV CBTD</a></p>' : '');
-    var text = 'Kinh gui ' + u.full_name + ',\nTai khoan cua ban da bi khoa do ' + days + ' ngay khong dang nhap. Cong viec dang mo da duoc chuyen giao. Lien he Admin de mo khoa.';
-    return { subject: subject, html: html, text: text };
-  }
+    if (bucket.personalLock) {
+      htmlParts.push('<p>Tài khoản của bạn đã tự động <b>khóa (vô hiệu hóa)</b> do ' + bucket.personalLock.days + ' ngày không đăng nhập. Công việc đang mở đã được chuyển giao lại; vui lòng liên hệ Admin để mở khóa.</p>');
+      textParts.push('Tài khoản của bạn đã bị khóa do ' + bucket.personalLock.days + ' ngày không đăng nhập.');
+    } else if (bucket.personalWarn) {
+      var pw = bucket.personalWarn;
+      htmlParts.push('<p>Tài khoản của bạn đã <b>' + pw.days + ' ngày</b> chưa đăng nhập (mốc ' + pw.milestone + ' ngày). Nếu đủ ' + LOCK_DAYS + ' ngày không đăng nhập, tài khoản sẽ tự động bị khóa.</p>');
+      textParts.push('Tài khoản của bạn đã ' + pw.days + ' ngày chưa đăng nhập (mốc ' + pw.milestone + ' ngày).');
+    }
 
-  function formatLockManagerEmail(rec, lockedEntries, appUrl) {
-    var subject = '[QLCV] Thông báo khóa ' + lockedEntries.length + ' tài khoản quá hạn ' + LOCK_DAYS + ' ngày không đăng nhập';
-    var lis = lockedEntries.map(function (e) {
-      var u = e.user;
-      var note = 'đã chuyển giao ' + e.reassignedCount + ' việc mở';
-      if (e.unassignedCount > 0) note += ', còn ' + e.unassignedCount + ' việc chưa có người nhận thay thế';
-      return '<li><b>' + esc(u.full_name) + '</b> (' + esc(u.employee_code) + ' · ' + esc(u.org_unit || '—') + '): ' + e.days + ' ngày không đăng nhập — ' + note + '</li>';
-    }).join('');
-    var html = '<p>Kính gửi <b>' + esc(rec.full_name) + '</b>,</p>' +
-      '<p>Hệ thống vừa tự động khóa các tài khoản sau do không đăng nhập từ ' + LOCK_DAYS + ' ngày trở lên:</p><ul>' + lis + '</ul>' +
-      (appUrl ? '<p><a href="' + esc(appUrl) + '">Mở QLCV CBTD</a></p>' : '');
-    var text = 'Kinh gui ' + rec.full_name + ',\nHe thong da khoa cac tai khoan:\n' +
-      lockedEntries.map(function (e) {
-        return '- ' + e.user.full_name + ' (' + e.user.employee_code + ', ' + (e.user.org_unit || '-') + '): ' + e.days + ' ngay, chuyen giao ' + e.reassignedCount + ' viec';
-      }).join('\n');
-    return { subject: subject, html: html, text: text };
+    if (bucket.unitWarns.length) {
+      htmlParts.push('<p><b>Danh sách nhân sự đơn vị chưa đăng nhập định kỳ:</b></p><ul>' +
+        bucket.unitWarns.map(function (r) {
+          return '<li><b>' + esc(r.user.full_name) + '</b> (' + esc(r.user.employee_code) + '): ' + r.days + ' ngày (mốc ' + r.milestone + ' ngày)</li>';
+        }).join('') + '</ul>');
+      textParts.push('Nhân sự đơn vị chưa đăng nhập: ' + bucket.unitWarns.map(function (r) {
+        return r.user.full_name + ' (' + r.days + ' ngày)';
+      }).join(', '));
+    }
+
+    if (bucket.mgrLocks.length) {
+      htmlParts.push('<p><b>Danh sách tài khoản đã bị khóa (' + LOCK_DAYS + ' ngày không đăng nhập):</b></p><ul>' +
+        bucket.mgrLocks.map(function (e) {
+          return '<li><b>' + esc(e.user.full_name) + '</b> (' + esc(e.user.employee_code) + ' · ' + esc(e.user.org_unit || '—') + '): ' + e.days + ' ngày — chuyển giao ' + e.reassignedCount + ' việc mở</li>';
+        }).join('') + '</ul>');
+      textParts.push('Tài khoản đã bị khóa: ' + bucket.mgrLocks.map(function (e) {
+        return e.user.full_name + ' (' + e.days + ' ngày, chuyển giao ' + e.reassignedCount + ' việc)';
+      }).join(', '));
+    }
+
+    if (appUrl) htmlParts.push('<p><a href="' + esc(appUrl) + '">Mở QLCV CBTD</a></p>');
+    return { subject: subject, html: htmlParts.join(''), text: textParts.join('\n') };
   }
 
   /**
@@ -115,7 +112,6 @@
         var appUrl = (Q.Env.prop('APP_URL') || '').trim();
         var sysCtx = { user: { user_id: 'SYSTEM', full_name: 'Hệ thống', email: 'system@qlcv.local' }, role: 'Admin' };
 
-        // 1) Tổng hợp mốc đăng nhập thành công gần nhất và mốc mở khóa thủ công gần nhất
         var lastLoginByUser = {};
         Q.Repo.loginLogs.all().forEach(function (r) {
           if (r.status === 'success' && r.user_id && r.created_at) {
@@ -123,9 +119,12 @@
           }
         });
         var lastUnlockByUser = {};
+        var warnedKeys = {};
         Q.Repo.audit.all().forEach(function (a) {
           if (a.action === 'user.unlock' && a.entity_id && a.created_at) {
             lastUnlockByUser[a.entity_id] = maxIso(lastUnlockByUser[a.entity_id], a.created_at);
+          } else if (a.action === 'user.inactivity_warn' && a.request_or_event_key) {
+            warnedKeys[a.request_or_event_key] = true;
           }
         });
         var existingOutboxKeys = {};
@@ -157,6 +156,15 @@
           if (!orgUnit) return [];
           return activeKsvsByUnit[String(orgUnit).trim().toLowerCase()] || [];
         }
+        /** Chỉ lấy 1 KSV đại diện đơn vị (mã đuôi K1, fallback KSV đầu tiên theo user_id). */
+        function leadKsvForUnit(orgUnit) {
+          var list = ksvsForUnit(orgUnit);
+          if (!list.length) return null;
+          for (var i = 0; i < list.length; i++) {
+            if (/k1$/i.test(String(list[i].employee_code || '').trim())) return list[i];
+          }
+          return list[0];
+        }
         function isEligiblePrimary(u) {
           if (!u || u.status !== 'active') return false;
           var rc = rolesById[u.role_id] || '';
@@ -167,7 +175,16 @@
         var tasksById = {};
         openTasks.forEach(function (t) { tasksById[t.task_id] = t; });
 
-        var warned = [], ksvWarnBuckets = {}, locked = [], skippedAdmins = [];
+        var alertsByUser = {};
+        function ensureAlert(u) {
+          if (!u || !u.user_id) return null;
+          if (!alertsByUser[u.user_id]) {
+            alertsByUser[u.user_id] = { user: u, personalWarn: null, personalLock: null, unitWarns: [], mgrLocks: [], seenLock: {} };
+          }
+          return alertsByUser[u.user_id];
+        }
+
+        var warned = [], locked = [], skippedAdmins = [];
 
         activeUsers.forEach(function (u) {
           var roleCode = rolesById[u.role_id] || '';
@@ -178,25 +195,21 @@
 
           if (days < LOCK_DAYS) {
             var milestone = Math.floor(days / WARN_STEP_DAYS) * WARN_STEP_DAYS;
-            var warnKey = 'INACT_WARN|' + u.user_id + '|' + anchorYmd + '|' + milestone;
-            var isNewWarn = !existingOutboxKeys[warnKey];
+            var warnEvtKey = 'evt-inact-warn-' + u.user_id + '-' + anchorYmd + '-' + milestone;
+            var isNewWarn = !warnedKeys[warnEvtKey];
             warned.push({ userId: u.user_id, email: u.email, days: days, milestone: milestone, queued: isNewWarn });
+            if (!isNewWarn) return;
 
-            var uEmail = validEmail(u);
-            if (isNewWarn && uEmail && Q.MailService) {
-              var wMsg = formatWarnUserEmail(u, days, milestone, appUrl);
-              Q.MailService.enqueue([{
-                dedupeKey: warnKey, kind: 'INACT_WARN', priority: 2, taskId: '',
-                to: uEmail, subject: wMsg.subject, html: wMsg.html, text: wMsg.text, notBefore: notBefore
-              }]);
-              existingOutboxKeys[warnKey] = true;
+            warnedKeys[warnEvtKey] = true;
+            Q.Audit.log(sysCtx, 'user.inactivity_warn', 'User', u.user_id, warnEvtKey);
+
+            // Tôn trọng email_optout cho cảnh báo 7 ngày
+            if (!isOptOut(u)) {
+              ensureAlert(u).personalWarn = { days: days, milestone: milestone, anchorYmd: anchorYmd };
             }
-            if (isNewWarn && u.org_unit) {
-              ksvsForUnit(u.org_unit).forEach(function (ksv) {
-                if (ksv.user_id === u.user_id) return;
-                if (!ksvWarnBuckets[ksv.user_id]) ksvWarnBuckets[ksv.user_id] = { ksv: ksv, unit: u.org_unit, rows: [] };
-                ksvWarnBuckets[ksv.user_id].rows.push({ user: u, days: days, milestone: milestone });
-              });
+            var leadKsv = leadKsvForUnit(u.org_unit);
+            if (leadKsv && leadKsv.user_id !== u.user_id && !isOptOut(leadKsv)) {
+              ensureAlert(leadKsv).unitWarns.push({ user: u, days: days, milestone: milestone });
             }
             return;
           }
@@ -208,15 +221,12 @@
           }
           if (roleCode === 'Admin') activeAdminCount--;
 
-          // Khóa tài khoản + ghi xuyên UserCache + AuditLogs
           var up = Q.Repo.users.update(u.user_id, { status: 'inactive', updated_at: nowIso });
           Q.UserCache.put(up);
           Q.Audit.log(sysCtx, 'user.auto_deactivate', 'User', u.user_id, 'evt-inact-lock-' + u.user_id + '-' + today);
 
-          // Chuyển giao công việc đang mở của user bị khóa
           var reassignedCount = 0, unassignedCount = 0;
-          var myAssigns = Q.Repo.assignments.activeForUser(u.user_id);
-          myAssigns.forEach(function (a) {
+          Q.Repo.assignments.activeForUser(u.user_id).forEach(function (a) {
             var task = tasksById[a.task_id];
             if (!task) return;
             if (a.assignment_role === 'collaborator') {
@@ -252,42 +262,13 @@
             }
           });
 
-          // Email thông báo cho chính User bị khóa (bỏ qua email_optout)
-          var lockEmail = validEmail(u);
-          if (lockEmail && Q.MailService) {
-            var luMsg = formatLockUserEmail(u, days, appUrl);
-            Q.MailService.enqueue([{
-              dedupeKey: 'INACT_LOCK_USER|' + u.user_id + '|' + today, kind: 'INACT_LOCK', priority: 2, taskId: '',
-              to: lockEmail, subject: luMsg.subject, html: luMsg.html, text: luMsg.text, notBefore: notBefore
-            }]);
-          }
-
+          // Cảnh báo quản trị (khóa 30 ngày): bỏ qua email_optout cho User bị khóa
+          ensureAlert(up).personalLock = { days: days };
           locked.push({ user: up, days: days, reassignedCount: reassignedCount, unassignedCount: unassignedCount });
         });
 
-        // Gửi email tổng hợp cảnh báo 7 ngày cho từng KSV trong đơn vị
-        Object.keys(ksvWarnBuckets).forEach(function (ksvId) {
-          var b = ksvWarnBuckets[ksvId];
-          var em = validEmail(b.ksv);
-          if (!em || !b.rows.length || !Q.MailService) return;
-          var km = formatWarnKsvEmail(b.ksv, b.unit, b.rows, appUrl);
-          Q.MailService.enqueue([{
-            dedupeKey: 'INACT_WARN_KSV|' + ksvId + '|' + today, kind: 'INACT_WARN', priority: 2, taskId: '',
-            to: em, subject: km.subject, html: km.html, text: km.text, notBefore: notBefore
-          }]);
-        });
-
-        // Gửi thông báo in-app + email tổng hợp khi có user bị khóa 30 ngày tới KSV cùng đơn vị, Admin và BGD
+        // Khóa 30 ngày: thông báo in-app tới KSV cùng đơn vị, Admin, BGD; email quản trị tới KSV K1, Admin, BGD (bỏ qua opt-out)
         if (locked.length) {
-          var mgrBuckets = {};
-          function addMgr(rec, entry) {
-            if (!rec || rec.status !== 'active' || rec.user_id === entry.user.user_id) return;
-            if (!mgrBuckets[rec.user_id]) mgrBuckets[rec.user_id] = { user: rec, entries: [], seen: {} };
-            if (!mgrBuckets[rec.user_id].seen[entry.user.user_id]) {
-              mgrBuckets[rec.user_id].seen[entry.user.user_id] = true;
-              mgrBuckets[rec.user_id].entries.push(entry);
-            }
-          }
           locked.forEach(function (entry) {
             var u = entry.user;
             var notifRecs = {}, notifList = [];
@@ -295,23 +276,47 @@
               if (!r || r.status !== 'active' || r.user_id === u.user_id || notifRecs[r.user_id]) return;
               notifRecs[r.user_id] = true;
               notifList.push(r);
-              addMgr(r, entry);
             });
             var msg = 'Đã tự động khóa tài khoản ' + u.full_name + ' (' + u.employee_code + ') do ' + entry.days + ' ngày không đăng nhập; chuyển giao ' + entry.reassignedCount + ' việc mở.';
             notifList.forEach(function (r) { Q.Notify.send(r.user_id, 'user_auto_locked', u.user_id, msg); });
-          });
 
-          Object.keys(mgrBuckets).forEach(function (uid) {
-            var mb = mgrBuckets[uid];
-            var em = validEmail(mb.user);
-            if (!em || !mb.entries.length || !Q.MailService) return;
-            var lm = formatLockManagerEmail(mb.user, mb.entries, appUrl);
-            Q.MailService.enqueue([{
-              dedupeKey: 'INACT_LOCK_MGR|' + uid + '|' + today, kind: 'INACT_LOCK', priority: 2, taskId: '',
-              to: em, subject: lm.subject, html: lm.html, text: lm.text, notBefore: notBefore
-            }]);
+            var mailTargets = [];
+            var leadKsv = leadKsvForUnit(u.org_unit);
+            if (leadKsv) mailTargets.push(leadKsv);
+            mailTargets.concat(activeAdmins, activeBgds).forEach(function (r) {
+              if (!r || r.status !== 'active' || r.user_id === u.user_id) return;
+              var b = ensureAlert(r);
+              if (!b.seenLock[u.user_id]) {
+                b.seenLock[u.user_id] = true;
+                b.mgrLocks.push(entry);
+              }
+            });
           });
         }
+
+        // Xếp tối đa 1 thư/người nhận/ngày (priority = 3, nhúng vào DIGEST nếu có DIGEST buổi sáng)
+        Object.keys(alertsByUser).forEach(function (uid) {
+          var b = alertsByUser[uid];
+          if (!b.personalWarn && !b.personalLock && !b.unitWarns.length && !b.mgrLocks.length) return;
+          var em = validEmail(b.user);
+          if (!em || !Q.MailService) return;
+          var dedupeKey = 'INACT_DAILY|' + uid + '|' + today;
+          if (existingOutboxKeys[dedupeKey]) return;
+          var hasLock = !!b.personalLock || b.mgrLocks.length > 0;
+          var msg = formatConsolidatedEmail(b, appUrl);
+          Q.MailService.enqueue([{
+            dedupeKey: dedupeKey,
+            kind: hasLock ? 'INACT_LOCK' : 'INACT_WARN',
+            priority: 3,
+            taskId: '',
+            to: em,
+            subject: msg.subject,
+            html: msg.html,
+            text: msg.text,
+            notBefore: notBefore
+          }]);
+          existingOutboxKeys[dedupeKey] = true;
+        });
 
         if (dryRun) {
           Q.Repo.rollbackBatch();

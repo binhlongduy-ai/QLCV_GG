@@ -136,12 +136,14 @@
     if (d.overdue.length) parts.push(d.overdue.length + ' việc quá hạn');
     if (d.dueToday.length) parts.push(d.dueToday.length + ' đến hạn hôm nay');
     if (d.dueSoon.length) parts.push(d.dueSoon.length + ' sắp đến hạn');
+    if (d.broadcasts && d.broadcasts.length) parts.push(d.broadcasts.length + ' thông báo nhóm');
+    if (d.warnings && d.warnings.length) parts.push(d.warnings.length + ' cảnh báo');
     var dateVi = fmtDateVi(d.today);
     var subject = cleanOneLine('[QLCV] ' + dateVi + ': ' + parts.join(', '), 150);
     var listUrl = d.appUrl ? (d.appUrl + '/#/tasks') : '';
 
-    var text = ['Kính gửi Anh/Chị ' + (d.recipientName || '') + ',', '', 'Tổng hợp công việc cần lưu ý ngày ' + dateVi + ':'];
-    var blocks = '<p>Tổng hợp công việc cần lưu ý ngày <strong>' + escHtml(dateVi) + '</strong>:</p>';
+    var text = ['Kính gửi Anh/Chị ' + (d.recipientName || '') + ',', '', 'Tổng hợp thông tin cần lưu ý ngày ' + dateVi + ':'];
+    var blocks = '<p>Tổng hợp thông tin cần lưu ý ngày <strong>' + escHtml(dateVi) + '</strong>:</p>';
 
     function addSection(title, items, diffLabelFn) {
       if (!items.length) return;
@@ -172,6 +174,24 @@
     addSection('I. QUÁ HẠN', d.overdue, function (it) { return 'quá ' + Math.abs(it.diffDays) + ' ngày'; });
     addSection('II. ĐẾN HẠN HÔM NAY', d.dueToday, function () { return 'hôm nay'; });
     addSection('III. SẮP ĐẾN HẠN TRONG ' + (d.dueSoonDays || 2) + ' NGÀY', d.dueSoon, function (it) { return 'còn ' + it.diffDays + ' ngày'; });
+    if (d.broadcasts && d.broadcasts.length) {
+      text.push('', 'IV. THÔNG BÁO NHÓM MỚI (' + d.broadcasts.length + ')');
+      blocks += '<h4 style="margin:14px 0 6px;color:#1f4e79;">' + escHtml('IV. THÔNG BÁO NHÓM MỚI (' + d.broadcasts.length + ')') + '</h4><ul style="margin:4px 0 10px;padding-left:18px;font-size:13px;">';
+      d.broadcasts.slice(0, 15).forEach(function (b) {
+        text.push('  - ' + b.message);
+        blocks += '<li style="margin:3px 0;">' + escHtml(b.message) + '</li>';
+      });
+      blocks += '</ul>';
+    }
+    if (d.warnings && d.warnings.length) {
+      text.push('', 'V. CẢNH BÁO ĐĂNG NHẬP & NHÂN SỰ');
+      blocks += '<h4 style="margin:14px 0 6px;color:#9a3412;">V. CẢNH BÁO ĐĂNG NHẬP & NHÂN SỰ</h4><ul style="margin:4px 0 10px;padding-left:18px;font-size:13px;">';
+      d.warnings.forEach(function (w) {
+        text.push('  - ' + w);
+        blocks += '<li style="margin:3px 0;">' + escHtml(w) + '</li>';
+      });
+      blocks += '</ul>';
+    }
     if (listUrl) text.push('', 'Mở danh sách công việc: ' + listUrl);
 
     return { subject: subject, text: text.join('\n'), html: wrapHtml('Tổng hợp công việc hằng ngày', d.recipientName, blocks, listUrl, 'Mở danh sách công việc') };
