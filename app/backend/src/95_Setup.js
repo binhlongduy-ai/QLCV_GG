@@ -419,12 +419,53 @@
       return { audit: auditRes, login: loginRes };
     });
   };
+
+  /** Chuyển các dòng AuditLogs cũ ghi nhận actor_user_id='SYSTEM' / 'system@qlcv.local' sang tài khoản qlcv.info@gmail.com. */
+  Setup.fixSystemAuditActor = function () {
+    return Q.Env.lock(function () {
+      Q.Repo.resetCache();
+      var sysEmail = String((Q.Env.prop && Q.Env.prop('TRIGGER_OWNER_EMAIL')) || 'qlcv.info@gmail.com').trim().toLowerCase() || 'qlcv.info@gmail.com';
+      var adminRoleId = Q.Repo.roles.idByCode('Admin');
+      var activeAdmins = Q.Repo.users.byRole(adminRoleId).filter(function (u) { return u.status === 'active'; });
+      var sysUser = Q.Repo.users.byEmail(sysEmail) || activeAdmins[0] || Q.Repo.users.all()[0];
+      if (!sysUser) throw new Error('Không tìm thấy tài khoản Users hợp lệ để gán actor_user_id.');
+
+      var ss = book();
+      var sh = ss.getSheetByName('AuditLogs');
+      if (!sh || sh.getLastRow() < 2) return { updated: 0, targetUserId: sysUser.user_id, email: sysEmail };
+      var cols = Q.Schema.cols('AuditLogs'), n = cols.length;
+      var uidIdx = cols.indexOf('actor_user_id'), emIdx = cols.indexOf('actor_email_snapshot');
+      var range = sh.getRange(2, 1, sh.getLastRow() - 1, n);
+      var vals = range.getValues();
+      var updated = 0;
+      vals.forEach(function (r) {
+        var uid = String(r[uidIdx] || '').trim();
+        var em = String(r[emIdx] || '').trim().toLowerCase();
+        if (uid === 'SYSTEM' || em === 'system@qlcv.local') {
+          r[uidIdx] = sysUser.user_id;
+          r[emIdx] = sysEmail;
+          updated++;
+        }
+      });
+      if (updated > 0) {
+        range.setValues(vals);
+        if (Q.SheetDriver && Q.SheetDriver.invalidate) Q.SheetDriver.invalidate('AuditLogs');
+      }
+      Q.Env.flush();
+      return { updated: updated, targetUserId: sysUser.user_id, email: sysEmail };
+    });
+  };
 })(QLCV);
 
 // ---- Hàm toàn cục để chọn trong trình soạn thảo / menu ----
 function bootstrapDatabase() { return QLCV.Setup.bootstrapDatabase(); }
 function seedDemoData() { return QLCV.Setup.seedDemoData(); }
 function checkIntegrity() { return QLCV.Setup.checkIntegrity(); }
+function fixSystemAuditActor() {
+  var r = QLCV.Setup.fixSystemAuditActor();
+  console.log('fixSystemAuditActor: ' + JSON.stringify(r));
+  return r;
+}
 function protectSheets() { return QLCV.Setup.protectSheets(); }
 function installTriggers() { return QLCV.Setup.installTriggers(); }
 function showConfig() { return QLCV.Setup.showConfig(); }

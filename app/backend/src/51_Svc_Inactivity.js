@@ -110,7 +110,6 @@
         var today = U.today();
         var notBefore = opts.immediateMail ? '' : (today + 'T01:05:00Z');
         var appUrl = (Q.Env.prop('APP_URL') || '').trim();
-        var sysCtx = { user: { user_id: 'SYSTEM', full_name: 'Hệ thống', email: 'system@qlcv.local' }, role: 'Admin' };
 
         var lastLoginByUser = {};
         Q.Repo.loginLogs.all().forEach(function (r) {
@@ -151,6 +150,16 @@
           activeKsvsByUnit[k].sort(function (a, b) { return a.user_id < b.user_id ? -1 : a.user_id > b.user_id ? 1 : 0; });
         });
         var activeAdminCount = activeAdmins.length;
+        var sysEmail = String((Q.Env.prop && Q.Env.prop('TRIGGER_OWNER_EMAIL')) || 'qlcv.info@gmail.com').trim().toLowerCase() || 'qlcv.info@gmail.com';
+        var sysUser = Q.Repo.users.byEmail(sysEmail) || activeAdmins[0] || allUsers[0];
+        var sysCtx = {
+          user: {
+            user_id: sysUser ? sysUser.user_id : 'USR-001',
+            full_name: sysUser ? sysUser.full_name : 'Hệ thống',
+            email: sysEmail
+          },
+          role: 'Admin'
+        };
 
         function ksvsForUnit(orgUnit) {
           if (!orgUnit) return [];
