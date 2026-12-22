@@ -455,6 +455,41 @@
       return { updated: updated, targetUserId: sysUser.user_id, email: sysEmail };
     });
   };
+
+  /** Xếp hàng & gửi ngay email WELCOME cho các user được tạo trong ngày hôm nay (giờ VN). */
+  Setup.sendWelcomeToday = function (targetYmd) {
+    var ymd = targetYmd || U.today();
+    var offsetMs = ((Q.Config && Q.Config.TZ_OFFSET_MIN) || 420) * 60000;
+    function toVnYmd(iso) {
+      var t = Date.parse(String(iso || ''));
+      return isNaN(t) ? String(iso || '').slice(0, 10) : new Date(t + offsetMs).toISOString().slice(0, 10);
+    }
+    var queuedUsers = [];
+    Q.Env.lock(function () {
+      Q.Repo.resetCache();
+      Q.Repo.beginBatch();
+      try {
+        var rolesById = {};
+        Q.Repo.roles.all().forEach(function (r) { rolesById[r.role_id] = r; });
+        var adminRoleId = Q.Repo.roles.idByCode('Admin');
+        var sysUser = Q.Repo.users.byRole(adminRoleId).filter(function (u) { return u.status === 'active'; })[0] || { full_name: 'Quản trị viên' };
+        var matched = Q.Repo.users.all().filter(function (u) {
+          return u.status === 'active' && toVnYmd(u.created_at) === ymd;
+        });
+        matched.forEach(function (u) {
+          var added = Q.MailService.enqueueWelcome({ user: sysUser }, u, rolesById[u.role_id] || null);
+          queuedUsers.push({ userId: u.user_id, email: u.email, fullName: u.full_name, queued: added });
+        });
+        Q.Repo.commitBatch();
+        Q.Env.flush();
+      } catch (e) {
+        Q.Repo.rollbackBatch();
+        throw e;
+      }
+    });
+    var dispatchRes = queuedUsers.length ? Q.MailService.dispatch() : { sent: 0, failed: 0, deferred: 0 };
+    return { date: ymd, users: queuedUsers, dispatch: dispatchRes };
+  };
 })(QLCV);
 
 // ---- Hàm toàn cục để chọn trong trình soạn thảo / menu ----
@@ -464,6 +499,11 @@ function checkIntegrity() { return QLCV.Setup.checkIntegrity(); }
 function fixSystemAuditActor() {
   var r = QLCV.Setup.fixSystemAuditActor();
   console.log('fixSystemAuditActor: ' + JSON.stringify(r));
+  return r;
+}
+function sendWelcomeToday() {
+  var r = QLCV.Setup.sendWelcomeToday();
+  console.log('sendWelcomeToday: ' + JSON.stringify(r));
   return r;
 }
 function protectSheets() { return QLCV.Setup.protectSheets(); }
