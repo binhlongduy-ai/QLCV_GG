@@ -1753,6 +1753,42 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     };
   };
 
+  /** Mẫu 6 – Thông báo cấp tài khoản mới (WELCOME). */
+  Ext.formatWelcomeEmail = function (d) {
+    var u = d.user;
+    var roleName = (d.role && d.role.name) ? d.role.name : ((d.role && d.role.code) || '—');
+    var creator = d.actor ? d.actor.full_name : 'Quản trị viên';
+    var loginUrl = d.appUrl ? String(d.appUrl).replace(/\/+$/, '') + '/' : '';
+    var subject = cleanOneLine('[QLCV] Thông báo cấp tài khoản sử dụng hệ thống QLCV_CBTD', 150);
+
+    var text = [
+      'Kính gửi Anh/Chị ' + (u.full_name || '') + ',',
+      '',
+      creator + ' vừa tạo tài khoản sử dụng hệ thống Quản lý công việc (QLCV_CBTD) cho Anh/Chị.',
+      'Email đăng nhập:  ' + u.email,
+      'Mã cán bộ:        ' + u.employee_code,
+      'Đơn vị:           ' + u.org_unit,
+      'Vai trò:          ' + roleName
+    ];
+    if (loginUrl) text.push('Link đăng nhập:   ' + loginUrl);
+    text.push('', 'Anh/Chị vui lòng mở link trên và bấm "Đăng nhập với Google" bằng đúng email ' + u.email + '.');
+
+    var block = '<p>' + escHtml(creator) + ' vừa tạo tài khoản sử dụng hệ thống <strong>QLCV_CBTD</strong> cho Anh/Chị.</p>' +
+      infoTableHtml([
+        ['Email đăng nhập', u.email],
+        ['Mã cán bộ', u.employee_code],
+        ['Đơn vị', u.org_unit],
+        ['Vai trò', roleName]
+      ]) +
+      '<p>Anh/Chị vui lòng truy cập hệ thống và bấm <strong>Đăng nhập với Google</strong> bằng đúng địa chỉ email trên.</p>';
+
+    return {
+      subject: subject,
+      text: text.join('\n'),
+      html: wrapHtml('Thông báo cấp tài khoản', u.full_name, block, loginUrl, 'Đăng nhập QLCV')
+    };
+  };
+
   function normPhone(tel) {
     var s = String(tel || '').replace(/[^\d+]/g, '');
     if (!s) return '';
@@ -3578,6 +3614,9 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
       org_unit: org, status: 'active', created_at: now, updated_at: now, unread_notifications: 0, phone: phone
     });
     Q.Audit.log(ctx, 'user.create', 'User', u.user_id, key);
+    if (Q.MailService && Q.MailService.enqueueWelcome) {
+      Q.MailService.enqueueWelcome(ctx, u, role);
+    }
     return { user: Q.Presenters.user(u, roleMap()), replayed: false };
   };
 
@@ -4476,6 +4515,28 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
     return Mail.enqueue([{
       dedupeKey: dedupeKey, kind: 'ASSIGN', priority: 2, taskId: task.task_id,
       to: email, subject: msg.subject, html: msg.html, text: msg.text
+    }]);
+  };
+
+  /** Xếp thư WELCOME kèm link đăng nhập cho tài khoản mới được tạo. */
+  Mail.enqueueWelcome = function (ctx, user, role) {
+    if (!user || !user.email) return 0;
+    var email = String(user.email).trim().toLowerCase();
+    var msg = Ext.formatWelcomeEmail({
+      user: user,
+      role: role || null,
+      actor: ctx && ctx.user ? ctx.user : null,
+      appUrl: cfgStr('APP_URL', '')
+    });
+    return Mail.enqueue([{
+      dedupeKey: 'WELCOME|' + user.user_id,
+      kind: 'WELCOME',
+      priority: 2,
+      taskId: '',
+      to: email,
+      subject: msg.subject,
+      html: msg.html,
+      text: msg.text
     }]);
   };
 
@@ -5899,7 +5960,7 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
 
     'user.options': { fn: Q.UserService.options },
     'user.list': { fn: Q.UserService.list },
-    'user.create': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.UserService.create },
+    'user.create': { write: true, tables: ['Users', 'AuditLogs', 'EmailOutbox'], fn: Q.UserService.create },
     'user.update': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.UserService.update },
     'user.updateNotify': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.MailService.updateNotify },
 

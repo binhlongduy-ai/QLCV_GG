@@ -99,6 +99,9 @@
       org_unit: org, status: 'active', created_at: now, updated_at: now, unread_notifications: 0, phone: phone
     });
     Q.Audit.log(ctx, 'user.create', 'User', u.user_id, key);
+    if (Q.MailService && Q.MailService.enqueueWelcome) {
+      Q.MailService.enqueueWelcome(ctx, u, role);
+    }
     return { user: Q.Presenters.user(u, roleMap()), replayed: false };
   };
 

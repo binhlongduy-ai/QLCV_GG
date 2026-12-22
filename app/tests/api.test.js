@@ -1404,3 +1404,31 @@ test('InactivityService.run: ghi AuditLogs với actor_user_id hợp lệ trong 
     Q.Env.now = origNow;
   }
 });
+
+test('user.create: xếp hàng 1 thư WELCOME kèm link đăng nhập APP_URL và không trùng khi replay', () => {
+  const { Q, call } = fresh();
+  const origProp = Q.Env.prop;
+  Q.Env.prop = (k) => (k === 'APP_URL' ? 'https://qlcv-cbtd.onrender.com' : origProp(k));
+  try {
+    const rid = 'rq-welcome-0001';
+    const r1 = ok(call(ADMIN, 'user.create', {
+      email: 'newbie.cbtd@example.com', employeeCode: 'CB-NEW1', fullName: 'Nguyễn Văn Mới',
+      orgUnit: 'KHCN', roleId: 'ROL-CBTD'
+    }, rid));
+    assert.equal(r1.replayed, false);
+    const r2 = ok(call(ADMIN, 'user.create', {
+      email: 'newbie.cbtd@example.com', employeeCode: 'CB-NEW1', fullName: 'Nguyễn Văn Mới',
+      orgUnit: 'KHCN', roleId: 'ROL-CBTD'
+    }, rid));
+    assert.equal(r2.replayed, true);
+
+    const welcomes = Q.Repo.outbox.all().filter((m) => m.kind === 'WELCOME' && m.recipient_email === 'newbie.cbtd@example.com');
+    assert.equal(welcomes.length, 1);
+    assert.equal(welcomes[0].priority, 2);
+    assert.equal(welcomes[0].status, 'PENDING');
+    assert.ok(welcomes[0].html_body.includes('https://qlcv-cbtd.onrender.com/'));
+    assert.ok(welcomes[0].text_body.includes('newbie.cbtd@example.com'));
+  } finally {
+    Q.Env.prop = origProp;
+  }
+});

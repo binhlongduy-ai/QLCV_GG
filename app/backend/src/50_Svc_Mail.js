@@ -103,6 +103,28 @@
     }]);
   };
 
+  /** Xếp thư WELCOME kèm link đăng nhập cho tài khoản mới được tạo. */
+  Mail.enqueueWelcome = function (ctx, user, role) {
+    if (!user || !user.email) return 0;
+    var email = String(user.email).trim().toLowerCase();
+    var msg = Ext.formatWelcomeEmail({
+      user: user,
+      role: role || null,
+      actor: ctx && ctx.user ? ctx.user : null,
+      appUrl: cfgStr('APP_URL', '')
+    });
+    return Mail.enqueue([{
+      dedupeKey: 'WELCOME|' + user.user_id,
+      kind: 'WELCOME',
+      priority: 2,
+      taskId: '',
+      to: email,
+      subject: msg.subject,
+      html: msg.html,
+      text: msg.text
+    }]);
+  };
+
   /** Xếp thư REMIND cho Phụ trách chính & Phối hợp; tối đa MAIL_REMIND_MAX_PER_DAY lần/việc/ngày. */
   Mail.enqueueRemind = function (ctx, task, recipients, note) {
     var today = U.today(), dayCompact = compactYmd(today);

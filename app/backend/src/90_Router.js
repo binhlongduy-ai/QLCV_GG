@@ -53,7 +53,7 @@
 
     'user.options': { fn: Q.UserService.options },
     'user.list': { fn: Q.UserService.list },
-    'user.create': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.UserService.create },
+    'user.create': { write: true, tables: ['Users', 'AuditLogs', 'EmailOutbox'], fn: Q.UserService.create },
     'user.update': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.UserService.update },
     'user.updateNotify': { write: true, tables: ['Users', 'AuditLogs'], fn: Q.MailService.updateNotify },
 
