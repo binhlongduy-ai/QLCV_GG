@@ -420,15 +420,16 @@
     });
   };
 
-  /** Chuyển các dòng AuditLogs cũ ghi nhận actor_user_id='SYSTEM' / 'system@qlcv.local' sang tài khoản qlcv.info@gmail.com. */
+  /** Chuyển các dòng AuditLogs cũ ghi nhận actor_user_id='SYSTEM' / 'system@qlcv.local' sang tài khoản TRIGGER_OWNER_EMAIL hoặc Admin. */
   Setup.fixSystemAuditActor = function () {
     return Q.Env.lock(function () {
       Q.Repo.resetCache();
-      var sysEmail = String((Q.Env.prop && Q.Env.prop('TRIGGER_OWNER_EMAIL')) || 'qlcv.info@gmail.com').trim().toLowerCase() || 'qlcv.info@gmail.com';
+      var propEmail = String((Q.Env.prop && Q.Env.prop('TRIGGER_OWNER_EMAIL')) || '').trim().toLowerCase();
       var adminRoleId = Q.Repo.roles.idByCode('Admin');
       var activeAdmins = Q.Repo.users.byRole(adminRoleId).filter(function (u) { return u.status === 'active'; });
-      var sysUser = Q.Repo.users.byEmail(sysEmail) || activeAdmins[0] || Q.Repo.users.all()[0];
+      var sysUser = (propEmail && Q.Repo.users.byEmail(propEmail)) || activeAdmins[0] || Q.Repo.users.all()[0];
       if (!sysUser) throw new Error('Không tìm thấy tài khoản Users hợp lệ để gán actor_user_id.');
+      var sysEmail = propEmail || sysUser.email;
 
       var ss = book();
       var sh = ss.getSheetByName('AuditLogs');

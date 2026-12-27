@@ -150,8 +150,9 @@
           activeKsvsByUnit[k].sort(function (a, b) { return a.user_id < b.user_id ? -1 : a.user_id > b.user_id ? 1 : 0; });
         });
         var activeAdminCount = activeAdmins.length;
-        var sysEmail = String((Q.Env.prop && Q.Env.prop('TRIGGER_OWNER_EMAIL')) || 'qlcv.info@gmail.com').trim().toLowerCase() || 'qlcv.info@gmail.com';
-        var sysUser = Q.Repo.users.byEmail(sysEmail) || activeAdmins[0] || allUsers[0];
+        var propEmail = String((Q.Env.prop && Q.Env.prop('TRIGGER_OWNER_EMAIL')) || '').trim().toLowerCase();
+        var sysUser = (propEmail && Q.Repo.users.byEmail(propEmail)) || activeAdmins[0] || allUsers[0];
+        var sysEmail = propEmail || (sysUser && sysUser.email) || 'system@qlcv.example';
         var sysCtx = {
           user: {
             user_id: sysUser ? sysUser.user_id : 'USR-001',

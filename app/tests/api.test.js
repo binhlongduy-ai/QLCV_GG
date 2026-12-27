@@ -1383,10 +1383,12 @@ test('F14 & G04: Mail.dispatch xả lô 5 thư và task.list / workingSet ưu ti
   }
 });
 
-test('InactivityService.run: ghi AuditLogs với actor_user_id hợp lệ trong Users và email qlcv.info@gmail.com (0 lỗi toàn vẹn)', () => {
+test('InactivityService.run: ghi AuditLogs với actor_user_id hợp lệ trong Users và TRIGGER_OWNER_EMAIL (0 lỗi toàn vẹn)', () => {
   const { Q, call } = fresh();
   const origNow = Q.Env.now;
+  const origProp = Q.Env.prop;
   Q.Env.now = () => new Date(Date.parse('2026-10-25T01:00:00Z'));
+  Q.Env.prop = (k) => (k === 'TRIGGER_OWNER_EMAIL' ? ADMIN : origProp(k));
   try {
     const res = Q.InactivityService.run({ dryRun: false });
     assert.equal(res.dryRun, false);
@@ -1394,7 +1396,7 @@ test('InactivityService.run: ghi AuditLogs với actor_user_id hợp lệ trong 
     const warns = Q.Repo.audit.all().filter((a) => a.action === 'user.inactivity_warn');
     assert.ok(warns.length >= 1);
     warns.forEach((a) => {
-      assert.equal(a.actor_email_snapshot, 'qlcv.info@gmail.com');
+      assert.equal(a.actor_email_snapshot, ADMIN);
       assert.notEqual(a.actor_user_id, 'SYSTEM');
       assert.ok(Q.Repo.users.find(a.actor_user_id));
     });
@@ -1402,6 +1404,7 @@ test('InactivityService.run: ghi AuditLogs với actor_user_id hợp lệ trong 
     assert.equal(integrity.issues.length, 0);
   } finally {
     Q.Env.now = origNow;
+    Q.Env.prop = origProp;
   }
 });
 
