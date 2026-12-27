@@ -1,6 +1,6 @@
 # Tài liệu Triển khai Hệ thống QLCV CBTD
 
-> Phiên bản hiện hành (20/12/2026): **Backend GAS `@49`** (`BUILD_ID: cb0b14f-20261212`) · **Frontend PWA `qlcv-v40`** (`sw.js`) · **Kiểm thử tự động `115/115 PASS`**
+> Phiên bản hiện hành (27/12/2026): **Backend GAS `@58`** (`BUILD_ID: perf-login-20261227`) · **Frontend PWA `qlcv-v45`** (`sw.js`) · **Kiểm thử tự động `125/125 PASS`**
 
 ---
 
@@ -8,10 +8,10 @@
 Chạy tại thư mục `app/`:
 ```bash
 node tools/build.js demo   # Sinh bundle demo cho frontend/demo/backend.bundle.js
-npm test                   # 13 tệp kiểm thử, 115 test case (API, Store, Driver, GAS runtime, Golden, Architecture...)
+npm test                   # 13 tệp kiểm thử, 125 test case (API, Store, Driver, GAS runtime, Golden, Architecture...)
 npm run serve              # Chạy thử cục bộ tại http://localhost:8080 (?demo=1)
 ```
-> **Nguyên tắc phát hành:** Không đẩy mã lên Live GAS hoặc GitHub/Render nếu `npm test` chưa đạt 100%.
+> **Nguyên tắc phát hành:** Không đẩy mã lên Live GAS hoặc GitHub/Render nếu `npm test` chưa đạt 100% hoặc chứa email thật (`gmail.com`, `agribank.com.vn`, `yahoo.com`, `outlook.com`) trong `app/`.
 
 ---
 
@@ -57,7 +57,7 @@ Mở Apps Script Editor (bằng tài khoản triển khai của hệ thống) v�
 | 6 | `checkInactiveUsers` | Hằng ngày `07:30` | Cảnh báo 7/14/21/28 ngày không đăng nhập; khóa mốc 30 ngày & chuyển giao việc mở (hẹn mail `08:05`) |
 | 7 | `buildDigest` | Hằng ngày `07:45` | Tạo email tổng hợp công việc sắp đến hạn/quá hạn cho cán bộ |
 | 8 | `dispatchMail` | Mỗi `5 phút` | Gửi email từ hàng đợi `EmailOutbox` theo lô (`MAIL_BATCH_SIZE = 20`) |
-| 9 | `keepWarm` | Mỗi `5 phút` | Giữ nóng Apps Script runtime, giảm cold start ban ngày |
+| 9 | `keepWarm` | Mỗi `5 phút` | Giữ nóng Apps Script runtime và tự xả `PerfLogs` (`Q.Perf.flush()`) khi buffer có dữ liệu |
 | 10 | `dailyHealth` | Hằng ngày `22:00` | Kiểm tra dung lượng cache, số dòng, lỗi, quota mail và ghi tab `SYS_HEALTH` |
 
 ### 1.4. Deploy / Cập nhật Web App Live
@@ -68,7 +68,7 @@ Mở Apps Script Editor (bằng tài khoản triển khai của hệ thống) v�
   clasp push --force
   clasp deploy --deploymentId <DEPLOYMENT_ID> --description "Mô tả phiên bản"
   ```
-  *(Deployment Live hiện tại: `AKfycbxbBvnhxtEGR_TOd2b7NIYCeUEPTJjRax4LatsSMyzXZtV3fKNr9cXtEWNZC9YXt2lX` — `@49`)*.
+  *(Deployment Live hiện tại: `AKfycbxbBvnhxtEGR_TOd2b7NIYCeUEPTJjRax4LatsSMyzXZtV3fKNr9cXtEWNZC9YXt2lX` — `@58`)*.
 
 ---
 
@@ -89,7 +89,7 @@ Cấu hình chuẩn khai báo sẵn trong [render.yaml](../render.yaml):
   - `GOOGLE_CLIENT_ID`: OAuth Web Client ID
   - `DEMO_MODE`: `false`
 - **Quy tắc phát hành Frontend (`sw.js`):**
-  - Luôn tăng `VERSION` trong `app/frontend/sw.js` (hiện tại `qlcv-v40`) mỗi khi sửa JS/CSS/HTML.
+  - Luôn tăng `VERSION` trong `app/frontend/sw.js` (hiện tại `qlcv-v45`) mỗi khi sửa JS/CSS/HTML.
   - `sw.js` tải đồng bộ `SHELL` với `{ cache: 'reload' }` và phục vụ `cacheFirst` cho JS/CSS/HTML (riêng `config.js` dùng `staleWhileRevalidate`), tránh lệch phiên bản giữa các ES Module.
 
 ---

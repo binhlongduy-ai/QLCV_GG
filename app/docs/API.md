@@ -32,7 +32,7 @@ Thành công: `{ "ok": true, "data": ..., "meta": { ... } }`. Lỗi: `{ "ok": fa
 | Action | Ghi | Quyền | Tham số chính |
 |---|:-:|---|---|
 | system.health | | không cần đăng nhập | – (trả `status`, `app`, `version`, `buildId`, `runtime`) |
-| auth.me | | đăng nhập | – (trả `user`, `role`, `permissions`, `startView`, `unreadNotifications`, `buildId`) |
+| auth.me | | đăng nhập | – (trả `user`, `role`, `permissions`, `lockedActions`, `startView`, `unreadNotifications`, `buildId`) |
 | app.bootstrap | | đăng nhập | – (trả gộp `me` + `initial` cho màn hình đầu theo vai trò) |
 | dashboard.get | | dashboard.view | – |
 | dashboard.director | | dashboard.view_director | – |
@@ -64,18 +64,18 @@ Thành công: `{ "ok": true, "data": ..., "meta": { ... } }`. Lỗi: `{ "ok": fa
 | notification.markAllRead | ✓ | notification.view | – |
 | notification.broadcastUnit | ✓ | KSV/BGD/Admin | orgUnit, title, message (gửi thông báo nhóm & email) |
 | notification.support | ✓ | đăng nhập | subject, message (gửi phản hồi/hỗ trợ tới Admin) |
-| user.options | | đăng nhập | roleCode, mode, primaryUserId (danh sách chọn người thực hiện) |
+| user.options | | đăng nhập | roleCode, mode, primaryUserId (danh sách chọn người thực hiện; CBTD `collaborator` giới hạn cùng `org_unit` + `Thẩm Định`, bỏ `phone`) |
 | user.list | | user.manage | q, roleId, status, orgUnit, page, pageSize |
-| user.create | ✓ | user.manage | email, employeeCode, fullName, roleId, orgUnit, phone |
+| user.create | ✓ | user.manage | email, employeeCode, fullName, roleId, orgUnit, phone (tự xếp hàng thư `WELCOME` kèm link đăng nhập) |
 | user.update | ✓ | user.manage | userId, fullName, orgUnit, employeeCode, roleId, status, phone |
 | user.updateNotify | ✓ | đăng nhập | emailOptout (bật/tắt nhận email thông báo cá nhân) |
-| mail.status | | task.view | taskIds (mảng ID công việc để xem trạng thái gửi email) |
-| mail.retry | ✓ | task.update | msgId (thử gửi lại email lỗi) |
+| mail.status | | task.view | taskIds (lọc theo `visibleTasks(ctx)` trước khi trả trạng thái gửi email) |
+| mail.retry | ✓ | `Admin` hoặc `task.update` | msgId (thư hệ thống không gắn `task_id` chỉ Admin được gửi lại; thư gắn việc kiểm tra quyền ghi việc) |
 | admin.mailStats | | user.manage | – (thống kê hàng đợi EmailOutbox & quota MailApp) |
 | admin.mailExport | | user.manage | – (xuất dữ liệu EmailOutbox) |
 | admin.mailClear | ✓ | user.manage | archiveToken (lưu trữ & xóa EmailOutbox đã xử lý; khóa trên Live) |
 | audit.list | | audit.view | actorUserId, action, entityId, from, to, page, pageSize |
-| audit.clear | ✓ | audit.view | exportConfirmed (xóa nhật ký cũ sau khi đã xuất file đối soát) |
+| audit.clear | ✓ | user.manage | – (server tự xuất CSV lên Drive `BACKUP_FOLDER_ID` trước khi xóa; từ chối nếu thiếu cấu hình/lỗi Drive) |
 | login.record | ✓ (`noLock`) | đăng nhập | source (`web`, `pwa`, `android-app`, `demo`) — ghi `LoginLogs` không qua `ScriptLock` |
 | login.list | | audit.view | q, roleCode, from, to, page, pageSize |
 | admin.integrity | | user.manage | – (trả thêm `tableCounts`, `warnings` khi vượt ngưỡng dòng) |

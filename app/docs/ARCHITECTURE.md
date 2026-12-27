@@ -15,7 +15,8 @@ Apps Script Web App  (doPost)             ← 1 endpoint duy nhất
                                                        Google Sheets (11 tab nghiệp vụ + 4 tab vận hành + Archive_*)
 ```
 
-- **Xác thực**: web app chạy "execute as me, access anyone"; danh tính chỉ lấy từ ID token Google, được máy chủ kiểm tra (aud = GOOGLE_CLIENT_ID, iss, email_verified, exp, tùy chọn hd = ALLOWED_DOMAIN). Email phải khớp một người dùng `active` trong tab Users. Token được cache ≤300 giây.
+- **Xác thực**: web app chạy "execute as me, access anyone"; danh tính chỉ lấy từ ID token Google, được máy chủ kiểm tra (aud = GOOGLE_CLIENT_ID, iss, email_verified, exp, tùy chọn hd = ALLOWED_DOMAIN). Email phải khớp một người dùng `active` trong tab Users. Token được cache ≤1.800 giây (30 phút, giới hạn theo `exp`).
+- **Tối ưu truy cập ban đầu (qlcv-v45)**: Frontend lưu boot snapshot (`qlcv_boot_v1:*`) ở `sessionStorage` + `localStorage` (hạn 24h, xóa khi đăng xuất/hết phiên) để dựng giao diện tức thì khi mở tab/PWA mới, tải trước `gsi/client` + `modulepreload`, làm ấm container GAS qua `doGet` (`system.health`) trên màn hình đăng nhập, và backend cache bảng theo phiên bản (`TABLE_CACHE_SEC = 1800s`).
 - **Phân quyền**: RBAC đọc từ dữ liệu `RolePermissions` (16 quyền gồm `data.restore` cho Admin/KSV, 4 vai trò). CBTD chỉ thấy công việc/khách hàng thuộc phân công đang hiệu lực. Giám đốc xác định qua `DIRECTOR_EMAILS` (cấp thêm `task.transfer`, `dashboard.view_director`).
 - **Ghi dữ liệu**: mọi action ghi bắt buộc `requestId` (8–64 ký tự `[A-Za-z0-9_-]`), chạy trong `LockService` và xác thực lại trong khóa; `requestId` đảm bảo idempotent (gửi lại không tạo bản ghi trùng).
 - **Một mã nguồn cho ba môi trường**: cùng lõi chạy trên GAS (SheetDriver), trong trình duyệt ở chế độ demo (MemoryDriver, lưu localStorage) và trong test Node. Muốn chuyển sang PostgreSQL chỉ cần thay Driver, giữ nguyên Services/Policy.
@@ -38,9 +39,9 @@ Giao tiếp (80, 90)  ──►  Ứng dụng / use case (40–48)  ──►  M
 
 | Lớp | Tệp | Trách nhiệm | Được phụ thuộc vào |
 |---|---|---|---|
-| Dùng chung | `00_Namespace`, `01_Util` | Config, enum, lược đồ bảng; lỗi nghiệp vụ, kiểm tra đầu vào, ngày giờ | — |
+| Dùng chung | `00_Namespace`, `01_Util` | Config, enum, lược đồ bảng; lỗi nghiệp vụ, kiểm tra đầu vào, ngày giờ, xuất CSV an toàn (`toCsvCell`/`buildCsv`) | — |
 | Miền | `20_Domain` | Quy tắc thuần: trễ hạn, khóa sửa công việc, R6/R8/R10, chống tự khóa Admin, mã hiển thị | Dùng chung |
-| Adapter dữ liệu | `22_Repositories` | Điểm DUY NHẤT chạm `Q.Store`; truy vấn theo nghiệp vụ (`Repo.assignments.activeForTask`…) | Store |
+| Adapter dữ liệu | `22_Repositories` | Điểm DUY NHẤT chạm `Q.Store`; truy vấn nghiệp vụ & hàng đợi `pendingCache` theo vòng đời batch (`deferCachePut`/`flushPendingCache`) | Store |
 | Quyền | `21_Access` | Xác thực người dùng (`Q.Auth`), cache hồ sơ người dùng ghi xuyên (`Q.UserCache`), RBAC và phạm vi bản ghi (`Q.Policy`) | Repo, Google token |
 | Adapter ra ngoài | `23_Presenters` | Bản ghi → DTO camelCase (hợp đồng API giữ nguyên) | Repo, Domain |
 | Ứng dụng | `24_Activity`, `25_Assignments`, `26_Derived` | Nhật ký kiểm toán, thông báo (`send` & `upsert`), phân công; duy trì số liệu dẫn xuất (`Tasks.approved_progress/pending_updates`, `Users.unread_notifications`) | Repo, Domain |
@@ -95,7 +96,7 @@ app/
 │  └─ dev/Env_Memory.js   Môi trường bộ nhớ (KHÔNG đẩy lên GAS)
 ├─ frontend/          SPA tĩnh (index.html, config.js, css/, js/, demo/)
 ├─ tools/build.js     seed | demo | config
-├─ tests/             11 bộ test `node:test` (api, gas-runtime, store, driver-sheet, refactor, characterization, architecture, derived, export, health, notification-retention)
+├─ tests/             13 bộ test `node:test` (125 test case: api, gas-runtime, store, driver-sheet, refactor, characterization, architecture, derived, export, health, notification-retention, api-contract, notify-scope)
 ├─ docs/              ARCHITECTURE, API, DEPLOYMENT
 └─ render.yaml, package.json, .env.example
 ```
