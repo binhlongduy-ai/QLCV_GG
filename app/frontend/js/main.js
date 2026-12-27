@@ -178,6 +178,11 @@ function clearAppSessionStorage() {
       if (k.startsWith('qlcv_')) sessionStorage.removeItem(k);
     });
   } catch (e) { /* bỏ qua */ }
+  try {
+    Object.keys(localStorage).forEach((k) => {
+      if (k.startsWith('qlcv_boot_v1:')) localStorage.removeItem(k);
+    });
+  } catch (e) { /* bỏ qua */ }
 }
 
 function logout() {
@@ -199,9 +204,17 @@ function detectSource() {
   return 'web';
 }
 
+let gasWarmed = false;
+function warmGas() {
+  if (gasWarmed || api.isDemoMode() || !CFG.API_URL) return;
+  gasWarmed = true;
+  try { fetch(CFG.API_URL, { method: 'GET', mode: 'no-cors', cache: 'no-store' }).catch(() => {}); } catch (e) { /* bỏ qua */ }
+}
+
 /* ---------- Đăng nhập ---------- */
 async function showLogin(message) {
   clearInterval(bellTimer);
+  warmGas();
   const box = h('div', { class: 'login-body' });
   mount($app, h('div', { class: 'login' },
     h('div', { class: 'login-card' },
@@ -222,6 +235,7 @@ async function showLogin(message) {
     await auth.initGoogle(() => start());
     mount(box, h('p', { class: 'muted' }, 'Đăng nhập bằng tài khoản Google đã được cấp quyền.'), h('div', { id: 'gbtn' }));
     auth.renderGoogleButton(box.querySelector('#gbtn'));
+    if (!message) auth.promptOneTap();
   } catch (e) { mount(box, errorState(e, () => showLogin())); }
 }
 
@@ -242,19 +256,30 @@ function seedInitialCache(initial) {
 }
 
 let autoDemoTried = false;
+const BOOT_TTL_MS = 24 * 3600 * 1000;
 function bootCacheKey(email) { return email ? 'qlcv_boot_v1:' + String(email).toLowerCase() : ''; }
 function readBootSnap(email) {
+  const key = bootCacheKey(email);
+  if (!key) return null;
   try {
-    const raw = sessionStorage.getItem(bootCacheKey(email));
-    return raw ? JSON.parse(raw) : null;
-  } catch (e) { return null; }
+    const raw = sessionStorage.getItem(key);
+    if (raw) return JSON.parse(raw);
+  } catch (e) { /* thử localStorage */ }
+  try {
+    const lraw = localStorage.getItem(key);
+    if (!lraw) return null;
+    const parsed = JSON.parse(lraw);
+    if (parsed && parsed.me && (!parsed.ts || (Date.now() - parsed.ts) < BOOT_TTL_MS)) return parsed;
+    localStorage.removeItem(key);
+  } catch (e) { /* bỏ qua */ }
+  return null;
 }
 function writeBootSnap(email, boot) {
-  try {
-    if (email && boot && boot.me) {
-      sessionStorage.setItem(bootCacheKey(email), JSON.stringify({ me: boot.me, initial: boot.initial || {} }));
-    }
-  } catch (e) { /* bỏ qua nếu đầy bộ nhớ */ }
+  const key = bootCacheKey(email);
+  if (!key || !boot || !boot.me) return;
+  const payload = JSON.stringify({ ts: Date.now(), me: boot.me, initial: boot.initial || {} });
+  try { sessionStorage.setItem(key, payload); } catch (e) { /* bỏ qua nếu đầy bộ nhớ */ }
+  try { localStorage.setItem(key, payload); } catch (e) { /* bỏ qua nếu đầy bộ nhớ */ }
 }
 /**
  * Tải trước danh mục cho biểu mẫu, nhưng chỉ khi ứng dụng đã rảnh: không còn request nào đang chờ
@@ -296,7 +321,10 @@ async function start() {
     } catch (e) { /* bỏ qua, để showLogin xử lý */ }
   }
   const sess = auth.getSession();
-  if (!sess) return showLogin();
+  if (!sess) {
+    if (!api.isDemoMode()) auth.preloadGis();
+    return showLogin();
+  }
   // Tải trước module view song song với app.bootstrap để render tức thì.
   const { path } = parseHash();
   const preloadHit = path ? ROUTES.find((r) => r.re.test(path)) : null;
@@ -344,8 +372,8 @@ async function start() {
       if (prevSig !== JSON.stringify(boot.initial || {})) route();
     }
   } catch (e) {
-    if (e.code === 'UNAUTHENTICATED') return showLogin('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
-    if (e.code === 'FORBIDDEN') return showDenied(e.message);
+    if (e.code === 'UNAUTHENTICATED') { clearAppSessionStorage(); return showLogin('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.'); }
+    if (e.code === 'FORBIDDEN') { clearAppSessionStorage(); return showDenied(e.message); }
     if (!renderedFromSnap) return mount($app, h('div', { class: 'login' }, h('div', { class: 'login-card' }, errorState(e, start))));
   }
   if (!renderedFromSnap) {
@@ -355,7 +383,7 @@ async function start() {
   clearInterval(bellTimer);
   // Mỗi lần đếm thông báo là một request riêng: thăm dò 5 phút/lần và bỏ qua nếu vừa có API đồng bộ meta.unread.
   bellTimer = setInterval(() => { if (!document.hidden && Date.now() - api.lastCallAt() > 240000) refreshBell(); }, 300000);
-  setTimeout(schedulePrefetch, 3000);
+  setTimeout(schedulePrefetch, 800);
 }
 
 // PWA: đăng ký service worker (chỉ trên HTTPS hoặc localhost). Lỗi đăng ký không ảnh hưởng ứng dụng.

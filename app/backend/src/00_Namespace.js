@@ -12,18 +12,18 @@ var QLCV = (typeof QLCV !== 'undefined' && QLCV) ? QLCV : {};
   Q.Config = {
     APP: 'QLCV_CBTD',
     VERSION: '1.1.0',
-    BUILD_ID: 'remed-20261220',    // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
+    BUILD_ID: 'perf-login-20261227', // commit chứa mã backend này; cập nhật tay khi backend đổi (K-09)
     AUDIT_DEDUP_WINDOW: 300,       // số dòng AuditLogs gần nhất để chống ghi trùng (K-10)
     TZ_OFFSET_MIN: 420,            // Asia/Ho_Chi_Minh = UTC+7, không có DST
     PAGE_SIZE: 20,
     PAGE_SIZE_MAX: 100,
     MAX_BODY_BYTES: 64 * 1024,
     RATE_LIMIT_PER_MIN: 240,
-    TOKEN_CACHE_SEC: 300,
+    TOKEN_CACHE_SEC: 1800,
     AUTH_FAIL_PER_MIN: 10,         // trần xác minh token thất bại mỗi phút: tối đa ~14.400 UrlFetch/ngày do token rác
     USER_CACHE_SEC: 300,           // hồ sơ người dùng theo email; cập nhật qua API ghi xuyên ngay, sửa trực tiếp trên Sheets có hiệu lực sau tối đa chừng này giây
     REF_CACHE_SEC: 21600,          // bảng tham chiếu (vai trò/quyền) ít đổi (6 giờ), có Policy.clearReference() khi nạp lại
-    TABLE_CACHE_SEC: 300,          // cache đọc-qua từng bảng theo khóa phiên bản ver:<bảng> trong CacheService
+    TABLE_CACHE_SEC: 1800,         // cache đọc-qua từng bảng theo khóa phiên bản ver:<bảng> trong CacheService
     CACHE_WARN_CHUNKS: 6,          // cảnh báo sớm khi bảng đạt số chunk này (trần MAX_CHUNKS = 8)
     IDEMP_CACHE_SEC: 21600,        // cache nhanh khóa chống ghi trùng (6 giờ)
     ARCHIVE_DAYS: 90,              // lưu trữ công việc đã đóng cũ hơn số ngày này

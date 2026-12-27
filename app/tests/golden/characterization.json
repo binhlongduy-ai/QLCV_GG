@@ -9,7 +9,7 @@
    "status": "ok",
    "app": "QLCV_CBTD",
    "version": "1.1.0",
-   "buildId": "remed-20261220",
+   "buildId": "perf-login-20261227",
    "runtime": "memory",
    "time": "2026-10-13T12:00:00Z"
   },
@@ -63,7 +63,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "remed-20261220"
+   "buildId": "perf-login-20261227"
   },
   "error": null
  },
@@ -111,7 +111,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "remed-20261220"
+   "buildId": "perf-login-20261227"
   },
   "error": null
  },
@@ -151,7 +151,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "remed-20261220"
+   "buildId": "perf-login-20261227"
   },
   "error": null
  },
@@ -195,7 +195,7 @@
    "today": "2026-10-13",
    "serverTime": "2026-10-13T12:00:00Z",
    "version": "1.1.0",
-   "buildId": "remed-20261220"
+   "buildId": "perf-login-20261227"
   },
   "error": null
  },
@@ -5763,7 +5763,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "remed-20261220"
+    "buildId": "perf-login-20261227"
    },
    "initial": {
     "adminUsers": {
@@ -5868,7 +5868,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "remed-20261220"
+    "buildId": "perf-login-20261227"
    },
    "initial": {
     "overview": {
@@ -6098,7 +6098,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "remed-20261220"
+    "buildId": "perf-login-20261227"
    },
    "initial": {
     "reviews": {
@@ -6147,7 +6147,7 @@
     "today": "2026-10-13",
     "serverTime": "2026-10-13T12:00:00Z",
     "version": "1.1.0",
-    "buildId": "remed-20261220"
+    "buildId": "perf-login-20261227"
    },
    "initial": {
     "tasks": {

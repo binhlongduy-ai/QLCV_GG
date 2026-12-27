@@ -39,14 +39,23 @@ export function signOut() {
 
 export function expire() { session = null; save(); onExpired(); }
 
+let gisLoading = null;
 function loadGis() {
-  return new Promise((resolve, reject) => {
-    if (window.google && google.accounts && google.accounts.id) return resolve();
-    const s = document.createElement('script');
-    s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.defer = true;
-    s.onload = resolve; s.onerror = () => reject(new Error('Không tải được dịch vụ đăng nhập Google. Kiểm tra mạng hoặc chính sách chặn của cơ quan.'));
-    document.head.appendChild(s);
-  });
+  if (window.google && google.accounts && google.accounts.id) return Promise.resolve();
+  if (!gisLoading) {
+    gisLoading = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.defer = true;
+      s.onload = resolve; s.onerror = () => { gisLoading = null; reject(new Error('Không tải được dịch vụ đăng nhập Google. Kiểm tra mạng hoặc chính sách chặn của cơ quan.')); };
+      document.head.appendChild(s);
+    });
+  }
+  return gisLoading;
+}
+
+export function preloadGis() {
+  if (isDemoMode()) return;
+  loadGis().catch(() => {});
 }
 
 let gisReady = null;
@@ -69,6 +78,12 @@ export function initGoogle(onSignedIn) {
 
 export function renderGoogleButton(el) {
   google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', text: 'signin_with', locale: 'vi', width: 300 });
+}
+
+export function promptOneTap() {
+  try {
+    if (window.google && google.accounts && google.accounts.id) google.accounts.id.prompt();
+  } catch (e) { /* bỏ qua nếu trình duyệt chặn One Tap */ }
 }
 
 /** Trả token hợp lệ; còn dưới 90 giây thì thử làm mới (live). */
