@@ -491,6 +491,65 @@
     var dispatchRes = queuedUsers.length ? Q.MailService.dispatch() : { sent: 0, failed: 0, deferred: 0 };
     return { date: ymd, users: queuedUsers, dispatch: dispatchRes };
   };
+
+  /** Lưu trữ toàn bộ công việc chưa lưu trữ tại PGD 02 có tiêu đề bắt đầu bằng "QLKH V1". */
+  Setup.archivePgd02QlkhV1 = function (opts) {
+    opts = opts || {};
+    var dryRun = !!opts.dryRun;
+    return Q.Env.lock(function () {
+      Q.Repo.resetCache();
+      Q.Repo.beginBatch();
+      try {
+        var propEmail = String((Q.Env.prop && Q.Env.prop('TRIGGER_OWNER_EMAIL')) || '').trim().toLowerCase();
+        var adminRoleId = Q.Repo.roles.idByCode('Admin');
+        var activeAdmins = Q.Repo.users.byRole(adminRoleId).filter(function (u) { return u.status === 'active'; });
+        var actor = (propEmail && Q.Repo.users.byEmail(propEmail)) || activeAdmins[0] || Q.Repo.users.all()[0];
+        if (!actor) throw new Error('Không tìm thấy tài khoản Admin hợp lệ để ghi nhật ký.');
+        var ctx = Q.Policy.build(actor);
+
+        var unitIds = Q.Policy.taskIdsForUnit('PGD 02');
+        var nowIso = U.isoNow();
+        var archived = [];
+
+        Q.Repo.tasks.all().forEach(function (t) {
+          if (t.archived_at) return;
+          if (!unitIds[t.task_id]) return;
+          var title = String(t.title || '').trim();
+          if (title.toUpperCase().indexOf('QLKH V1') !== 0) return;
+
+          var active = Q.Assignments.activeOf(t.task_id);
+          var prim = Q.Domain.Assignment.primaryOf(active);
+          var primUser = prim ? Q.Repo.users.find(prim.user_id) : null;
+
+          if (!dryRun) {
+            Q.Repo.tasks.update(t.task_id, { archived_at: nowIso, updated_at: nowIso });
+            Q.Audit.log(ctx, 'task.archive', 'Task', t.task_id, 'evt-archive-pgd02-qlkhv1-' + t.task_id);
+            if (Q.MailService) Q.MailService.cancelForTask(t.task_id);
+          }
+          archived.push({
+            taskId: t.task_id,
+            taskCode: t.task_code,
+            title: t.title,
+            status: t.status,
+            dueAt: t.due_at,
+            primaryName: primUser ? primUser.full_name : ''
+          });
+        });
+
+        if (dryRun) {
+          Q.Repo.rollbackBatch();
+        } else {
+          Q.Repo.commitBatch();
+          Q.Env.flush();
+          Q.Repo.flushPendingCache();
+        }
+        return { dryRun: dryRun, count: archived.length, tasks: archived };
+      } catch (e) {
+        Q.Repo.rollbackBatch();
+        throw e;
+      }
+    });
+  };
 })(QLCV);
 
 // ---- Hàm toàn cục để chọn trong trình soạn thảo / menu ----
@@ -505,6 +564,11 @@ function fixSystemAuditActor() {
 function sendWelcomeToday() {
   var r = QLCV.Setup.sendWelcomeToday();
   console.log('sendWelcomeToday: ' + JSON.stringify(r));
+  return r;
+}
+function archivePgd02QlkhV1() {
+  var r = QLCV.Setup.archivePgd02QlkhV1({ dryRun: false });
+  console.log('archivePgd02QlkhV1: ' + JSON.stringify(r));
   return r;
 }
 function protectSheets() { return QLCV.Setup.protectSheets(); }
